@@ -1,16 +1,17 @@
 "use client";
 
 /* Hub de l'Académie (A6) : les chapitres, leur statut, Jouer ou Rejouer.
-   Le chapitre 4 et le Dojo restent grisés « bientôt » tant qu'ils n'existent pas. */
+   Un chapitre « bientôt » et le Dojo (A10) restent grisés tant qu'ils n'existent pas. */
 
 import { useSyncExternalStore } from "react";
-import { ACADEMY_CHAPTERS, chapterDone, type AcademyChapter } from "@/data/academy/course";
+import { chapterDone, type AcademyChapter } from "@/data/academy/course";
 import { academyProgress } from "@/lib/academy/academyProgress";
 import styles from "./AcademyChapters.module.css";
 
-export function AcademyChapters({ onPlay }: { onPlay?: (chapter: AcademyChapter) => void }) {
+/** `chapters` : les chapitres jouables avec la config du moment (`availableChapters`). */
+export function AcademyChapters({ chapters, onPlay }: { chapters: AcademyChapter[]; onPlay?: (chapter: AcademyChapter) => void }) {
   const progress = useSyncExternalStore(academyProgress.subscribe, academyProgress.getSnapshot, academyProgress.getServerSnapshot);
-  const playable = ACADEMY_CHAPTERS.filter((chapter) => !chapter.soon);
+  const playable = chapters.filter((chapter) => !chapter.soon);
   const done = playable.filter((chapter) => chapterDone(chapter, progress.steps)).length;
 
   return (
@@ -23,7 +24,7 @@ export function AcademyChapters({ onPlay }: { onPlay?: (chapter: AcademyChapter)
       </div>
 
       <ol className={styles.list}>
-        {ACADEMY_CHAPTERS.map((chapter) => {
+        {chapters.map((chapter) => {
           const validated = chapterDone(chapter, progress.steps);
           const status = chapter.soon ? "Bientôt" : validated ? "Validé" : "À faire";
           return (

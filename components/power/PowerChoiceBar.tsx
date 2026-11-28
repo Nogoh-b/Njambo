@@ -121,7 +121,7 @@ export const PowerChoiceBar = memo(function PowerChoiceBar({ state, registry }: 
     </div>
     <div className={styles.root} style={{ "--choice-color": color } as CSSProperties} data-power-choice>
 
-      <div className={styles.bar} style={{ bottom: bottom ?? undefined }} role="group" aria-label={`${state.title ?? "Carte pouvoir"} : ${instruction}`}>
+      <div className={styles.bar} style={{ bottom: bottom ?? undefined }} role="group" aria-label={`${state.title ?? "Carte pouvoir"} : ${instruction}`} data-academy-anchor="power-choice">
         <button type="button" className={styles.close} onClick={() => cancelRef.current()} aria-label="Annuler">✕</button>
         <div className={styles.copy}>
           {state.title && <span className={styles.title}>{state.title}</span>}
@@ -143,7 +143,7 @@ export const PowerChoiceBar = memo(function PowerChoiceBar({ state, registry }: 
           })}
         </div>
         {state.max > 1 && (
-          <button type="button" className={`${styles.confirm} ${ready ? styles.ready : ""}`} disabled={!ready} onClick={() => confirmRef.current()}>
+          <button type="button" className={`${styles.confirm} ${ready ? styles.ready : ""}`} disabled={!ready} onClick={() => confirmRef.current()} data-academy-anchor="power-confirm">
             Valider
           </button>
         )}

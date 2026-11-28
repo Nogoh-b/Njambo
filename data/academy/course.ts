@@ -3,8 +3,14 @@
    l'une est tirée au sort en y entrant, et « Réessayer » rejoue la même. La
    dernière étape des bases est une vraie partie (partie de fin, A4). */
 
+import { resolveScenePowers } from "../../engine/academy/powers";
 import type { AcademyScene } from "../../engine/academy/types";
-import { CH1_FOLLOW, CH2_LEAD, CH3_CHALLENGES, CH3_LAST_TRICK, CH3_WHAT_IF } from "./scenes";
+import type { GameConfig } from "../../types/game";
+import { ACADEMY_TEXTS_FR } from "./fr";
+import {
+  CH1_FOLLOW, CH2_LEAD, CH3_CHALLENGES, CH3_LAST_TRICK, CH3_WHAT_IF,
+  CH4_CHOICE, CH4_DEFENSE, CH4_DIRECT, CH4_TARGETED,
+} from "./scenes";
 
 export interface AcademyStep {
   id: string;
@@ -33,6 +39,8 @@ export interface AcademyChapter {
   steps: AcademyStep[];
   /** Pas encore jouable : affiché « bientôt ». */
   soon?: boolean;
+  /** Chapitre des cartes Pouvoir : masqué sans pouvoirs, cartes remplacées si l'admin en retire. */
+  powers?: boolean;
 }
 
 export const ACADEMY_CHAPTERS: AcademyChapter[] = [
@@ -53,11 +61,37 @@ export const ACADEMY_CHAPTERS: AcademyChapter[] = [
     ],
   },
   { id: "final", kicker: "Partie de fin", title: "À toi de jouer !", summary: "Une vraie partie, avec Tonton René", steps: [FINAL_GAME_STEP] },
-  { id: "ch4", kicker: "Chapitre 4", title: "Les cartes Pouvoir", summary: "Les 4 gestes des pouvoirs", steps: [], soon: true },
+  {
+    id: "ch4", kicker: "Chapitre 4", title: "Les cartes Pouvoir", summary: "Les 4 gestes des pouvoirs", powers: true,
+    steps: [
+      { id: "ch4-direct", title: { kicker: "Chapitre 4", title: "Les cartes Pouvoir" }, scenes: [CH4_DIRECT] },
+      { id: "ch4-targeted", title: { kicker: "Geste 2", title: "Vise un joueur" }, scenes: [CH4_TARGETED] },
+      { id: "ch4-choice", title: { kicker: "Geste 3", title: "Choisis tes cartes" }, scenes: [CH4_CHOICE] },
+      { id: "ch4-defense", title: { kicker: "Geste 4", title: "Le bon moment" }, scenes: [CH4_DEFENSE] },
+    ],
+  },
 ];
 
 /** Chapitres 1 à 3, puis la partie de fin : le parcours de « Je découvre Njambo ». */
-export const BASICS_COURSE: AcademyStep[] = ACADEMY_CHAPTERS.filter((chapter) => !chapter.soon).flatMap((chapter) => chapter.steps);
+export const BASICS_COURSE: AcademyStep[] = ACADEMY_CHAPTERS.filter((chapter) => !chapter.soon && !chapter.powers).flatMap((chapter) => chapter.steps);
+
+/** Chapitre 4 seul (lien `/?academie=pouvoirs`). */
+export const POWERS_COURSE: AcademyStep[] = ACADEMY_CHAPTERS.filter((chapter) => chapter.powers).flatMap((chapter) => chapter.steps);
+
+/** Chapitres jouables avec la config et le catalogue du moment : sans pouvoirs (`maxEquippedPowers` à 0),
+ *  le chapitre 4 disparaît ; une carte retirée par l'admin est remplacée par une carte du même geste,
+ *  sinon sa scène est retirée. */
+export function availableChapters(cfg: GameConfig): AcademyChapter[] {
+  return ACADEMY_CHAPTERS.flatMap((chapter) => {
+    if (!chapter.powers) return [chapter];
+    if (cfg.maxEquippedPowers === 0) return [];
+    const steps = chapter.steps.flatMap((step) => {
+      const scenes = step.scenes.flatMap((scene) => resolveScenePowers(scene, cfg, ACADEMY_TEXTS_FR) ?? []);
+      return scenes.length > 0 ? [{ ...step, scenes }] : [];
+    });
+    return steps.length > 0 ? [{ ...chapter, steps }] : [];
+  });
+}
 
 /** Un chapitre est validé quand chacune de ses étapes a été finie. */
 export function chapterDone(chapter: AcademyChapter, doneSteps: Record<string, number>): boolean {

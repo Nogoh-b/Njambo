@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { PlayCard } from "@/components/cards/PlayCard";
 import { NjamboIcon, type NjamboIconName } from "@/components/ui/Art";
 import { BottomNavScene } from "@/components/ui/BottomNavScene";
@@ -11,7 +11,7 @@ import { useGame } from "@/contexts/GameContext";
 import { NKAP } from "@/data/mock";
 import { getInstantWinRules } from "@/lib/gamePresentation";
 import { AcademyChapters } from "@/components/academy/AcademyChapters";
-import type { AcademyChapter } from "@/data/academy/course";
+import { availableChapters, type AcademyChapter } from "@/data/academy/course";
 
 /* ═══════════════ RulesScreen — Académie : chapitres + Mémo express en 5 cartes (zéro scroll) ═══════════════ */
 
@@ -37,6 +37,7 @@ export function RulesScreen({ onPlayChapter }: RulesScreenProps) {
   const deckSize = (cfg.ranks.max - cfg.ranks.min + 1) * cfg.suits.length;
   const instantWins = getInstantWinRules(cfg);
   const powerLimit = cfg.maxEquippedPowers;
+  const chapters = useMemo(() => availableChapters(cfg), [cfg]);
 
   const steps: RuleStep[] = [
     {
@@ -235,7 +236,7 @@ export function RulesScreen({ onPlayChapter }: RulesScreenProps) {
         </div>
 
         {tab === "chapters" ? (
-          <AcademyChapters onPlay={onPlayChapter} />
+          <AcademyChapters chapters={chapters} onPlay={onPlayChapter} />
         ) : (
         <>
         {/* Sélecteur rapide des 5 cartes de règles */}

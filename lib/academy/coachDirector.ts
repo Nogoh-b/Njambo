@@ -4,18 +4,27 @@
    - une réplique met la scène en pause (hold) le temps d'être lue, ou jusqu'à
      « Suivant » ;
    - le coup du joueur n'est ouvert qu'après la dernière réplique, projecteur
-     sur la carte, la carte Pouvoir ou la main attendue ;
+     sur la carte, la carte Pouvoir ou la main attendue ; pour un pouvoir, le
+     projecteur suit les écrans du jeu (fenêtre de la carte, cible, cartes) ;
    - un refus fait trembler la carte touchée et affiche la raison ;
    - en fin de scène : « Réessayer ce pli » (défi raté) ou « Continuer ».
    Store externe (useSyncExternalStore) ; aucun DOM. */
 
-import type { CoachKey, SceneOutcome, YourExpectation } from "@/engine/academy/types";
+import type { CardCode, CoachKey, SceneOutcome, YourExpectation } from "@/engine/academy/types";
 import type { AcademySceneEvent } from "@/sync/AcademyGameSync";
 import type { GameConfig } from "@/types/game";
 import { coachText } from "./texts";
 
-/** Repère d'une zone à l'écran : `hand`, `card:9♥`, `deposit:1`, `seat:2`, `power:eclair_mfoundi`. */
+/** Repère d'une zone à l'écran : `hand`, `card:9♥`, `deposit:1`, `seat:2`, `power:eclair_mfoundi`,
+ *  `target:2` (cadre de visée d'un joueur), `power-effect` (texte de l'effet dans la fenêtre de la carte),
+ *  `power-activate`, `power-choice`, `power-confirm`. */
 export type AcademyAnchor = string;
+
+/** Écran du jeu ouvert pendant le geste d'un pouvoir : fenêtre de la carte, choix de la cible, choix des cartes. */
+export type PowerStage =
+  | { kind: "preview" }
+  | { kind: "target" }
+  | { kind: "choice"; selected: CardCode[] };
 
 export interface CoachControls {
   cfg: GameConfig;
@@ -75,6 +84,22 @@ export function actionFocus(expect: YourExpectation): AcademyAnchor[] {
   return ["hand"];
 }
 
+/** Geste d'un pouvoir, écran par écran : où mettre le projecteur et quoi dire
+ *  (`key` null : la consigne de la scène, dite sur la carte Pouvoir). */
+export function powerStep(
+  expect: Extract<YourExpectation, { kind: "power" }>,
+  stage: PowerStage | null,
+): { focus: AcademyAnchor[]; key: CoachKey | null } {
+  if (!stage) return { focus: [`power:${expect.power}`], key: null };
+  // La fenêtre couvre presque l'écran : on éclaire l'effet à lire et le bouton, la bulle se pose sur l'image.
+  if (stage.kind === "preview") return { focus: ["power-activate", "power-effect"], key: "geste.activer" };
+  if (stage.kind === "target") return { focus: expect.target === undefined ? [] : [`target:${expect.target}`], key: "geste.cible" };
+  const missing = Object.values(expect.choose ?? {}).flat().filter((card) => !stage.selected.includes(card));
+  return missing.length > 0
+    ? { focus: [...missing.map((card) => `card:${card}`), "power-choice"], key: "geste.choix" }
+    : { focus: ["power-confirm"], key: "geste.valider" };
+}
+
 export class CoachDirector {
   private view: CoachView = IDLE;
   private listeners = new Set<() => void>();
@@ -84,6 +109,10 @@ export class CoachDirector {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lineId = 0;
   private shakeNonce = 0;
+  /** Écran du geste de pouvoir ouvert à la table (TableScreen le signale). */
+  private stage: PowerStage | null = null;
+  /** Réplique de refus affichée : l'écran qui se ferme derrière elle ne l'efface pas. */
+  private refusalLineId = -1;
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -110,6 +139,7 @@ export class CoachDirector {
   stop() {
     this.reset();
     this.controls = null;
+    this.stage = null;
     this.set(IDLE);
   }
 
@@ -135,9 +165,10 @@ export class CoachDirector {
       case "refused":
         if (this.current?.kind !== "act") return;
         this.clearTimer();
+        this.refusalLineId = ++this.lineId;
         this.set({
           ...this.view,
-          line: { id: ++this.lineId, text: this.text(event.coach), blocking: false },
+          line: { id: this.refusalLineId, text: this.text(event.coach), blocking: false },
           shake: event.cardId ? { cardId: event.cardId, nonce: ++this.shakeNonce } : this.view.shake,
         });
         return;
@@ -171,6 +202,12 @@ export class CoachDirector {
 
   skip = () => {
     this.controls?.skip();
+  };
+
+  /** La table ouvre ou ferme un écran du geste de pouvoir : le projecteur et la consigne suivent. */
+  powerStage = (stage: PowerStage | null) => {
+    this.stage = stage;
+    if (this.current?.kind === "act" && this.current.expect.kind === "power") this.set({ ...this.view, ...this.actView(this.current) });
   };
 
   /* ═══════════════ Vraie partie (coach en direct) ═══════════════ */
@@ -226,12 +263,7 @@ export class CoachDirector {
       return;
     }
     if (beat.kind === "act") {
-      this.set({
-        ...this.view,
-        line: beat.prompt ? { id: ++this.lineId, text: beat.prompt, blocking: false } : null,
-        focus: actionFocus(beat.expect),
-        veil: true,
-      });
+      this.set({ ...this.view, ...this.actView(beat), veil: true });
       this.controls.hold(false);
       const hint = beat.expect.coach?.hint;
       if (hint) {
@@ -249,6 +281,18 @@ export class CoachDirector {
       veil: true,
       end: { outcome: beat.outcome },
     });
+  }
+
+  /** Projecteur et consigne du coup attendu ; une consigne déjà affichée garde sa bulle. */
+  private actView(beat: Extract<Beat, { kind: "act" }>): Pick<CoachView, "focus" | "line"> {
+    const line = (text: string | null) => (
+      text === null ? null : this.view.line?.text === text && !this.view.line.blocking ? this.view.line : { id: ++this.lineId, text, blocking: false }
+    );
+    if (beat.expect.kind !== "power") return { focus: actionFocus(beat.expect), line: line(beat.prompt) };
+    const step = powerStep(beat.expect, this.stage);
+    if (step.key) return { focus: step.focus, line: line(this.text(step.key)) };
+    const refused = this.view.line !== null && this.view.line.id === this.refusalLineId;
+    return { focus: step.focus, line: refused ? this.view.line : line(beat.prompt) };
   }
 
   private finishBeat() {

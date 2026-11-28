@@ -19,7 +19,7 @@
 | A5 | Porte d'entrée au premier lancement | ✅ Terminé |
 | A6 | Hub Académie (remplace « Comment jouer ») + Mémo express | ✅ Terminé (commité dans `e81ee23`) ; la copie sur le compte passe en A9 |
 | A7 | Mesures + premier test avec de vrais novices | ⬜ À faire |
-| A8 | Chapitre 4 : les 4 gestes des cartes Pouvoir | ⬜ À faire |
+| A8 | Chapitre 4 : les 4 gestes des cartes Pouvoir | 🟡 Jouable dans le hub ; reste : carte offerte (A9) puis « Viens l'équiper » (A13), réplique Éclair sur un 3 (Dojo, A10) |
 | A9 | Récompenses côté serveur | ⬜ À faire |
 | A10 | Dojo des Pouvoirs (« Essayer sur la table ») | ⬜ À faire |
 | A11 | Bulles « juste à temps » (table et hors table) | ⬜ À faire |
@@ -478,7 +478,7 @@ Le code n'a aujourd'hui aucun suivi d'usage : il faut le minimum.
 - [ ] Critère de passage aux étapes suivantes : les objectifs mesurables
       sont atteints, ou les scènes sont corrigées et retestées
 
-## A8 — Chapitre 4 : les 4 gestes des pouvoirs ⬜
+## A8 — Chapitre 4 : les 4 gestes des pouvoirs 🟡
 
 On n'enseigne pas les 21 cartes : on enseigne **4 gestes**, et le joueur
 saura jouer les 21. Chaque geste = une scène de 1 pli où le pouvoir sauve
@@ -496,20 +496,32 @@ Les 4 scènes sont écrites et testées depuis A1 (`CH4_DIRECT`,
 plis** : un pouvoir ne s'active qu'à son propre tour, donc tu lèves le
 Bouclier à ton tour du pli 1, et Mado attaque en lançant le pli 2.
 
-- [ ] Les 4 scènes, avec les mêmes écrans de choix que le jeu
-      (`PowerTargetPicker`, `PowerChoiceBar`)
-- [ ] Les deux règles qui surprennent :
-  - [ ] **condition non remplie** : carte grisée avec sa raison (ex. Cri du
-        Chef : « seulement si tu lances le pli ») ;
-  - [ ] **carte gardée si elle n'a aucun effet, perdue si un Bouclier
-        l'arrête** : à vérifier dans le moteur avant d'écrire la réplique.
-- [ ] Composer un deck : « 1 Attaque + 1 Défense + 1 Tactique ou Score »,
-      dans la limite de `cfg.maxEquippedPowers`
-- [ ] Chapitre masqué si `maxEquippedPowers === 0`
+- [x] Les 4 scènes, avec les mêmes écrans que le jeu : fenêtre de la carte
+      (« Activer »), `PowerTargetPicker`, `PowerChoiceBar`. Le projecteur du
+      coach suit chaque écran (`powerStep` dans `coachDirector`, signalé par
+      `TableScreen`) : carte Pouvoir → texte de l'effet et « Activer » →
+      joueur à viser ou carte à choisir (puis « Valider »). « Fermer » ou un
+      refus ramène à la carte, et l'explication du refus reste affichée
+- [x] Les deux règles qui surprennent :
+  - [x] **condition non remplie** : à ton tour, la carte est grisée et sa
+        fenêtre donne la raison au lieu d'« Activer » (dans tout le jeu :
+        `visibleConditionError`, sans juger la pioche cachée) ; le coach le
+        dit à la fin du geste 3 ;
+  - [x] **carte gardée si elle n'a aucun effet, perdue si un Bouclier
+        l'arrête** : vérifié dans `LocalGameSync`, `AcademyTable` et le
+        serveur (`powerCommands.ts`) ; dit à la fin du geste 1 et quand le
+        Coupe-Circuit de Mado s'écrase (geste 4).
+- [x] Composer un deck : « mélange les familles (Offensive, Défense,
+      Tactique ou Score) », jusqu'à `{maxPowers}` cartes (fin du geste 4)
+- [x] Chapitre masqué si `maxEquippedPowers === 0` ; une carte retirée par
+      l'admin est remplacée par une carte du même geste, sinon son geste est
+      retiré (`availableChapters`)
 - [ ] Fin : carte offerte (D5) puis « Viens l'équiper » → parcours guidé
-      A13
+      A13 (attend A9 et A13)
 - [ ] Si le joueur pose l'Éclair sur un 3 (Dojo) : réplique « il gagne
-      comme un 5, mais ne double plus » (D7)
+      comme un 5, mais ne double plus » (D7) (attend le Dojo, A10)
+- [x] Lien d'essai `/?academie=pouvoirs` ; dans le hub, le chapitre 4 n'est
+      plus « bientôt » et ne fait pas partie de « Je découvre » (bases)
 
 ## A9 — Récompenses côté serveur ⬜
 
@@ -710,3 +722,4 @@ le joueur clic par clic, avec le calque de A2 (voile percé, bulle,
 | 2026-11-28 | A5 | A5 terminée. Porte d'entrée au tout premier lancement (`EntryDoor`) : « Je découvre » ouvre le chapitre 1 sur la table, « Je connais » le guide (futur hub), « Passer » ne revient jamais ; sautée pour toute arrivée par lien ou sur un autre écran. Premier lancement = aucune clé « njambo… » au démarrage (la session de compte n'est pas dans le stockage local : détection corrigée après essai au navigateur). Lien `/?academie=porte`. 5 tests ; tsc, eslint, suite au vert (556 ; deux tests d'images des packs dépassent parfois 30 s sous charge, verts lancés seuls). |
 | 2026-11-28 | A6 | Hub codé : `RulesScreen` devient l'Académie (onglets Chapitres / Mémo express), `AcademyChapters` (statut À faire / Validé / Bientôt, Jouer / Rejouer, progression, Dojo grisé), chapitres dans `ACADEMY_CHAPTERS`, progression locale `lib/academy/academyProgress.ts` (clé `njambo-academy-v1`), un chapitre lancé du hub y ramène. Vu au navigateur : chapitre 2 joué depuis le hub puis « Validé », Mémo sans défilement. tsc vert, tests du hub verts ; suite complète et lint pas relancés (limite d'usage). Reste : copie sur le compte (A9), libellé « Règles » du Salon (fichier en cours chez l'utilisateur), récompenses (A9). Commité par l'utilisateur dans `e81ee23`. |
 | 2026-11-28 | A6 | A6 terminée. Bouton du Salon renommé « Académie · Apprendre » (au lieu de « Règles · Guide rapide »). tsc, eslint, suite complète au vert (569 tests). |
+| 2026-11-28 | A8 | Chapitre 4 jouable (hub et `/?academie=pouvoirs`) : 4 étapes, une par geste. Le coach suit les écrans du jeu : carte Pouvoir, fenêtre (texte de l'effet et « Activer » éclairés, bulle sur l'image), cible, carte à choisir ; « Fermer » ou un refus ramène à la carte. Dans tout le jeu, une carte dont la condition n'est pas remplie est grisée avec sa raison (`visibleConditionError`). Règle vérifiée : carte gardée sans effet, perdue si un Bouclier l'arrête. Chapitre masqué sans pouvoirs, carte retirée remplacée (`availableChapters`). Joué en entier au navigateur, sans erreur console. tsc, eslint verts ; suite : 579 verts, 3 rouges dans asset-loader et match-loading (manifestes d'images en cours chez l'utilisateur, hors A8). Petit décalage vu : au geste 3, la réplique « Un 10♥ ! » arrive juste avant que la carte piochée se pose. Reste : carte offerte (A9), « Viens l'équiper » (A13), réplique Éclair sur un 3 (Dojo, A10). |

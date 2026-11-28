@@ -1,14 +1,15 @@
 /* Lien direct vers l'Académie, en attendant le hub (A6) ; consommé une fois au démarrage :
    - `/?academie=bases` : parcours des chapitres 1 à 3, puis la partie de fin ;
    - `/?academie=finale` : la partie de fin seule ;
+   - `/?academie=pouvoirs` : le chapitre 4 (les 4 gestes des pouvoirs) ;
    - `/?academie=porte` : la porte d'entrée, comme au premier lancement ;
    - `/?academie=ch1-follow` : une scène seule. */
 
-import { BASICS_COURSE, FINAL_GAME_STEP, type AcademyStep } from "@/data/academy/course";
+import { BASICS_COURSE, FINAL_GAME_STEP, POWERS_COURSE, type AcademyStep } from "@/data/academy/course";
 import { ACADEMY_SCENES } from "@/data/academy/scenes";
 import type { AcademyScene } from "@/engine/academy/types";
 
-const COURSES: Record<string, AcademyStep[]> = { bases: BASICS_COURSE, finale: [FINAL_GAME_STEP] };
+const COURSES: Record<string, AcademyStep[]> = { bases: BASICS_COURSE, finale: [FINAL_GAME_STEP], pouvoirs: POWERS_COURSE };
 
 export function consumeAcademyDeepLink(): { course?: AcademyStep[]; scene?: AcademyScene; door?: true } | null {
   if (typeof window === "undefined") return null;

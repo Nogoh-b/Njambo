@@ -66,6 +66,7 @@ import { useInventory } from "@/contexts/EconomyContext";
 import { useGame } from "@/contexts/GameContext";
 import { BOTS, NKAP } from "@/data/mock";
 import { selectInHand } from "@/engine/power/selectors";
+import { visibleConditionError } from "@/engine/power/conditions";
 import type {
   ChoiceRequest,
   PowerCardChoice,
@@ -91,7 +92,7 @@ import { REACTION_EMOJIS, listenReactions, sendReaction } from "@/lib/reactions"
 import { AcademyGameSync } from "@/sync/AcademyGameSync";
 import { AuthoritativeGameSync } from "@/sync/AuthoritativeGameSync";
 import { LocalGameSync } from "@/sync/LocalGameSync";
-import { coachDirector, type CoachTitle } from "@/lib/academy/coachDirector";
+import { coachDirector, type CoachTitle, type PowerStage } from "@/lib/academy/coachDirector";
 import { coachPrefs } from "@/lib/academy/coachPrefs";
 import { CoachLevelPicker } from "@/components/academy/CoachLevelPicker";
 import type { CoachLevel, CoachMode } from "@/engine/academy/liveCoach";
@@ -387,6 +388,8 @@ interface MomentOverlayRequest {
 }
 
 const TABLE_READABILITY_MS = GAME_CONFIG.anim.moment;
+/** Choix de cartes d'un pouvoir dans une scène de l'Académie : sans presser le débutant. */
+const ACADEMY_CHOICE_MS = 60_000;
 const ROUND_INTRO_MS = GAME_CONFIG.anim.roundIntro;
 const MOMENT_DEFAULT_MS = GAME_CONFIG.anim.moment;
 const TABLE_REACTION_MS = GAME_CONFIG.anim.moment;
@@ -776,6 +779,8 @@ export function TableScreen({
     isYourTurn && (!motionEnabled || (spotlight.seatIdx === 0 && spotlight.phase === "ready"));
   const isYourTurnReadyRef = useRef(isYourTurnReady);
   isYourTurnReadyRef.current = isYourTurnReady;
+  /** À ton tour, une carte Pouvoir dont la condition n'est pas remplie est grisée, avec sa raison (ex. Cri du Chef hors lancement). */
+  const powerBlockedReason = (cardId: PowerCardId) => (isYourTurn ? visibleConditionError(powerScriptOf(cardId).conditions, gameState, 0) : null);
   /* ----- Coach en direct (A12) : niveau du joueur, règles seulement contre d'autres joueurs (D10) ----- */
   const coachLevel: CoachLevel = academyFinal ? "guided" : coachPrefsState.level;
   const coachMode: CoachMode = academyFinal ? "academy" : gameMode === "bot" ? "solo" : "versus";
@@ -800,6 +805,18 @@ export function TableScreen({
     coachDirector.start({ cfg, hold: noop, retry: noop, skip: noop, finish: noop }, { live: true });
     return () => coachDirector.stop();
   }, [liveCoachOn, academyScene, academyFinal, cfg]);
+  // Scène de l'Académie : le coach suit les écrans du geste de pouvoir (fenêtre de la carte, cible, cartes choisies).
+  const academyPowerStage = useMemo<PowerStage | null>(() => {
+    if (!academyScene) return null;
+    if (powerChoiceConfirm) return { kind: "choice", selected: powerChoiceConfirm.selectedCards.map((card) => card.id) };
+    if (targetingCard) return { kind: "target" };
+    return previewPowerCard ? { kind: "preview" } : null;
+  }, [academyScene, powerChoiceConfirm, targetingCard, previewPowerCard]);
+  useEffect(() => {
+    if (academyScene) coachDirector.powerStage(academyPowerStage);
+  }, [academyScene, academyPowerStage]);
+  const academySceneRef = useRef(academyScene);
+  academySceneRef.current = academyScene;
   const yourLegal = useMemo(
     () => yourHand && isYourTurnReady ? legalCards(yourHand, ledSuit) : null,
     [isYourTurnReady, ledSuit, yourHand],
@@ -2353,7 +2370,10 @@ export function TableScreen({
       const min = Math.max(1, choice.count?.min ?? 1);
       const max = Math.max(min, choice.count?.max ?? 1);
       // Défaut confortable : le joueur doit lire la barre PUIS choisir (plus long pour plusieurs cartes).
-      const timeoutMs = choice.timeoutMs ?? (max > 1 ? 15_000 : Math.max(8000, TABLE_READABILITY_MS * 2));
+      // À l'Académie, le coach parle en même temps : le débutant a tout son temps.
+      const timeoutMs = academySceneRef.current
+        ? ACADEMY_CHOICE_MS
+        : choice.timeoutMs ?? (max > 1 ? 15_000 : Math.max(8000, TABLE_READABILITY_MS * 2));
       const deadline = Date.now() + timeoutMs;
       const depositUi = choice.player === "target" && targetIdx !== undefined ? targetIdx : 0;
       const zone: PowerChoiceState["zone"] = choice.surface === "deposit" ? { kind: "deposit", ui: depositUi } : { kind: "hand", ui: 0 };
@@ -3062,6 +3082,7 @@ export function TableScreen({
               const def = POWER_CARDS_BY_ID[cardId];
               if (!def) return null;
               const used = Boolean(def.disabled) || (!DEV.unlimitedPowers && usedPowers.has(cardId));
+              const blocked = !used && powerBlockedReason(cardId) !== null;
               const active = targetingCard === cardId || previewPowerCard === cardId;
               const mid = (equippedPowers.length - 1) / 2;
               const rot = (idx - mid) * 7;
@@ -3088,7 +3109,7 @@ export function TableScreen({
                       "--fan-rot": `${rot}deg`,
                       "--fan-y": `${yShift}px`,
                       "--fan-ml": idx === 0 ? "0px" : "-7px",
-                      opacity: used ? 0.44 : isYourTurnReady ? 1 : 0.84,
+                      opacity: used ? 0.44 : blocked ? 0.56 : isYourTurnReady ? 1 : 0.84,
                     } as CSSProperties
                   }
                 >
@@ -3188,22 +3209,25 @@ export function TableScreen({
         const def = POWER_CARDS_BY_ID[previewPowerCard];
         if (!def) return null;
         const used = Boolean(def.disabled) || (!DEV.unlimitedPowers && usedPowers.has(previewPowerCard));
-        const canActivateNow = isYourTurnReady && !used && !animatingRef.current;
+        const blockedReason = used ? null : powerBlockedReason(previewPowerCard);
+        const canActivateNow = isYourTurnReady && !used && !blockedReason && !animatingRef.current;
         return (
           <div className={styles.modalBackdrop} onClick={() => setPreviewPowerCard(null)}>
             <div className={styles.modalCard} style={{ maxWidth: 340 }} onClick={(e) => e.stopPropagation()}>
               <PowerCardView card={def} showMeta />
-              <p className={styles.modalSub}>{def.description}</p>
+              <p className={styles.modalSub} data-academy-anchor="power-effect">{def.description}</p>
               <Chip
                 strong
-                tone={canActivateNow ? "teal" : used ? "pink" : "gold"}
+                tone={canActivateNow ? "teal" : used || blockedReason ? "pink" : "gold"}
                 style={{ fontSize: 11.5, padding: "5px 12px" }}
               >
                 {used
                   ? "Déjà utilisée durant cette manche"
-                  : isYourTurn
-                    ? "Prête — activable gratuitement pendant ton tour"
-                    : "Activable uniquement quand c'est ton tour"}
+                  : blockedReason
+                    ? blockedReason
+                    : isYourTurn
+                      ? "Prête — activable gratuitement pendant ton tour"
+                      : "Activable uniquement quand c'est ton tour"}
               </Chip>
               <div style={{ display: "flex", gap: 10, justifyContent: "center", width: "100%", marginTop: 4 }}>
                 <Btn
@@ -3216,19 +3240,21 @@ export function TableScreen({
                   Fermer
                 </Btn>
                 {canActivateNow && (
-                  <Btn
-                    tone="gold"
-                    fill="solid"
-                    size="md"
-                    onClick={() => {
-                      const id = previewPowerCard;
-                      setPreviewPowerCard(null);
-                      handlePowerTap(id);
-                    }}
-                    style={{ flex: 1 }}
-                  >
-                    Activer
-                  </Btn>
+                  <span style={{ flex: 1, display: "flex" }} data-academy-anchor="power-activate">
+                    <Btn
+                      tone="gold"
+                      fill="solid"
+                      size="md"
+                      onClick={() => {
+                        const id = previewPowerCard;
+                        setPreviewPowerCard(null);
+                        handlePowerTap(id);
+                      }}
+                      style={{ flex: 1 }}
+                    >
+                      Activer
+                    </Btn>
+                  </span>
                 )}
               </div>
             </div>

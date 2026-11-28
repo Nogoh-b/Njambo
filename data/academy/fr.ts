@@ -80,7 +80,7 @@ export const ACADEMY_TEXTS_FR = {
   "ch4.direct.intro": "Mado lance 9♥ et tu n'as que 8♥ : tu vas perdre… sauf avec l'Éclair du Mfoundi. Touche-le !",
   "ch4.direct.wrong": "Sans éclair, ton 8♥ perd contre le 9♥. Touche d'abord l'Éclair du Mfoundi.",
   "ch4.direct.joue": "Ta main est chargée : ton 8♥ compte 10. Pose-le !",
-  "ch4.direct.success": "Un pouvoir à effet direct : un toucher, et il agit.",
+  "ch4.direct.success": "Un pouvoir à effet direct : tu le touches, tu l'actives, il agit. S'il n'a aucun effet, la carte te reste.",
   "ch4.cible.intro": "Ya cache un 10♠ qui bat ton 9♠. Touche Coupe-Circuit, puis choisis Ya.",
   "ch4.cible.wrongTarget": "Pas elle : c'est Ya qui a le 10♠.",
   "ch4.cible.wrong": "Commence par Coupe-Circuit sur Ya, sinon son 10♠ gagne.",
@@ -91,13 +91,19 @@ export const ACADEMY_TEXTS_FR = {
   "ch4.choix.wrongChoice": "Échange ton 4♦ : c'est ta carte inutile.",
   "ch4.choix.wrong": "Touche d'abord Troc Ciblé, puis choisis ton 4♦.",
   "ch4.choix.joue": "Un 10♥ ! Tu dois suivre le Cœur, et il bat le 9♥.",
-  "ch4.choix.success": "Un pouvoir à choix : tu choisis tes cartes, puis tu valides.",
+  "ch4.choix.success": "Un pouvoir à choix : tu choisis tes cartes, puis tu valides. Une carte grisée attend son moment : touche-la, elle te dit pourquoi.",
   "ch4.defense.intro": "Mado prépare une attaque. Lève le Bouclier du Village avant qu'elle frappe.",
   "ch4.defense.wrong": "Lève d'abord ton bouclier : Mado va t'attaquer.",
   "ch4.defense.lance": "Protégé ! Lance ton 5♦.",
-  "ch4.defense.bloque": "Le Coupe-Circuit de Mado s'écrase sur ton bouclier : tu joues librement.",
+  "ch4.defense.bloque": "Le Coupe-Circuit de Mado s'écrase sur ton bouclier : elle perd sa carte, et tu joues librement.",
   "ch4.defense.joue": "Sans bouclier, tu aurais dû jouer ton 4♠. Pose ton 9♠ !",
-  "ch4.defense.success": "Une défense se pose avant l'attaque : tout l'art est dans le bon moment.",
+  "ch4.defense.success": "Une défense se pose avant l'attaque : tout l'art est dans le bon moment. Ton deck, jusqu'à {maxPowers} cartes : mélange les familles (Offensive, Défense, Tactique ou Score).",
+
+  /* Chapitre 4 — les écrans du geste, communs à tous les pouvoirs */
+  "geste.activer": "Lis ce que fait la carte, puis touche « Activer ».",
+  "geste.cible": "Choisis ta cible : touche le joueur éclairé.",
+  "geste.choix": "Touche la carte éclairée dans ta main.",
+  "geste.valider": "C'est choisi : valide.",
 } as const satisfies Record<string, string>;
 
 export type AcademyTextKey = keyof typeof ACADEMY_TEXTS_FR;

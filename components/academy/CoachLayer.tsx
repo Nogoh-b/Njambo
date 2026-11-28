@@ -3,7 +3,7 @@
 /* ═══════════════ Calque du coach de l'Académie ═══════════════
    Monté une seule fois au niveau de l'application : il vise les zones par
    leurs repères DOM (`data-academy-anchor`, `data-academy-card`,
-   `data-power-slot`), sur la table comme ailleurs (A13). Le voile est
+   `data-power-slot`, `data-power-target`), sur la table comme ailleurs (A13). Le voile est
    purement visuel : c'est la scène elle-même qui refuse un coup trop tôt ou
    faux. Seuls la bulle et le bouton « Passer » reçoivent les clics. */
 
@@ -22,6 +22,7 @@ export function anchorElement(anchor: AcademyAnchor): Element | null {
   const escaped = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(value) : value;
   if (kind === "card") return document.querySelector(`[data-academy-card="${escaped}"]`);
   if (kind === "power") return document.querySelector(`[data-power-slot="${escaped}"]`);
+  if (kind === "target") return document.querySelector(`[data-power-target="${escaped}"]`);
   return document.querySelector(`[data-academy-anchor="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(anchor) : anchor}"]`);
 }
 

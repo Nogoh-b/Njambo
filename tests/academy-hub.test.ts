@@ -7,7 +7,7 @@ describe("hub de l'Académie", () => {
 
   it("enchaîne les chapitres jouables dans l'ordre pour « Je découvre »", () => {
     expect(BASICS_COURSE.map((step) => step.id)).toEqual(["ch1", "ch2", "ch3", "ch3-what-if", "ch3-challenge", "final-game"]);
-    expect(ACADEMY_CHAPTERS.filter((chapter) => chapter.soon).map((chapter) => chapter.id)).toEqual(["ch4"]);
+    expect(ACADEMY_CHAPTERS.filter((chapter) => chapter.soon)).toEqual([]);
   });
 
   it("valide un chapitre seulement quand toutes ses étapes sont finies", () => {
@@ -20,8 +20,7 @@ describe("hub de l'Académie", () => {
   });
 
   it("ne valide jamais un chapitre « bientôt », même vide", () => {
-    const ch4 = ACADEMY_CHAPTERS.find((chapter) => chapter.id === "ch4")!;
-    expect(chapterDone(ch4, {})).toBe(false);
+    expect(chapterDone({ id: "dojo", kicker: "Dojo", title: "Dojo", summary: "", steps: [], soon: true }, {})).toBe(false);
   });
 
   it("garde la date de la première fois et prévient le hub", () => {

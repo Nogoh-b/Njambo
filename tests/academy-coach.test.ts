@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GAME_CONFIG } from "../config/gameConfig";
 import { ACADEMY_TEXTS_FR } from "../data/academy/fr";
-import { CoachDirector, HINT_DELAY_MS, readingMs, TITLE_MS, type CoachControls } from "../lib/academy/coachDirector";
+import { CoachDirector, HINT_DELAY_MS, powerStep, readingMs, TITLE_MS, type CoachControls } from "../lib/academy/coachDirector";
 import { placeBubble, type Box } from "../lib/academy/placement";
 import { coachText, coachValues, TIP_VARS } from "../lib/academy/texts";
 import type { YourExpectation } from "../engine/academy/types";
@@ -28,6 +28,8 @@ const expectCard: YourExpectation = {
   card: "4♥",
   coach: { before: ["ch1.pli1.tendance", "ch1.pli1.defausse"], wrong: { "9♥": "ch1.pli1.wrong9" } },
 };
+
+const expectTargeted: YourExpectation = { kind: "power", power: "coupe_circuit", target: 2, coach: { before: ["ch4.cible.intro"] } };
 
 describe("textes du coach", () => {
   it("insère les valeurs de la partie au lieu de chiffres en dur", () => {
@@ -143,6 +145,45 @@ describe("directeur du coach", () => {
     expect(director.getSnapshot().line).toBeNull(); // la réplique attend la fin du titre
     vi.advanceTimersByTime(TITLE_MS);
     expect(director.getSnapshot()).toMatchObject({ title: null, line: { text: ACADEMY_TEXTS_FR["ch3.recap"] } });
+  });
+
+  it("suit les écrans d'un pouvoir ciblé : carte, fenêtre « Activer », cible, puis retour à la carte", () => {
+    const { director, view } = setup();
+    const intro = ACADEMY_TEXTS_FR["ch4.cible.intro"];
+    director.dispatch({ type: "awaitYou", expect: expectTargeted, trick: [] });
+    vi.advanceTimersByTime(readingMs(intro));
+    expect(view()).toMatchObject({ focus: ["power:coupe_circuit"], line: { text: intro, blocking: false } });
+
+    director.powerStage({ kind: "preview" });
+    expect(view()).toMatchObject({ focus: ["power-activate", "power-effect"], line: { text: ACADEMY_TEXTS_FR["geste.activer"] } });
+    director.powerStage({ kind: "target" });
+    expect(view()).toMatchObject({ focus: ["target:2"], line: { text: ACADEMY_TEXTS_FR["geste.cible"] } });
+    director.powerStage(null); // annulé : la consigne de la scène revient
+    expect(view()).toMatchObject({ focus: ["power:coupe_circuit"], line: { text: intro } });
+  });
+
+  it("garde l'explication d'un refus quand l'écran de cible se ferme", () => {
+    const { director, view } = setup();
+    director.dispatch({ type: "awaitYou", expect: expectTargeted, trick: [] });
+    vi.advanceTimersByTime(readingMs(ACADEMY_TEXTS_FR["ch4.cible.intro"]));
+    director.powerStage({ kind: "target" });
+    director.dispatch({ type: "refused", reason: "wrongTarget", coach: "ch4.cible.wrongTarget" });
+    director.powerStage(null);
+    expect(view()).toMatchObject({ focus: ["power:coupe_circuit"], line: { text: ACADEMY_TEXTS_FR["ch4.cible.wrongTarget"] } });
+  });
+
+  it("éclaire les cartes à choisir, puis « Valider »", () => {
+    const expect3: YourExpectation = { kind: "power", power: "pacte_mains", target: 1, choose: { give: ["4♦", "3♠"] } };
+    expect(powerStep(expect3, { kind: "choice", selected: ["4♦"] })).toEqual({ focus: ["card:3♠", "power-choice"], key: "geste.choix" });
+    expect(powerStep(expect3, { kind: "choice", selected: ["3♠", "4♦"] })).toEqual({ focus: ["power-confirm"], key: "geste.valider" });
+    for (const key of ["geste.activer", "geste.cible", "geste.choix", "geste.valider"]) expect(ACADEMY_TEXTS_FR).toHaveProperty([key]);
+  });
+
+  it("ignore les écrans de pouvoir quand une carte est attendue", () => {
+    const { director, view } = setup();
+    director.dispatch({ type: "awaitYou", expect: { kind: "card", card: "4♥" }, trick: [] });
+    director.powerStage({ kind: "preview" });
+    expect(view().focus).toEqual(["card:4♥"]);
   });
 
   it("disparaît quand la scène quitte l'écran", () => {
