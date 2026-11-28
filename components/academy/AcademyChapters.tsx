@@ -1,18 +1,32 @@
 "use client";
 
-/* Hub de l'Académie (A6) : les chapitres, leur statut, Jouer ou Rejouer.
-   Un chapitre « bientôt » et le Dojo (A10) restent grisés tant qu'ils n'existent pas. */
+/* Hub de l'Académie (A6) : les chapitres, leur statut, Jouer ou Rejouer, et la
+   récompense de chacun (A9). Un chapitre « bientôt » et le Dojo (A10) restent
+   grisés tant qu'ils n'existent pas. */
 
 import { useSyncExternalStore } from "react";
-import { chapterDone, type AcademyChapter } from "@/data/academy/course";
+import type { AcademyChapter } from "@/data/academy/course";
+import { isAcademyRewardChapter, type AcademyRewards } from "@/domain/academyRewards";
 import { academyProgress } from "@/lib/academy/academyProgress";
+import { chapterValidated } from "@/lib/academy/academyClaims";
+import { academyRewardLabel } from "@/lib/academy/rewardLabel";
 import styles from "./AcademyChapters.module.css";
 
-/** `chapters` : les chapitres jouables avec la config du moment (`availableChapters`). */
-export function AcademyChapters({ chapters, onPlay }: { chapters: AcademyChapter[]; onPlay?: (chapter: AcademyChapter) => void }) {
+interface AcademyChaptersProps {
+  /** Les chapitres jouables avec la config du moment (`availableChapters`). */
+  chapters: AcademyChapter[];
+  rewards: AcademyRewards;
+  /** Chapitres déjà récompensés sur le compte. */
+  claims: Record<string, number | undefined>;
+  /** Compte connecté : sinon la récompense attend la création du compte. */
+  signedIn: boolean;
+  onPlay?: (chapter: AcademyChapter) => void;
+}
+
+export function AcademyChapters({ chapters, rewards, claims, signedIn, onPlay }: AcademyChaptersProps) {
   const progress = useSyncExternalStore(academyProgress.subscribe, academyProgress.getSnapshot, academyProgress.getServerSnapshot);
   const playable = chapters.filter((chapter) => !chapter.soon);
-  const done = playable.filter((chapter) => chapterDone(chapter, progress.steps)).length;
+  const done = playable.filter((chapter) => chapterValidated(chapter, progress.steps, claims)).length;
 
   return (
     <div className={styles.hub}>
@@ -25,14 +39,25 @@ export function AcademyChapters({ chapters, onPlay }: { chapters: AcademyChapter
 
       <ol className={styles.list}>
         {chapters.map((chapter) => {
-          const validated = chapterDone(chapter, progress.steps);
+          const validated = chapterValidated(chapter, progress.steps, claims);
           const status = chapter.soon ? "Bientôt" : validated ? "Validé" : "À faire";
+          const reward = isAcademyRewardChapter(chapter.id) ? rewards[chapter.id].map(academyRewardLabel).join(" + ") : "";
+          const claimed = Boolean(claims[chapter.id]);
           return (
             <li key={chapter.id} className={`${styles.row}${chapter.soon ? ` ${styles.soon}` : ""}`}>
               <div className={styles.copy}>
                 <span className={styles.kicker}>{chapter.kicker}</span>
                 <strong>{chapter.title}</strong>
                 <small>{chapter.summary}</small>
+                {reward && !chapter.soon && (
+                  <span className={`${styles.reward}${claimed ? ` ${styles.rewardClaimed}` : ""}`}>
+                    {claimed
+                      ? `Reçu : ${reward}`
+                      : validated && !signedIn
+                        ? `Crée ton compte pour recevoir ${reward}`
+                        : `À gagner : ${reward}`}
+                  </span>
+                )}
               </div>
               <div className={styles.side}>
                 <span className={`${styles.status} ${validated ? styles.statusDone : chapter.soon ? styles.statusSoon : styles.statusTodo}`}>{status}</span>

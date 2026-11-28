@@ -8,6 +8,7 @@ import { GameProvider, useGame } from "@/contexts/GameContext";
 import { consumeEventDeepLink, eventIdFromWorkerMessage } from "@/lib/eventDeepLink";
 import { consumeAcademyDeepLink } from "@/lib/academy/deepLink";
 import { CoachLayer } from "@/components/academy/CoachLayer";
+import { useAcademyRewardSync } from "@/components/academy/useAcademyRewardSync";
 import type { AcademyScene, SceneOutcome } from "@/engine/academy/types";
 import { academyProgress } from "@/lib/academy/academyProgress";
 import { BASICS_COURSE, stepScene, type AcademyStep } from "@/data/academy/course";
@@ -187,6 +188,8 @@ function SceneRouter() {
   // Pack d'assets système + catalogue audio global choisis dans l'admin.
   useAssetPackSync();
   useAudioCatalogSync();
+  // Académie : chaque chapitre fini est récompensé par le serveur, une fois par compte.
+  useAcademyRewardSync(cfg);
 
   /* État partagé entre MatchLoadingScreen, TableScreen et ResultScreen */
   const [gameResult, setGameResult] = useState<Result | null>(null);

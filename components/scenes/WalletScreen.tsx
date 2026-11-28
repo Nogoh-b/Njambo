@@ -32,6 +32,7 @@ const LEDGER_FILTERS: Array<{ id: LedgerFilter; label: string }> = [
 
 const COMMAND_LABELS: Record<string, { label: string; icon: NjamboIconName }> = {
   claimDailyReward: { label: "Bonus quotidien", icon: "sparkle" },
+  claimAcademyReward: { label: "Récompense de l’Académie", icon: "trophy" },
   purchaseOffer: { label: "Achat boutique", icon: "coin" },
   buyBoosterBook: { label: "Achat d’un livre", icon: "cards" },
   openBoosterBook: { label: "Ouverture d’un livre", icon: "cards" },

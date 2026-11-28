@@ -77,6 +77,25 @@
   color: rgba(242, 228, 199, 0.78);
 }
 
+/* Récompense du chapitre (A9) : discrète, dorée tant qu'elle est à gagner. */
+.reward {
+  justify-self: start;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #ffe9a8;
+  background: rgba(255, 212, 92, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 212, 92, 0.3);
+}
+
+.rewardClaimed {
+  color: #bff7ea;
+  background: rgba(77, 245, 216, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(77, 245, 216, 0.3);
+}
+
 .kicker {
   font-size: 10px;
   font-weight: 900;

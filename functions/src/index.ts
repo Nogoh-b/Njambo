@@ -1,6 +1,7 @@
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall } from "firebase-functions/v2/https";
 import { saveGameplayConfigHandler } from "./gameplayCommands";
+import { claimAcademyRewardHandler, saveAcademyRewardsHandler } from "./academyCommands";
 import { saveAudioConfigHandler } from "./audioCommands";
 import { deletePowerPackHandler, savePowerPackHandler } from "./powerPackCommands";
 
@@ -136,6 +137,7 @@ const callable = { enforceAppCheck: process.env.FUNCTIONS_EMULATOR !== "true", c
 export const ensurePlayerProfile = onCall(callable, ensurePlayerProfileHandler);
 export const getPlayerEconomy = onCall(callable, getPlayerEconomyHandler);
 export const claimDailyReward = onCall(callable, claimDailyRewardHandler);
+export const claimAcademyReward = onCall(callable, claimAcademyRewardHandler);
 export const purchaseOffer = onCall(callable, purchaseOfferHandler);
 export const buyBoosterBook = onCall(callable, buyBoosterBookHandler);
 export const openBoosterBook = onCall(callable, openBoosterBookHandler);
@@ -152,6 +154,7 @@ export const startSkillGame = onCall(callable, startSkillGameHandler);
 export const finishSkillGame = onCall(callable, finishSkillGameHandler);
 export const equipPowerCards = onCall(callable, equipPowerCardsHandler);
 export const saveGameplayConfig = onCall(callable, saveGameplayConfigHandler);
+export const saveAcademyRewards = onCall(callable, saveAcademyRewardsHandler);
 export const saveAudioConfig = onCall(callable, saveAudioConfigHandler);
 export const advanceMatchRound = onCall(callable, advanceMatchRoundHandler);
 export const joinEvent = onCall(callable, joinEventHandler);

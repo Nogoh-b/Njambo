@@ -19,8 +19,8 @@
 | A5 | Porte d'entrée au premier lancement | ✅ Terminé |
 | A6 | Hub Académie (remplace « Comment jouer ») + Mémo express | ✅ Terminé (commité dans `e81ee23`) ; la copie sur le compte passe en A9 |
 | A7 | Mesures + premier test avec de vrais novices | ⬜ À faire |
-| A8 | Chapitre 4 : les 4 gestes des cartes Pouvoir | 🟡 Jouable dans le hub ; reste : carte offerte (A9) puis « Viens l'équiper » (A13), réplique Éclair sur un 3 (Dojo, A10) |
-| A9 | Récompenses côté serveur | ⬜ À faire |
+| A8 | Chapitre 4 : les 4 gestes des cartes Pouvoir | 🟡 Jouable dans le hub, carte offerte (A9) ; reste : « Viens l'équiper » (A13), réplique Éclair sur un 3 (Dojo, A10) |
+| A9 | Récompenses côté serveur | ✅ Terminé (invité : récompense à la création du compte) |
 | A10 | Dojo des Pouvoirs (« Essayer sur la table ») | ⬜ À faire |
 | A11 | Bulles « juste à temps » (table et hors table) | ⬜ À faire |
 | A12 | Coach en direct : aide en temps réel pendant les vraies parties | 🟡 Presque fini (reste : chrono des tables serveur, mesures A7) |
@@ -517,19 +517,26 @@ Bouclier à ton tour du pli 1, et Mado attaque en lançant le pli 2.
       l'admin est remplacée par une carte du même geste, sinon son geste est
       retiré (`availableChapters`)
 - [ ] Fin : carte offerte (D5) puis « Viens l'équiper » → parcours guidé
-      A13 (attend A9 et A13)
+      A13 (carte offerte par A9 ; « Viens l'équiper » attend A13)
 - [ ] Si le joueur pose l'Éclair sur un 3 (Dojo) : réplique « il gagne
       comme un 5, mais ne double plus » (D7) (attend le Dojo, A10)
 - [x] Lien d'essai `/?academie=pouvoirs` ; dans le hub, le chapitre 4 n'est
       plus « bientôt » et ne fait pas partie de « Je découvre » (bases)
 
-## A9 — Récompenses côté serveur ⬜
+## A9 — Récompenses côté serveur ✅
 
-- [ ] Commande `claimAcademyReward({ chapterId })` sur le modèle de
-      `claimDailyReward` : une seule fois par compte et par chapitre
-      (écriture au journal avec un identifiant stable)
-- [ ] Montants dans la config de l'économie (réglables dans l'admin).
-      Valeurs de départ proposées, à valider :
+- [x] Commande `claimAcademyReward({ chapterId })` sur le modèle de
+      `claimDailyReward` (`functions/src/academyCommands.ts`, branchée dans
+      `functions/src/index.ts` et `server/src/routes.ts`) : une seule fois
+      par compte et par chapitre (`academyClaims` dans l'inventaire, écriture
+      au journal avec un identifiant stable, `ACADEMY_ALREADY_CLAIMED`
+      sinon). Une carte déjà possédée est compensée en Cauris, comme dans les
+      livres ; sa rareté vient du catalogue, pas de l'admin
+- [x] Montants dans `runtime_config/academy`, réglables dans l'admin (Règles
+      des parties → « Récompenses de l'Académie », commande
+      `saveAcademyRewards`) : Nkap (≤ 5 000), Cauris (≤ 100) ou carte
+      Pouvoir, 3 au plus par chapitre (`domain/academyRewards.ts`). Valeurs
+      de départ = celles proposées ci-dessous :
 
 | Chapitre | Récompense proposée |
 | --- | --- |
@@ -537,11 +544,21 @@ Bouclier à ton tour du pli 1, et Mado attaque en lançant le pli 2.
 | Partie de fin | 20 Cauris |
 | 4 | 1 carte commune (ex. Tambour d'Appel ou Vent du Nord) |
 
-- [ ] Invité : crédité sur son identifiant anonyme, qui est gardé quand il
-      crée son compte. Levier d'inscription : « Crée ton compte pour ne pas
-      perdre ta progression » (un invité qui change d'appareil perd tout)
-- [ ] Abus : un compte invité ne coûte rien à créer → montants modestes,
-      rien d'échangeable
+  Retenu : 100 Nkap pour les chapitres 1 à 3, 20 Cauris pour la partie de
+  fin, Tambour d'Appel (commune) pour le chapitre 4. Pas de badge : le
+  « Validé » du hub en tient lieu.
+- [x] Invité : **changé** par rapport au plan, car un invité n'a pas de
+      portefeuille (l'économie n'est chargée que pour un compte). Ses
+      chapitres finis sont réclamés automatiquement dès qu'il crée son compte
+      ou se connecte (`useAcademyRewardSync`, monté dans `NjamboApp`) ; le
+      hub lui affiche « Crée ton compte pour recevoir … »
+- [x] Copie de la progression sur le compte (reportée de A6) : un chapitre
+      récompensé est « Validé » sur tout appareil (`chapterValidated`)
+- [x] Abus : un compte invité ne coûte rien à créer → montants modestes et
+      plafonnés, rien qui s'achète avec de l'argent réel (ni tickets ni
+      livres)
+- [x] Hub : « À gagner : … » puis « Reçu : … » sous chaque chapitre ;
+      journal du portefeuille : « Récompense de l'Académie »
 
 ## A10 — Dojo des Pouvoirs ⬜
 
@@ -723,3 +740,4 @@ le joueur clic par clic, avec le calque de A2 (voile percé, bulle,
 | 2026-11-28 | A6 | Hub codé : `RulesScreen` devient l'Académie (onglets Chapitres / Mémo express), `AcademyChapters` (statut À faire / Validé / Bientôt, Jouer / Rejouer, progression, Dojo grisé), chapitres dans `ACADEMY_CHAPTERS`, progression locale `lib/academy/academyProgress.ts` (clé `njambo-academy-v1`), un chapitre lancé du hub y ramène. Vu au navigateur : chapitre 2 joué depuis le hub puis « Validé », Mémo sans défilement. tsc vert, tests du hub verts ; suite complète et lint pas relancés (limite d'usage). Reste : copie sur le compte (A9), libellé « Règles » du Salon (fichier en cours chez l'utilisateur), récompenses (A9). Commité par l'utilisateur dans `e81ee23`. |
 | 2026-11-28 | A6 | A6 terminée. Bouton du Salon renommé « Académie · Apprendre » (au lieu de « Règles · Guide rapide »). tsc, eslint, suite complète au vert (569 tests). |
 | 2026-11-28 | A8 | Chapitre 4 jouable (hub et `/?academie=pouvoirs`) : 4 étapes, une par geste. Le coach suit les écrans du jeu : carte Pouvoir, fenêtre (texte de l'effet et « Activer » éclairés, bulle sur l'image), cible, carte à choisir ; « Fermer » ou un refus ramène à la carte. Dans tout le jeu, une carte dont la condition n'est pas remplie est grisée avec sa raison (`visibleConditionError`). Règle vérifiée : carte gardée sans effet, perdue si un Bouclier l'arrête. Chapitre masqué sans pouvoirs, carte retirée remplacée (`availableChapters`). Joué en entier au navigateur, sans erreur console. tsc, eslint verts ; suite : 579 verts, 3 rouges dans asset-loader et match-loading (manifestes d'images en cours chez l'utilisateur, hors A8). Petit décalage vu : au geste 3, la réplique « Un 10♥ ! » arrive juste avant que la carte piochée se pose. Reste : carte offerte (A9), « Viens l'équiper » (A13), réplique Éclair sur un 3 (Dojo, A10). |
+| 2026-11-28 | A9 | A9 terminée. Serveur : `claimAcademyReward` (une fois par compte et par chapitre, journal à identifiant stable, carte déjà possédée compensée) et `saveAcademyRewards` (admin, Règles des parties). Montants dans `runtime_config/academy` : 100 Nkap (ch. 1 à 3), 20 Cauris (partie de fin), Tambour d'Appel (ch. 4). Client : réclamation automatique de chaque chapitre fini dès qu'un compte est connecté ; un invité n'ayant pas de portefeuille, ses chapitres sont réclamés quand il crée son compte (écart au plan). Les chapitres réclamés valent progression sur tout appareil. Hub : « À gagner » puis « Reçu ». Smoke serveur en mémoire vert (`smoke-academy-rewards.cjs`), tsc vert, suite complète verte (590). Hub vu au navigateur ; réclamation de bout en bout pas jouée dans le panneau, connecté au compte de l'utilisateur. |

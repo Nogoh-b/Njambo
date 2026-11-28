@@ -11,6 +11,9 @@ import { useGame } from "@/contexts/GameContext";
 import { NKAP } from "@/data/mock";
 import { getInstantWinRules } from "@/lib/gamePresentation";
 import { AcademyChapters } from "@/components/academy/AcademyChapters";
+import { useAcademyClaims } from "@/components/academy/useAcademyRewardSync";
+import { useAcademyRewards } from "@/hooks/useAcademyRewards";
+import { useAuth } from "@/hooks/useAuth";
 import { availableChapters, type AcademyChapter } from "@/data/academy/course";
 
 /* ═══════════════ RulesScreen — Académie : chapitres + Mémo express en 5 cartes (zéro scroll) ═══════════════ */
@@ -38,6 +41,9 @@ export function RulesScreen({ onPlayChapter }: RulesScreenProps) {
   const instantWins = getInstantWinRules(cfg);
   const powerLimit = cfg.maxEquippedPowers;
   const chapters = useMemo(() => availableChapters(cfg), [cfg]);
+  const academyRewards = useAcademyRewards();
+  const academyClaims = useAcademyClaims();
+  const { user } = useAuth();
 
   const steps: RuleStep[] = [
     {
@@ -236,7 +242,13 @@ export function RulesScreen({ onPlayChapter }: RulesScreenProps) {
         </div>
 
         {tab === "chapters" ? (
-          <AcademyChapters chapters={chapters} onPlay={onPlayChapter} />
+          <AcademyChapters
+            chapters={chapters}
+            rewards={academyRewards}
+            claims={academyClaims}
+            signedIn={Boolean(user && !user.isAnonymous)}
+            onPlay={onPlayChapter}
+          />
         ) : (
         <>
         {/* Sélecteur rapide des 5 cartes de règles */}

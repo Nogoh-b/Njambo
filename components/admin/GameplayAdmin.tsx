@@ -17,6 +17,7 @@ import { useGameplayConfig } from "@/hooks/useGameplayConfig";
 import { backendCallable } from "@/lib/backendCallable";
 import { generateSecureId } from "@/lib/cryptoUtils";
 import { adminErrorText } from "./adminApi";
+import { AcademyRewardsPanel } from "./AcademyRewardsPanel";
 import styles from "./AdminConsole.module.css";
 
 const LABELS = { bot: "IA", friends: "Amis", online: "Online" };
@@ -288,5 +289,6 @@ export function GameplayAdmin() {
       <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || !draft || !validateGameplayConfig(value)} onClick={() => void save()}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
       {message && <p role="status">{message}</p>}
     </>}
+    <AcademyRewardsPanel />
   </div>;
 }
