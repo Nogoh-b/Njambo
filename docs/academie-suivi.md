@@ -17,7 +17,7 @@
 | A3 | Chapitres 1 à 3 : les bases du Njambo | ✅ Terminé |
 | A4 | Partie de fin d'Académie (vraie donne, bots faciles, aides) | ✅ Terminé |
 | A5 | Porte d'entrée au premier lancement | ✅ Terminé |
-| A6 | Hub Académie (remplace « Comment jouer ») + Mémo express | 🟡 Codé et vu au navigateur ; reste : suite complète, copie sur le compte (A9) |
+| A6 | Hub Académie (remplace « Comment jouer ») + Mémo express | ✅ Terminé (commité dans `e81ee23`) ; la copie sur le compte passe en A9 |
 | A7 | Mesures + premier test avec de vrais novices | ⬜ À faire |
 | A8 | Chapitre 4 : les 4 gestes des cartes Pouvoir | ⬜ À faire |
 | A9 | Récompenses côté serveur | ⬜ À faire |
@@ -450,16 +450,18 @@ l'explique dans le bilan, et « Rejouer » relance une manche jouée.
 - [x] Vérifié au navigateur (375 × 812) : les trois choix, et aucune porte
       au lancement normal d'un joueur déjà venu
 
-## A6 — Hub Académie ⬜
+## A6 — Hub Académie ✅
 
 `RulesScreen.tsx` devient l'Académie :
 
-- [ ] Chapitres avec statut (À faire / Validé), récompense, bouton Jouer /
-      Rejouer
-- [ ] Mémo express : les 5 fiches actuelles, corrigées en A0
-- [ ] Accès au Dojo (grisé « bientôt » tant que A10 n'est pas fait)
-- [ ] Progression stockée en local (`njambo:academy:v1`) et sur le compte
-      quand le joueur est connecté
+- [x] Chapitres avec statut (À faire / Validé / Bientôt), bouton Jouer /
+      Rejouer ; la récompense viendra avec A9
+- [x] Mémo express : les 5 fiches actuelles, corrigées en A0
+- [x] Accès au Dojo (grisé « bientôt » tant que A10 n'est pas fait)
+- [x] Progression stockée en local (`njambo-academy-v1`) ; la copie sur le
+      compte du joueur connecté passe en A9
+- [x] Bouton du Salon renommé « Académie · Apprendre » (au lieu de
+      « Règles · Guide rapide »)
 
 ## A7 — Mesures et premier test ⬜
 
@@ -706,4 +708,5 @@ le joueur clic par clic, avec le calque de A2 (voile percé, bulle,
 | 2026-11-28 | A12 | Coach en direct presque fini, branché sur toutes les parties : table des conseils (tendance, pli gagnable ou non, tu lances, avant-dernier et dernier pli, « le 3 peut tenter le ×2 » prouvé par les plis vus, qui gagne le pli, pouvoir subi, chrono bas), 3 niveaux (Options et bouton `?`), règles seulement et bulles courtes contre d'autres joueurs, carte conseillée en Solo IA « Accompagné », retrait après 3 applications ou affichages, proposition de « Conseils » après 5 victoires. Logique pure dans `liveCoach.ts` + `liveCoachSession.ts`. Niveau de départ « Conseils », « Accompagné » après l'Académie. Reste : chrono des tables serveur en « Accompagné », mesures (A7). 23 tests de plus ; tsc, eslint, suite au vert (550). |
 | 2026-11-28 | A12 | Niveau de départ validé : « Conseils » pour un joueur sans réglage, « Accompagné » après l'Académie (complète D12). |
 | 2026-11-28 | A5 | A5 terminée. Porte d'entrée au tout premier lancement (`EntryDoor`) : « Je découvre » ouvre le chapitre 1 sur la table, « Je connais » le guide (futur hub), « Passer » ne revient jamais ; sautée pour toute arrivée par lien ou sur un autre écran. Premier lancement = aucune clé « njambo… » au démarrage (la session de compte n'est pas dans le stockage local : détection corrigée après essai au navigateur). Lien `/?academie=porte`. 5 tests ; tsc, eslint, suite au vert (556 ; deux tests d'images des packs dépassent parfois 30 s sous charge, verts lancés seuls). |
-| 2026-11-28 | A6 | Hub codé : `RulesScreen` devient l'Académie (onglets Chapitres / Mémo express), `AcademyChapters` (statut À faire / Validé / Bientôt, Jouer / Rejouer, progression, Dojo grisé), chapitres dans `ACADEMY_CHAPTERS`, progression locale `lib/academy/academyProgress.ts` (clé `njambo-academy-v1`), un chapitre lancé du hub y ramène. Vu au navigateur : chapitre 2 joué depuis le hub puis « Validé », Mémo sans défilement. tsc vert, tests du hub verts ; suite complète et lint pas relancés (limite d'usage). Reste : copie sur le compte (A9), libellé « Règles » du Salon (fichier en cours chez l'utilisateur), récompenses (A9). Rien n'est commité. |
+| 2026-11-28 | A6 | Hub codé : `RulesScreen` devient l'Académie (onglets Chapitres / Mémo express), `AcademyChapters` (statut À faire / Validé / Bientôt, Jouer / Rejouer, progression, Dojo grisé), chapitres dans `ACADEMY_CHAPTERS`, progression locale `lib/academy/academyProgress.ts` (clé `njambo-academy-v1`), un chapitre lancé du hub y ramène. Vu au navigateur : chapitre 2 joué depuis le hub puis « Validé », Mémo sans défilement. tsc vert, tests du hub verts ; suite complète et lint pas relancés (limite d'usage). Reste : copie sur le compte (A9), libellé « Règles » du Salon (fichier en cours chez l'utilisateur), récompenses (A9). Commité par l'utilisateur dans `e81ee23`. |
+| 2026-11-28 | A6 | A6 terminée. Bouton du Salon renommé « Académie · Apprendre » (au lieu de « Règles · Guide rapide »). tsc, eslint, suite complète au vert (569 tests). |

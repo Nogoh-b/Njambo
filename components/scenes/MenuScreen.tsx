@@ -57,7 +57,7 @@ const RESUME_SCENE: Record<"online" | "friends", SceneName> = {
 const RIGHT_LINKS: Array<{ scene: SceneName; icon: NjamboIconName; tone: NjamboIconTone; enamel: string; label: string; sub: string }> = [
   { scene: "leaderboard", icon: "trophy", tone: "gold", enamel: "enamelGold", label: "Rang", sub: "Top Mboa" },
   { scene: "history", icon: "history", tone: "teal", enamel: "enamelTeal", label: "Parties", sub: "Historique" },
-  { scene: "rules", icon: "cards", tone: "cobalt", enamel: "enamelCobalt", label: "Règles", sub: "Guide rapide" },
+  { scene: "rules", icon: "cards", tone: "cobalt", enamel: "enamelCobalt", label: "Académie", sub: "Apprendre" },
 ];
 
 /* Main emblématique Njambo en éventail naturel gauche → droite (toutes les 5 cartes lisibles). */
@@ -807,7 +807,7 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
           </div>
         </motion.div>
 
-        {/* Rail droit : Social · Rang · Parties · Règles */}
+        {/* Rail droit : Social · Rang · Parties · Académie */}
         <motion.nav
           className={styles.sideRailRight}
           aria-label="Social et classements"
