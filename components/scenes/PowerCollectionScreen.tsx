@@ -28,6 +28,7 @@ import { GameShell } from "@/components/ui/GameShell";
 import { GameModal } from "@/components/ui/GameModal";
 import { CollectionItems } from "./CollectionItems";
 import type { PowerCardDef, PowerCardId, PowerCategory, PowerRarity } from "@/types/game";
+import { equipTour } from "@/lib/academy/equipTour";
 import styles from "./PowerCollectionScreen.module.css";
 
 type BinderFilter = "all" | "owned" | PowerCategory;
@@ -175,13 +176,15 @@ export function PowerCollectionScreen() {
   const commitEquipped = useCallback(
     (next: PowerCardId[]) => {
       const unique = Array.from(new Set(next)).slice(0, powerLimit);
+      // Parcours guidé (Académie A13) : la carte offerte vient d'entrer dans le deck.
+      unique.filter((id) => !equipped.includes(id)).forEach(equipTour.equipped);
       if (permanentAccount) {
         void command("equipPowerCards", { cardIds: unique });
         return;
       }
       setProfile((prev) => ({ ...prev, equippedPowers: unique }));
     },
-    [permanentAccount, command, setProfile, powerLimit],
+    [permanentAccount, command, setProfile, powerLimit, equipped],
   );
 
   const dropCardIntoSlot = useCallback(
@@ -486,6 +489,13 @@ export function PowerCollectionScreen() {
     }
   };
 
+  // Parcours guidé (Académie A13) : la fiche ouverte, fenêtre sur téléphone ou panneau (toujours visible) sur grand écran.
+  useEffect(() => {
+    const desktop = typeof window !== "undefined" && window.innerWidth >= 900;
+    equipTour.showDetail(desktop || mobileModalOpen ? selectedId : null);
+  }, [selectedId, mobileModalOpen]);
+  useEffect(() => () => equipTour.showDetail(null), []);
+
   const handleInspectorMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!loopsOn) return;
     const target = tiltShellRef.current ?? e.currentTarget;
@@ -620,6 +630,7 @@ export function PowerCollectionScreen() {
         <aside className={styles.deckColumn} aria-label="Plateau de deck actif">
           <div
             ref={trayRef}
+            data-academy-anchor="deck-tray"
             className={`${styles.feltDeckTray}${isDraggingActive ? ` ${styles.trayMagnetOn}` : ""}`}
           >
             <span className={styles.trayStitch} aria-hidden="true" />
@@ -821,6 +832,7 @@ export function PowerCollectionScreen() {
                   data-nj-skin="none"
                   type="button"
                   className={`${styles.inspectorCta} ${inspectedEquipped ? styles.ctaRemove : styles.ctaEquip}`}
+                  data-academy-anchor="equip-button"
                   onClick={() => toggleEquip(inspected.id)}
                 >
                   <span className={styles.ctaSheen} aria-hidden="true" />
@@ -828,7 +840,7 @@ export function PowerCollectionScreen() {
                     {inspectedEquipped
                       ? "Retirer du deck"
                       : equipped.length >= powerLimit
-                      ? "Équiper (remplace slot III)"
+                      ? `Équiper (remplace slot ${ROMAN_SLOTS[Math.max(0, powerLimit - 1)]})`
                       : "Équiper dans mon deck"}
                   </span>
                 </button>
@@ -957,6 +969,7 @@ export function PowerCollectionScreen() {
                         onPointerDown={(e) => startMouseDrag(e, card, "binder")}
                         onTouchStart={(e) => startTouchDrag(e, card, "binder")}
                         onClick={() => handleCardClick(card)}
+                        data-academy-anchor={`collection:${card.id}`}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") handleCardClick(card);
                         }}
@@ -1072,6 +1085,7 @@ export function PowerCollectionScreen() {
               data-nj-skin="none"
               type="button"
               className={`${styles.inspectorCta} ${inspectedEquipped ? styles.ctaRemove : styles.ctaEquip}`}
+              data-academy-anchor="equip-button"
               onClick={() => {
                 toggleEquip(inspected.id);
                 setMobileModalOpen(false);
@@ -1081,7 +1095,7 @@ export function PowerCollectionScreen() {
                 {inspectedEquipped
                   ? "Retirer du deck"
                   : equipped.length >= powerLimit
-                  ? "Équiper (remplace slot III)"
+                  ? `Équiper (remplace slot ${ROMAN_SLOTS[Math.max(0, powerLimit - 1)]})`
                   : "Équiper dans mon deck"}
               </span>
             </button>

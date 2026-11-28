@@ -31,9 +31,11 @@ interface RuleStep {
 interface RulesScreenProps {
   /** Lance un chapitre de l'Académie sur la table. */
   onPlayChapter?: (chapter: AcademyChapter) => void;
+  /** Rejouer le parcours « équiper ma carte » (A13), pour un compte qui a des pouvoirs. */
+  onEquipTour?: () => void;
 }
 
-export function RulesScreen({ onPlayChapter }: RulesScreenProps) {
+export function RulesScreen({ onPlayChapter, onEquipTour }: RulesScreenProps) {
   const { navigateTo, goBack, backLabelFor, cfg } = useGame();
   const [tab, setTab] = useState<"chapters" | "memo">("chapters");
   const [stepIndex, setStepIndex] = useState(0);
@@ -248,6 +250,7 @@ export function RulesScreen({ onPlayChapter }: RulesScreenProps) {
             claims={academyClaims}
             signedIn={Boolean(user && !user.isAnonymous)}
             onPlay={onPlayChapter}
+            onEquipTour={onEquipTour}
           />
         ) : (
         <>

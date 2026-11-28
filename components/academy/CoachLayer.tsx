@@ -3,9 +3,11 @@
 /* ═══════════════ Calque du coach de l'Académie ═══════════════
    Monté une seule fois au niveau de l'application : il vise les zones par
    leurs repères DOM (`data-academy-anchor`, `data-academy-card`,
-   `data-power-slot`, `data-power-target`), sur la table comme ailleurs (A13). Le voile est
-   purement visuel : c'est la scène elle-même qui refuse un coup trop tôt ou
-   faux. Seuls la bulle et le bouton « Passer » reçoivent les clics. */
+   `data-power-slot`, `data-power-target`), sur la table comme ailleurs (A13). Sur la
+   table, le voile est purement visuel : c'est la scène elle-même qui refuse un
+   coup trop tôt ou faux, et seuls la bulle et « Passer » reçoivent les clics.
+   Dans un parcours guidé hors table (`block`), le voile arrête aussi les
+   touchers, sauf sur les zones éclairées. */
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Btn } from "@/components/ui/Btn";
@@ -23,7 +25,9 @@ export function anchorElement(anchor: AcademyAnchor): Element | null {
   if (kind === "card") return document.querySelector(`[data-academy-card="${escaped}"]`);
   if (kind === "power") return document.querySelector(`[data-power-slot="${escaped}"]`);
   if (kind === "target") return document.querySelector(`[data-power-target="${escaped}"]`);
-  return document.querySelector(`[data-academy-anchor="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(anchor) : anchor}"]`);
+  // Un même repère peut exister deux fois (bouton « Équiper » du panneau et de la fenêtre) : celui qu'on voit.
+  const matches = [...document.querySelectorAll(`[data-academy-anchor="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(anchor) : anchor}"]`)];
+  return matches.find((element) => element.getBoundingClientRect().width > 0) ?? matches[0] ?? null;
 }
 
 function union(rects: DOMRect[]): DOMRect | null {
@@ -46,6 +50,12 @@ function anchorRect(anchor: AcademyAnchor): DOMRect | null {
   const element = anchorElement(anchor);
   if (!element) return null;
   return anchor.startsWith("card:") ? cardRect(element) : element.getBoundingClientRect();
+}
+
+/** Forme du voile qui arrête les touchers : tout l'écran, percé à chaque zone éclairée. */
+function blockerPath(view: { width: number; height: number }, holes: Box[]): string {
+  const cut = holes.map((hole) => `M${hole.left},${hole.top}h${hole.width}v${hole.height}h${-hole.width}Z`).join("");
+  return `path(evenodd, "M0,0H${view.width}V${view.height}H0Z${cut}")`;
 }
 
 const HOLE_PAD = 8;
@@ -116,6 +126,26 @@ export function CoachLayer() {
     return () => observer.disconnect();
   }, [bubbleKey]);
 
+  // Parcours hors table : la zone à toucher est amenée à l'écran (carte du classeur hors champ).
+  const focusKey = view.block ? view.focus[0] ?? "" : "";
+  useEffect(() => {
+    if (!focusKey) return;
+    let frame = 0;
+    let tries = 0;
+    const reveal = () => {
+      const element = anchorElement(focusKey);
+      const rect = element?.getBoundingClientRect();
+      if (!element || !rect || rect.width === 0) {
+        // Pas encore affichée (classeur monté en deux temps) : on réessaie un moment.
+        if (++tries < 120) frame = requestAnimationFrame(reveal);
+        return;
+      }
+      if (rect.top < TOP_RESERVE || rect.bottom > window.innerHeight) element.scrollIntoView({ block: "center", behavior: "smooth" });
+    };
+    reveal();
+    return () => cancelAnimationFrame(frame);
+  }, [focusKey]);
+
   // Carte refusée : elle tremble sur place (propriété `translate`, sans toucher au `transform` de l'éventail).
   const shake = view.shake;
   useEffect(() => {
@@ -150,6 +180,11 @@ export function CoachLayer() {
         ))}
       </svg>
 
+      {view.block && viewport.width > 0 && (
+        // Arrête les touchers hors des zones éclairées : un trou par zone (règle pair-impair).
+        <div className={styles.blocker} style={{ clipPath: blockerPath(viewport, holes) }} aria-hidden="true" />
+      )}
+
       {!view.live && (
         <button type="button" data-nj-skin="none" className={styles.skip} onClick={coachDirector.skip}>
           Passer
@@ -182,10 +217,20 @@ export function CoachLayer() {
                 Suivant ›
               </button>
             )}
+            {view.action && (
+              <div className={styles.actions}>
+                <Btn tone="gold" fill="solid" size="sm" onClick={coachDirector.proceed}>{view.action}</Btn>
+              </div>
+            )}
             {end && (
               <div className={styles.actions}>
                 {end.outcome === "failure" ? (
                   <Btn tone="gold" fill="solid" size="sm" onClick={coachDirector.retry}>Réessayer ce pli</Btn>
+                ) : end.offer ? (
+                  <>
+                    <Btn tone="teal" fill="soft" size="sm" onClick={coachDirector.finish}>Plus tard</Btn>
+                    <Btn tone="gold" fill="solid" size="sm" onClick={coachDirector.equip}>Viens l&apos;équiper</Btn>
+                  </>
                 ) : (
                   <>
                     <Btn tone="teal" fill="soft" size="sm" onClick={coachDirector.retry}>Rejouer</Btn>

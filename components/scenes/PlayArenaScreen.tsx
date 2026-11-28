@@ -629,6 +629,7 @@ export function PlayArenaScreen({ initialMode = "bot", onBotStart }: PlayArenaSc
               data-nj-skin="none"
               type="button"
               className={styles.powerHandDock}
+              data-academy-anchor="deck-fan"
               onClick={() => navigateTo("power_collection")}
               aria-label={`Cartes pouvoir équipées : ${equippedPowers.length} sur ${powerLimit}. Ouvrir mon deck`}
             >

@@ -72,6 +72,12 @@ export function validateAcademyRewards(raw: unknown): string | null {
   return null;
 }
 
+/** Carte Pouvoir offerte par un chapitre (la première), ou null : c'est elle que le parcours A13 fait équiper. */
+export function academyRewardCard(rewards: AcademyRewards, chapter: AcademyRewardChapter): string | null {
+  const card = rewards[chapter].find((reward) => reward.type === "card");
+  return card?.type === "card" ? card.cardId : null;
+}
+
 /** Chapitres déjà récompensés d'un compte (inventaire : `academyClaims`, chapitre → date). */
 export function academyClaimsOf(inventory: Record<string, unknown> | undefined): Partial<Record<AcademyRewardChapter, number>> {
   const raw = inventory?.academyClaims;

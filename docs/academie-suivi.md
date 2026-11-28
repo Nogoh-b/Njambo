@@ -19,12 +19,12 @@
 | A5 | Porte d'entrée au premier lancement | ✅ Terminé |
 | A6 | Hub Académie (remplace « Comment jouer ») + Mémo express | ✅ Terminé (commité dans `e81ee23`) ; la copie sur le compte passe en A9 |
 | A7 | Mesures + premier test avec de vrais novices | ⬜ À faire |
-| A8 | Chapitre 4 : les 4 gestes des cartes Pouvoir | 🟡 Jouable dans le hub, carte offerte (A9) ; reste : « Viens l'équiper » (A13), réplique Éclair sur un 3 (Dojo, A10) |
+| A8 | Chapitre 4 : les 4 gestes des cartes Pouvoir | 🟡 Jouable dans le hub, carte offerte (A9), « Viens l'équiper » (A13) ; reste : réplique Éclair sur un 3 (Dojo, A10) |
 | A9 | Récompenses côté serveur | ✅ Terminé (invité : récompense à la création du compte) |
 | A10 | Dojo des Pouvoirs (« Essayer sur la table ») | ⬜ À faire |
 | A11 | Bulles « juste à temps » (table et hors table) | ⬜ À faire |
 | A12 | Coach en direct : aide en temps réel pendant les vraies parties | 🟡 Presque fini (reste : chrono des tables serveur, mesures A7) |
-| A13 | Parcours guidé hors table : équiper sa première carte Pouvoir | ⬜ À faire |
+| A13 | Parcours guidé hors table : équiper sa première carte Pouvoir | 🟡 Codé et testé ; reste à jouer le parcours en entier au navigateur avec un compte qui a la carte, et les mesures (A7) |
 
 Légende : ⬜ à faire · 🟡 en cours · ✅ terminé · ⛔ bloqué
 
@@ -516,8 +516,8 @@ Bouclier à ton tour du pli 1, et Mado attaque en lançant le pli 2.
 - [x] Chapitre masqué si `maxEquippedPowers === 0` ; une carte retirée par
       l'admin est remplacée par une carte du même geste, sinon son geste est
       retiré (`availableChapters`)
-- [ ] Fin : carte offerte (D5) puis « Viens l'équiper » → parcours guidé
-      A13 (carte offerte par A9 ; « Viens l'équiper » attend A13)
+- [x] Fin : carte offerte (D5, par A9) puis « Viens l'équiper » → parcours
+      guidé A13
 - [ ] Si le joueur pose l'Éclair sur un 3 (Dojo) : réplique « il gagne
       comme un 5, mais ne double plus » (D7) (attend le Dojo, A10)
 - [x] Lien d'essai `/?academie=pouvoirs` ; dans le hub, le chapitre 4 n'est
@@ -664,7 +664,7 @@ Vérifié au navigateur : réglage dans les Options (tient sans défilement à
 serveur local était arrêté (compte connecté) et le panneau masqué ; la
 session est couverte par les tests.
 
-## A13 — Parcours guidé : équiper sa première carte ⬜
+## A13 — Parcours guidé : équiper sa première carte 🟡
 
 Le seul geste hors table indispensable : une carte gagnée mais pas équipée
 ne vient jamais à table. Le parcours part de la fin du chapitre 4 et guide
@@ -679,25 +679,36 @@ le joueur clic par clic, avec le calque de A2 (voile percé, bulle,
 | Collection, deck | Les emplacements du deck, où la carte vient de se ranger | Tu touches « Suivant » | « Ton deck tient {maxEquippedPowers} cartes. Tu peux aussi glisser une carte sur un emplacement. » |
 | Jouer (Solo IA) | L'éventail des cartes équipées | Tu touches « Compris » | « Ta carte te suit dans chaque partie. Touche ici pour changer ton deck. » |
 
-- [ ] Ancres `data-academy-anchor` sur la carte du classeur, le bouton
-      « Équiper » des **deux** fiches (panneau sur grand écran, fenêtre sous
-      900 px), les
-      emplacements du deck et l'éventail de l'écran Jouer
-- [ ] Seule la zone éclairée répond ; un toucher ailleurs ne fait rien
-      (pas de tremblement hors table)
-- [ ] Une seule fois par compte (registre des bulles vues, A11) ; rejouable
-      depuis le hub (A6)
-- [ ] « Passer » ou retour arrière : le parcours s'arrête, la carte reste
-      dans la Collection, rien n'est perdu
-- [ ] Deck déjà plein (joueur « Je connais le Njambo ») : la bulle annonce
-      le remplacement (« Ton deck est plein : elle prend la place de la
-      dernière. Tu pourras changer quand tu veux. »)
-- [ ] Texte du bouton : « Équiper (remplace slot III) » est écrit en dur
-      (`PowerCollectionScreen.tsx`, deux endroits) alors que le deck tient
-      de 0 à 8 cartes : lire `ROMAN_SLOTS[powerLimit - 1]`, comme le
-      message qui suit (règle stricte n° 6)
-- [ ] Pas de parcours si `maxEquippedPowers === 0` (chapitre 4 masqué)
-- [ ] Vérification à 375 × 812 et sur grand écran, invité et compte
+- [x] Fin du chapitre 4 : la bulle de fin propose « Plus tard » / « Viens
+      l'équiper » (compte connecté, pouvoirs actifs, carte offerte, parcours
+      jamais vu). « Viens l'équiper » valide l'étape (la récompense A9 part),
+      ouvre la Collection et lance le parcours ; tant que la carte n'est pas
+      arrivée, le coach dit « Ta carte … arrive »
+- [x] Ancres `data-academy-anchor` : carte du classeur
+      (`collection:<id>`, amenée à l'écran par défilement automatique),
+      bouton « Équiper » des **deux** fiches (`equip-button` : le calque prend
+      celle qu'on voit), deck (`deck-tray`), éventail de l'écran Jouer
+      (`deck-fan`)
+- [x] Seule la zone éclairée répond : en mode guidé, le voile du coach
+      arrête les touchers, percé à chaque zone (`clip-path` pair-impair)
+- [x] Une seule fois (étape `tour-equip` de la progression locale ; le
+      registre des bulles vues viendra avec A11) ; rejouable depuis le hub
+      (« Revoir : équiper ma carte » sous le chapitre 4 validé) et par le
+      lien `/?academie=equiper`
+- [x] « Passer » ou retour arrière (autre écran) : le parcours s'arrête, la
+      carte reste dans la Collection, rien n'est perdu
+- [x] Deck déjà plein : « Ton deck est plein : elle prend la place de la
+      dernière. Tu pourras changer quand tu veux. »
+- [x] Texte du bouton : « Équiper (remplace slot …) » lit
+      `ROMAN_SLOTS[powerLimit - 1]` (deux endroits)
+- [x] Pas de parcours si `maxEquippedPowers === 0`, ni pour un invité (il
+      n'a pas de carte serveur : sa carte arrive avec son compte, A9)
+- [ ] Vérification à 375 × 812 et sur grand écran, invité et compte :
+      **en partie** (grand écran 1024 × 768 : départ, attente de la carte,
+      blocage, « Passer », arrêt en quittant l'écran). Les étapes classeur →
+      fiche → deck → Jouer sont couvertes par les tests, pas encore jouées au
+      navigateur : le compte du panneau n'a pas de carte, et la lui donner
+      écrirait sur le compte de l'utilisateur
 - [ ] Mesures (A7) : parcours fini, abandonné (à quelle étape), carte
       toujours équipée à la partie suivante
 
@@ -741,3 +752,4 @@ le joueur clic par clic, avec le calque de A2 (voile percé, bulle,
 | 2026-11-28 | A6 | A6 terminée. Bouton du Salon renommé « Académie · Apprendre » (au lieu de « Règles · Guide rapide »). tsc, eslint, suite complète au vert (569 tests). |
 | 2026-11-28 | A8 | Chapitre 4 jouable (hub et `/?academie=pouvoirs`) : 4 étapes, une par geste. Le coach suit les écrans du jeu : carte Pouvoir, fenêtre (texte de l'effet et « Activer » éclairés, bulle sur l'image), cible, carte à choisir ; « Fermer » ou un refus ramène à la carte. Dans tout le jeu, une carte dont la condition n'est pas remplie est grisée avec sa raison (`visibleConditionError`). Règle vérifiée : carte gardée sans effet, perdue si un Bouclier l'arrête. Chapitre masqué sans pouvoirs, carte retirée remplacée (`availableChapters`). Joué en entier au navigateur, sans erreur console. tsc, eslint verts ; suite : 579 verts, 3 rouges dans asset-loader et match-loading (manifestes d'images en cours chez l'utilisateur, hors A8). Petit décalage vu : au geste 3, la réplique « Un 10♥ ! » arrive juste avant que la carte piochée se pose. Reste : carte offerte (A9), « Viens l'équiper » (A13), réplique Éclair sur un 3 (Dojo, A10). |
 | 2026-11-28 | A9 | A9 terminée. Serveur : `claimAcademyReward` (une fois par compte et par chapitre, journal à identifiant stable, carte déjà possédée compensée) et `saveAcademyRewards` (admin, Règles des parties). Montants dans `runtime_config/academy` : 100 Nkap (ch. 1 à 3), 20 Cauris (partie de fin), Tambour d'Appel (ch. 4). Client : réclamation automatique de chaque chapitre fini dès qu'un compte est connecté ; un invité n'ayant pas de portefeuille, ses chapitres sont réclamés quand il crée son compte (écart au plan). Les chapitres réclamés valent progression sur tout appareil. Hub : « À gagner » puis « Reçu ». Smoke serveur en mémoire vert (`smoke-academy-rewards.cjs`), tsc vert, suite complète verte (590). Hub vu au navigateur ; réclamation de bout en bout pas jouée dans le panneau, connecté au compte de l'utilisateur. |
+| 2026-11-28 | A13 | Parcours « équiper sa première carte » codé : offre « Viens l'équiper » en fin de chapitre 4 (compte connecté), puis Collection → carte du classeur → fiche → « Équiper » → deck (« Suivant ») → éventail de l'écran Jouer (« Compris »). Coach en mode guidé : seule la zone éclairée répond, « Passer » ou quitter l'écran arrête le parcours. Rejouable depuis le hub et `/?academie=equiper`. Libellé « remplace slot … » lu de la config. tsc, eslint, suite complète verts (605). Au navigateur (1024 × 768) : départ, attente de la carte, blocage, « Passer », arrêt en quittant l'écran ; les étapes avec la carte restent à jouer avec un compte qui la possède. |

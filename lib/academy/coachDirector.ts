@@ -36,6 +36,10 @@ export interface CoachControls {
   skip(): void;
   /** Fin de scène, « Continuer ». */
   finish(outcome: SceneOutcome): void;
+  /** Fin réussie du chapitre 4 : « Viens l'équiper » (parcours A13). Absent : pas d'offre. */
+  equip?(): void;
+  /** Parcours guidé hors table : bouton de la bulle (« Suivant », « Compris »). */
+  proceed?(): void;
 }
 
 export interface CoachTitle {
@@ -54,10 +58,22 @@ export interface CoachView {
   /** Zones éclairées par le projecteur (le reste est assombri). */
   focus: AcademyAnchor[];
   veil: boolean;
-  /** Fin de scène : boutons de sortie. */
-  end: { outcome: SceneOutcome } | null;
+  /** Fin de scène : boutons de sortie ; `offer` = « Viens l'équiper » à la place de « Rejouer ». */
+  end: { outcome: SceneOutcome; offer?: boolean } | null;
   /** Carte touchée par erreur : elle tremble (nonce : un tremblement par refus). */
   shake: { cardId: string; nonce: number } | null;
+  /** Parcours guidé hors table : seule la zone éclairée répond aux touchers. */
+  block: boolean;
+  /** Bouton de la bulle du parcours guidé (« Suivant », « Compris »). */
+  action: string | null;
+}
+
+/** Étape d'un parcours guidé hors table : une consigne, sa zone, et son bouton éventuel. */
+export interface CoachGuide {
+  key: CoachKey;
+  vars?: Record<string, string | number>;
+  focus: AcademyAnchor[];
+  action?: string;
 }
 
 type Beat =
@@ -66,7 +82,7 @@ type Beat =
   | { kind: "act"; expect: YourExpectation; prompt: string | null }
   | { kind: "end"; outcome: SceneOutcome; key?: CoachKey };
 
-const IDLE: CoachView = { active: false, live: false, title: null, line: null, focus: [], veil: false, end: null, shake: null };
+const IDLE: CoachView = { active: false, live: false, title: null, line: null, focus: [], veil: false, end: null, shake: null, block: false, action: null };
 
 /** Temps de lecture d'une réplique : environ 20 caractères par seconde, entre 2,6 et 6,5 s. */
 export const readingMs = (text: string) => Math.max(2600, Math.min(6500, 1400 + text.length * 45));
@@ -204,6 +220,27 @@ export class CoachDirector {
     this.controls?.skip();
   };
 
+  /** « Viens l'équiper » en fin de chapitre 4. */
+  equip = () => {
+    if (this.current?.kind === "end") this.controls?.equip?.();
+  };
+
+  /* ═══════════════ Parcours guidé hors table (A13) ═══════════════ */
+
+  /** Affiche une étape du parcours : consigne, zone éclairée, seule à répondre aux touchers. */
+  guide = (step: CoachGuide) => {
+    if (!this.controls) return;
+    this.reset();
+    const text = this.text(step.key, step.vars);
+    const line = this.view.line?.text === text ? this.view.line : { id: ++this.lineId, text, blocking: false };
+    this.set({ ...IDLE, active: true, line, focus: step.focus, veil: true, block: true, action: step.action ?? null });
+  };
+
+  /** Bouton de la bulle du parcours (« Suivant », « Compris »). */
+  proceed = () => {
+    if (this.view.action) this.controls?.proceed?.();
+  };
+
   /** La table ouvre ou ferme un écran du geste de pouvoir : le projecteur et la consigne suivent. */
   powerStage = (stage: PowerStage | null) => {
     this.stage = stage;
@@ -279,7 +316,7 @@ export class CoachDirector {
       line: beat.key ? { id: ++this.lineId, text: this.text(beat.key), blocking: false } : null,
       focus: [],
       veil: true,
-      end: { outcome: beat.outcome },
+      end: { outcome: beat.outcome, offer: beat.outcome === "success" && Boolean(this.controls.equip) },
     });
   }
 

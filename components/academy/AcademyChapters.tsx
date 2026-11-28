@@ -21,9 +21,11 @@ interface AcademyChaptersProps {
   /** Compte connecté : sinon la récompense attend la création du compte. */
   signedIn: boolean;
   onPlay?: (chapter: AcademyChapter) => void;
+  /** Chapitre des pouvoirs validé : rejouer le parcours « équiper ma carte » (A13). */
+  onEquipTour?: () => void;
 }
 
-export function AcademyChapters({ chapters, rewards, claims, signedIn, onPlay }: AcademyChaptersProps) {
+export function AcademyChapters({ chapters, rewards, claims, signedIn, onPlay, onEquipTour }: AcademyChaptersProps) {
   const progress = useSyncExternalStore(academyProgress.subscribe, academyProgress.getSnapshot, academyProgress.getServerSnapshot);
   const playable = chapters.filter((chapter) => !chapter.soon);
   const done = playable.filter((chapter) => chapterValidated(chapter, progress.steps, claims)).length;
@@ -57,6 +59,11 @@ export function AcademyChapters({ chapters, rewards, claims, signedIn, onPlay }:
                         ? `Crée ton compte pour recevoir ${reward}`
                         : `À gagner : ${reward}`}
                   </span>
+                )}
+                {chapter.powers && validated && onEquipTour && (
+                  <button type="button" data-nj-skin="none" className={styles.tourLink} onClick={onEquipTour}>
+                    Revoir : équiper ma carte ›
+                  </button>
                 )}
               </div>
               <div className={styles.side}>

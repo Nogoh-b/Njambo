@@ -22,6 +22,15 @@
   fill: rgba(8, 5, 3, 0.62);
 }
 
+/* Parcours guidé hors table : arrête les touchers hors des zones éclairées
+   (forme percée en clip-path, qui vaut aussi pour les clics). */
+.blocker {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  touch-action: none;
+}
+
 /* Contour doré qui respire autour de la zone éclairée. */
 .ring {
   fill: none;

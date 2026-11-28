@@ -99,6 +99,14 @@ export const ACADEMY_TEXTS_FR = {
   "ch4.defense.joue": "Sans bouclier, tu aurais dû jouer ton 4♠. Pose ton 9♠ !",
   "ch4.defense.success": "Une défense se pose avant l'attaque : tout l'art est dans le bon moment. Ton deck, jusqu'à {maxPowers} cartes : mélange les familles (Offensive, Défense, Tactique ou Score).",
 
+  /* A13 — parcours guidé : équiper la carte offerte au chapitre 4 */
+  "tour.wait": "Ta carte {power} arrive dans ta Collection…",
+  "tour.find": "La voici : {power}. Une carte rangée ne sert à rien : touche-la pour lire ce qu'elle fait.",
+  "tour.equip": "Seules les cartes de ton deck viennent à table. Équipe-la !",
+  "tour.equipFull": "Ton deck est plein : elle prend la place de la dernière. Tu pourras changer quand tu veux.",
+  "tour.deck": "Ton deck tient {maxPowers} cartes. Tu peux aussi glisser une carte sur un emplacement.",
+  "tour.play": "Ta carte te suit dans chaque partie. Touche ici pour changer ton deck.",
+
   /* Chapitre 4 — les écrans du geste, communs à tous les pouvoirs */
   "geste.activer": "Lis ce que fait la carte, puis touche « Activer ».",
   "geste.cible": "Choisis ta cible : touche le joueur éclairé.",

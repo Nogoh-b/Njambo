@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { MotionProfileProvider, reducedSceneVariants, sceneVariants, useMotionProfile } from "@/lib/motion";
@@ -11,7 +11,11 @@ import { CoachLayer } from "@/components/academy/CoachLayer";
 import { useAcademyRewardSync } from "@/components/academy/useAcademyRewardSync";
 import type { AcademyScene, SceneOutcome } from "@/engine/academy/types";
 import { academyProgress } from "@/lib/academy/academyProgress";
-import { BASICS_COURSE, stepScene, type AcademyStep } from "@/data/academy/course";
+import { BASICS_COURSE, POWERS_COURSE, stepScene, type AcademyStep } from "@/data/academy/course";
+import { academyRewardCard } from "@/domain/academyRewards";
+import { useAcademyRewards } from "@/hooks/useAcademyRewards";
+import { useEquipTour } from "@/components/academy/useEquipTour";
+import { EQUIP_TOUR_STEP_ID, equipTour } from "@/lib/academy/equipTour";
 import { EntryDoor } from "@/components/academy/EntryDoor";
 import { entryDoorAtBoot, markEntryDoor, shouldOpenEntryDoor, type EntryDoorChoice } from "@/lib/academy/entryDoor";
 import { useMyCosmetics } from "@/hooks/useMyCosmetics";
@@ -190,6 +194,18 @@ function SceneRouter() {
   useAudioCatalogSync();
   // Académie : chaque chapitre fini est récompensé par le serveur, une fois par compte.
   useAcademyRewardSync(cfg);
+  // Académie A13 : parcours guidé pour équiper la carte offerte au chapitre 4.
+  useEquipTour();
+  const academyRewards = useAcademyRewards();
+  const academySteps = useSyncExternalStore(academyProgress.subscribe, academyProgress.getSnapshot, academyProgress.getServerSnapshot).steps;
+  const equipCardId = academyRewardCard(academyRewards, "ch4");
+  // Seul un compte possède des cartes ; sans pouvoirs, pas de chapitre 4 ni de parcours.
+  const canEquipTour = Boolean(user && !user.isAnonymous && cfg.maxEquippedPowers > 0 && equipCardId);
+  const startEquipTour = useCallback(() => {
+    if (!equipCardId) return;
+    equipTour.start(equipCardId);
+    navigateTo("power_collection");
+  }, [equipCardId, navigateTo]);
 
   /* État partagé entre MatchLoadingScreen, TableScreen et ResultScreen */
   const [gameResult, setGameResult] = useState<Result | null>(null);
@@ -417,6 +433,7 @@ function SceneRouter() {
     const link = consumeAcademyDeepLink();
     if (link?.course) startAcademyCourse(link.course);
     else if (link?.scene) startAcademyScene(link.scene);
+    else if (link?.equipTour) startEquipTour();
     // Tout premier lancement, arrivé sur l'accueil : la porte d'entrée de l'Académie.
     else if (link?.door || shouldOpenEntryDoor(entryDoorAtBoot())) setEntryDoorOpen(true);
     // Une seule lecture du lien, au démarrage.
@@ -683,18 +700,26 @@ function SceneRouter() {
   }, [navigateTo, currentRoom, leaveRoom, refreshActiveRoomHint, gameMode, eventDetailId]);
 
   /** « Continuer » en fin de scène : étape suivante sur la même table, ou retour (hub ou menu). */
-  const handleAcademyDone = useCallback((outcome?: SceneOutcome) => {
+  const handleAcademyDone = useCallback((outcome?: SceneOutcome, then?: "equip") => {
     // Étape finie (réussie, ou rejeu regardé) : elle compte pour la progression du hub.
     if (academyRun && outcome !== "failure") academyProgress.stepDone(academyRun.steps[academyRun.index].id);
     const next = academyRun?.steps[academyRun.index + 1];
-    if (!academyRun || !next) {
+    if (!academyRun || !next || then === "equip") {
       handleMenu();
-      if (academyRun?.returnTo === "rules") navigateTo("rules");
+      // « Viens l'équiper » (fin du chapitre 4) : la carte offerte arrive dans la Collection, le parcours y guide.
+      if (then === "equip") startEquipTour();
+      else if (academyRun?.returnTo === "rules") navigateTo("rules");
       return;
     }
     setAcademyRun({ ...academyRun, index: academyRun.index + 1 });
     openAcademyStep(next);
-  }, [academyRun, handleMenu, navigateTo, openAcademyStep]);
+  }, [academyRun, handleMenu, navigateTo, openAcademyStep, startEquipTour]);
+
+  /** Dernière étape du chapitre 4, parcours jamais vu : la fin propose « Viens l'équiper ». */
+  const academyStepId = academyRun?.steps[academyRun.index]?.id;
+  const academyEquipOffer = canEquipTour
+    && !(EQUIP_TOUR_STEP_ID in academySteps)
+    && academyStepId === POWERS_COURSE.at(-1)?.id;
 
   const handleLobbyBack = useCallback(() => {
     clearRestoredRoomId();
@@ -779,7 +804,12 @@ function SceneRouter() {
       case "public_profile": return <PublicProfileScreen />;
       case "options": return <OptionsScreen />;
       case "history": return <HistoryScreen />;
-      case "rules": return <RulesScreen onPlayChapter={(chapter) => startAcademyCourse(chapter.steps, "rules")} />;
+      case "rules": return (
+        <RulesScreen
+          onPlayChapter={(chapter) => startAcademyCourse(chapter.steps, "rules")}
+          onEquipTour={canEquipTour ? startEquipTour : undefined}
+        />
+      );
       case "power_shop": return <ShopScreen />;
       case "power_collection": return <PowerCollectionScreen />;
       case "play": return <PlayHubScreen onBotStart={handleBotStart} />;
@@ -915,6 +945,7 @@ function SceneRouter() {
             academyScene={academyScene ?? undefined}
             academyTitle={academyRun?.steps[academyRun.index]?.title}
             academyFinal={academyFinal}
+            academyEquipOffer={academyEquipOffer}
             onAcademyDone={handleAcademyDone}
           />
         )}

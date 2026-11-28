@@ -151,8 +151,10 @@ interface TableScreenProps {
   academyTitle?: CoachTitle;
   /** Partie de fin d'Académie : vraie donne locale gratuite, avec le coach en direct. */
   academyFinal?: boolean;
-  /** Fin d'une scène de l'Académie (« Continuer » du coach). */
-  onAcademyDone?: (outcome: SceneOutcome) => void;
+  /** Dernière scène du chapitre 4 : la fin propose « Viens l'équiper » (parcours A13). */
+  academyEquipOffer?: boolean;
+  /** Fin d'une scène de l'Académie (« Continuer » du coach, ou « Viens l'équiper » : `then` = "equip"). */
+  onAcademyDone?: (outcome: SceneOutcome, then?: "equip") => void;
 }
 
 interface CardBurst {
@@ -521,6 +523,7 @@ export function TableScreen({
   academyScene,
   academyTitle,
   academyFinal,
+  academyEquipOffer,
   onAcademyDone,
 }: TableScreenProps) {
   // Lus au moment voulu : la scène suivante arrive sans recréer la table.
@@ -528,6 +531,8 @@ export function TableScreen({
   academyTitleRef.current = academyTitle;
   const onAcademyDoneRef = useRef(onAcademyDone);
   onAcademyDoneRef.current = onAcademyDone;
+  const academyEquipOfferRef = useRef(academyEquipOffer);
+  academyEquipOfferRef.current = academyEquipOffer;
   const wasHeldForRevealRef = useRef(waitForReveal);
   if (waitForReveal) wasHeldForRevealRef.current = true;
   useEffect(() => {
@@ -1830,6 +1835,7 @@ export function TableScreen({
         retry: () => onNextRoundRef.current?.(),
         skip: onMenu,
         finish: (outcome) => (onAcademyDoneRef.current ?? (() => onMenu()))(outcome),
+        equip: academyEquipOfferRef.current ? () => onAcademyDoneRef.current?.("success", "equip") : undefined,
       }, { title: academyTitleRef.current });
       sync = academySync;
     } else if (academyFinal) {

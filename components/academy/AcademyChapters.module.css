@@ -96,6 +96,27 @@
   box-shadow: inset 0 0 0 1px rgba(77, 245, 216, 0.3);
 }
 
+/* Rejouer le parcours « équiper ma carte » (A13), sous le chapitre des pouvoirs. */
+.tourLink {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #4df5d8;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.tourLink:focus-visible {
+  outline: 2px solid #ffd45c;
+  outline-offset: 2px;
+}
+
 .kicker {
   font-size: 10px;
   font-weight: 900;
