@@ -6,12 +6,13 @@
 
 import type {
   CardSelector,
+  PlayerRef,
   PowerResolved,
   PowerRunContext,
   PowerScript,
   PowerScriptTag,
 } from "./types";
-import { resolvePlayerRef } from "./targets";
+import { resolvePlayerRef as resolveRefSeats } from "./targets";
 import { recommendationReason, selectInDeck, selectInHand, selectManyInHand } from "./selectors";
 import { legalCards } from "../rules";
 
@@ -37,16 +38,25 @@ export type ResolvedOp =
   | { op: "boostNextCard"; seat: number; valueBonus?: number; suitOverride?: boolean }
   | { op: "potBonus"; amount: number; when: "now" | "winTrick" | "winRound" }
   | { op: "potMultiplier"; factor: number; when: "winTrick" | "winRound" }
-  | { op: "grantShield"; seat: number; blocks: PowerScriptTag[] }
+  | { op: "grantShield"; seat: number; blocks: PowerScriptTag[]; reflect?: boolean }
   | { op: "refundOnLoss"; seat: number; ratio: number }
-  | { op: "preventDoublePenalty"; seat: number };
+  | { op: "preventDoublePenalty"; seat: number }
+  /** Silence du Sorcier : `seat` = son propriétaire. */
+  | { op: "counterNextPower"; seat: number }
+  /** Oracle des Cauris : affichage seul (cartes dans resolved.peek). */
+  | { op: "peekDeck"; seat: number; count: number; durationMs: number };
 
 export function interpretPowerScript(
   script: PowerScript,
   ctx: PowerRunContext,
 ): { resolved: PowerResolved; plan: ResolvedOp[] } {
-  const { state, activatedBy, targets, deck, choices } = ctx;
+  const { state, activatedBy, deck, choices } = ctx;
+  // Joueurs épargnés (protégés ou trompés par un masque, effets de groupe) : retirés de toute référence sauf "self".
+  const excluded = new Set((ctx.excludedSeats ?? []).filter((seat) => seat !== activatedBy));
+  const targets = ctx.targets.filter((seat) => !excluded.has(seat));
   const refCtx = { activatedBy, targets, playerCount: state.players.length };
+  const resolvePlayerRef = (ref: PlayerRef, refs: typeof refCtx) =>
+    resolveRefSeats(ref, refs).filter((seat) => seat === activatedBy || !excluded.has(seat));
   const plan: ResolvedOp[] = [];
   const moves: NonNullable<PowerResolved["moves"]> = [];
   const resolved: PowerResolved = { targetSeats: [...targets], impact: false };
@@ -60,6 +70,7 @@ export function interpretPowerScript(
           // (dépôt↔main…) seront ajoutées quand une carte les utilisera.
           if (op.from.zone !== "hand" || op.to.zone !== "deck" || !op.swap) break;
           const seat = resolvePlayerRef(op.from.player, refCtx)[0];
+          if (seat === undefined) break;
           const hand = state.players[seat]?.hand ?? [];
           const outIdx = selectInHand(hand, op.select, { state, seat, choices })[0];
           if (outIdx === undefined) break;
@@ -69,6 +80,8 @@ export function interpretPowerScript(
           });
           if (deckIdx < 0) break; // pas d'échange possible → no-op
           plan.push({ op: "swapHandDeck", seat, handIdx: outIdx, deckIdx });
+          // Main d'un adversaire (Vent d'Harmattan) : ni la carte qui part ni celle qui arrive ne sont montrées au lanceur.
+          const hiddenFor = seat === activatedBy ? "others" as const : "all" as const;
           moves.push(
             {
               key: "outgoing",
@@ -77,7 +90,7 @@ export function interpretPowerScript(
               cardIds: [hand[outIdx].id],
               cardSnapshots: [{ ...hand[outIdx] }],
               fromCardIndexes: [outIdx],
-              hiddenFor: "others",
+              hiddenFor,
             },
             {
               key: "incoming",
@@ -86,7 +99,7 @@ export function interpretPowerScript(
               cardIds: [deck[deckIdx].id],
               cardSnapshots: [{ ...deck[deckIdx] }],
               toCardIndexes: [outIdx],
-              hiddenFor: "others",
+              hiddenFor,
             },
           );
           break;
@@ -227,7 +240,7 @@ export function interpretPowerScript(
           break;
         case "grantShield": {
           for (const seat of resolvePlayerRef(op.player, refCtx)) {
-            plan.push({ op: "grantShield", seat, blocks: op.blocks });
+            plan.push({ op: "grantShield", seat, blocks: op.blocks, ...(op.reflect ? { reflect: true } : {}) });
           }
           break;
         }
@@ -243,6 +256,20 @@ export function interpretPowerScript(
           }
           break;
         }
+        case "counterNextPower":
+          plan.push({ op: "counterNextPower", seat: activatedBy });
+          break;
+        case "peekDeck": {
+          const count = Math.min(op.count, deck.length);
+          if (count <= 0) break; // pioche vide → rien à lire
+          plan.push({ op: "peekDeck", seat: activatedBy, count, durationMs: op.durationMs });
+          resolved.peek = deck.slice(0, count).map((card) => ({ ...card }));
+          resolved.peekCount = count;
+          break;
+        }
+        case "echoLastPower":
+          // Résolu en amont (runPowerActivation remplace le script de l'écho par le script copié) : seul, sans effet.
+          break;
       }
     }
   }

@@ -1069,7 +1069,8 @@ export async function advanceMatchRound(transaction: Transaction, now: number, m
   };
   transaction.update(db.doc(`matches/${matchId}`), update);
   for (const participant of match.participants) transaction.set(db.doc(`matches/${matchId}/private/${participant.uid}`), { hand: hands.get(participant.uid) ?? [], round: series.round + 1, updatedAt: now }, { merge: true });
-  persistEngineState(transaction, matchId, { ...engine, deck: deck as EngineCard[], effects: [], runtime: {} }, now);
+  // Nouvelle manche : protections, restrictions et mémoire des pouvoirs joués (Écho) repartent de zéro.
+  persistEngineState(transaction, matchId, { ...engine, deck: deck as EngineCard[], effects: [], runtime: {}, powerHistory: [] }, now);
 }
 
 export async function advanceMatchRoundHandler(request: CallableRequest<unknown>) {

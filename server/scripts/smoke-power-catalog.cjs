@@ -10,6 +10,9 @@ const eco = require(path.join(dist, "functions/src/economyCommands.js"));
 const match = require(path.join(dist, "functions/src/matchCommands.js"));
 const powers = require(path.join(dist, "functions/src/powerCommands.js"));
 const registry = require(path.join(dist, "config/powers/registry.js"));
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { CODE_POWER_MODULES, CODE_BOOSTER_TIERS } = require(path.join(dist, "config/powers/index.js"));
+const CODE_COUNT = Object.keys(CODE_POWER_MODULES).length;
 const key = () => "k_" + Math.random().toString(36).slice(2) + Date.now();
 const as = (uid, data, isAdmin = false) => ({ auth: { uid, token: isAdmin ? { admin: true } : {} }, data: { idempotencyKey: key(), ...data } });
 const assert = (cond, msg) => { if (!cond) { console.error("ÉCHEC:", msg); process.exit(1); } console.log("ok -", msg); };
@@ -18,14 +21,14 @@ if (!process.env.DATABASE_URL) { console.error("DATABASE_URL requis (base jetabl
 
 (async () => {
   core.setDbBackend(await createPgFirestore(process.env.DATABASE_URL));
-  assert(registry.powerCatalogSource() === "code" && registry.listPowerModules().length === 21, "base vide : repli sur les 21 cartes du code");
+  assert(registry.powerCatalogSource() === "code" && registry.listPowerModules().length === CODE_COUNT, `base vide : repli sur les ${CODE_COUNT} cartes du code`);
   assert(await refused(() => cards.seedPowerCardsHandler(as("u", {})), "ADMIN_REQUIRED"), "migration réservée aux admins");
   const seed = await cards.seedPowerCardsHandler(as("adm", {}, true));
-  assert(seed.created === 21 && seed.published === 21, "21 cartes migrées et publiées");
+  assert(seed.created === CODE_COUNT && seed.published === CODE_COUNT, `${CODE_COUNT} cartes migrées et publiées`);
   const again = await cards.seedPowerCardsHandler(as("adm", {}, true));
   assert(again.created === 0, "migration idempotente (rien n'est écrasé)");
   const catalog = (await core.db.doc("power_catalog/current").get()).data();
-  assert(catalog.published && catalog.cards.length === 21 && catalog.revision === 2, "catalogue publié (révision 2)");
+  assert(catalog.published && catalog.cards.length === CODE_COUNT && catalog.revision === 2, "catalogue publié (révision 2)");
   assert(registry.powerCatalogSource() === "catalog", "registre du serveur alimenté par la base");
   const OLD_POOLS = {
     village: "oeil_sorcier,pluie_etoiles,vent_nord,bouclier_village,tambour_appel",
@@ -34,7 +37,10 @@ if (!process.env.DATABASE_URL) { console.error("DATABASE_URL requis (base jetabl
     ancetre: "totem_ancetres,marche_nuit,cri_chef,pacte_mains",
   };
   const sorted = (list) => [...list].sort().join();
-  assert(Object.entries(OLD_POOLS).every(([tier, ids]) => sorted(eco.boosterCardPool(tier)) === sorted(ids.split(","))), "livres : les 4 paliers identiques à l'ancienne table");
+  // Les 21 premières cartes gardent leur palier ; la deuxième vague s'ajoute à son palier (Main Leste : hors livres).
+  const expectedPool = (tier) => [...OLD_POOLS[tier].split(","), ...Object.entries(CODE_BOOSTER_TIERS).filter(([id, t]) => t === tier && !OLD_POOLS[tier].split(",").includes(id)).map(([id]) => id)];
+  assert(Object.keys(OLD_POOLS).every((tier) => sorted(eco.boosterCardPool(tier)) === sorted(expectedPool(tier))), "livres : les 4 paliers de l'ancienne table, plus la deuxième vague");
+  assert(Object.keys(OLD_POOLS).every((tier) => !eco.boosterCardPool(tier).includes("main_leste") && !eco.boosterCardPool(tier).includes("sceau_entrave")), "livres : Main Leste et Sceau d'Entrave restent hors livres");
 
   // Joueur qui possède et équipe l'Œil du Sorcier
   const uid = "joueurPouvoirs00000001";
@@ -73,6 +79,6 @@ if (!process.env.DATABASE_URL) { console.error("DATABASE_URL requis (base jetabl
   assert(await refused(() => eco.equipPowerCardsHandler(as(uid, { cardIds: ["carte_fantome"] })), "UNKNOWN_POWER_CARD"), "carte absente du catalogue refusée");
 
   const list = await cards.listAdminPowerCardsHandler(as("adm", {}, true));
-  assert(list.cards.length === 21 && list.cards.every((card) => card.issues.length === 0), "liste admin : 21 cartes valides");
+  assert(list.cards.length === CODE_COUNT && list.cards.every((card) => card.issues.length === 0), `liste admin : ${CODE_COUNT} cartes valides`);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

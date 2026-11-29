@@ -20,7 +20,7 @@ describe("bac à sable des cartes de pouvoir", () => {
     expect(createSandboxTable({ seed: 7 }).state.players[0].hand).not.toEqual(createSandboxTable({ seed: 8 }).state.players[0].hand);
   });
 
-  it("active chacune des 21 cartes du code sans erreur, sans muter la table d'origine", () => {
+  it("active chacune des cartes du code sans erreur, sans muter la table d'origine", () => {
     for (const entry of Object.values(CODE_POWER_MODULES)) {
       for (const seed of [1, 2, 3]) {
         const table = createSandboxTable({ seed });

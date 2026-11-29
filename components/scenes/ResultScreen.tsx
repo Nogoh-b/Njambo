@@ -370,7 +370,8 @@ export function ResultScreen({
   const treasureCallout = useMemo(() => {
     if (!win.isYou && (result.refund ?? 0) > 0) {
       return {
-        title: "Cauris Chanceux !",
+        // Cauris Chanceux ou Njangi : le résultat ne dit que le montant remboursé.
+        title: "Mise assurée !",
         detail: `+ ${NKAP(result.refund ?? 0)} remboursés`,
       };
     }

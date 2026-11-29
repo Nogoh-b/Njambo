@@ -57,13 +57,14 @@ export function applyTrickPowerRewards(
   let nextPot = pot;
   for (const effect of effects) {
     if (effect.untilRoundEnd || effect.scopeTrickNo !== trickNo || effect.activatedBy !== winnerSeat) continue;
-    if (effect.scoreMultiplier && effect.scoreMultiplier > 1) nextPot *= effect.scoreMultiplier;
+    // Multiplicateur non entier (Rugissement de la Panthère ×1,5) : le pot reste un nombre entier de Nkap.
+    if (effect.scoreMultiplier && effect.scoreMultiplier > 1) nextPot = Math.round(nextPot * effect.scoreMultiplier);
     if (effect.conditionalPotBonus && effect.potBonus) nextPot += effect.potBonus;
   }
   if (isLastTrick) {
     const won = effects.filter((effect) => effect.untilRoundEnd && effect.activatedBy === winnerSeat);
     for (const effect of won) if (effect.conditionalPotBonus && effect.potBonus) nextPot += effect.potBonus;
-    for (const effect of won) if (effect.scoreMultiplier && effect.scoreMultiplier > 1) nextPot *= effect.scoreMultiplier;
+    for (const effect of won) if (effect.scoreMultiplier && effect.scoreMultiplier > 1) nextPot = Math.round(nextPot * effect.scoreMultiplier);
   }
   return {
     pot: nextPot,

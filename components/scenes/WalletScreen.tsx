@@ -49,7 +49,7 @@ const COMMAND_LABELS: Record<string, { label: string; icon: NjamboIconName }> = 
   settleMatch: { label: "Résultat de partie", icon: "trophy" },
   doubleWin: { label: "Mises doubles reçues (3 au dernier pli)", icon: "trophy" },
   doublePenalty: { label: "Mise double (3 au dernier pli)", icon: "play" },
-  powerRefund: { label: "Remboursement Cauris Chanceux", icon: "history" },
+  powerRefund: { label: "Remboursement d'assurance (carte de pouvoir)", icon: "history" },
   createPaymentIntent: { label: "Commande créée", icon: "coin" },
   verifyStorePurchase: { label: "Achat confirmé", icon: "check" },
   refundPayment: { label: "Remboursement", icon: "history" },

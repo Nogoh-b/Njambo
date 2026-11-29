@@ -7,20 +7,18 @@
 
 import { GAME_CONFIG } from "../../config/gameConfig";
 import { POWER_CARDS_BY_ID } from "../../config/powerCards";
-import { powerScriptOf } from "../../config/powers";
+import { getPowerModule, powerScriptOf } from "../../config/powers";
 import { buildDeck } from "../deck";
 import { depositToss } from "../depositToss";
 import { lastCardDoubles, legalCards, trickWinner } from "../rules";
 import type { PowerStateAdapter } from "../power/adapter";
-import { applyResolvedOps } from "../power/apply";
-import { findBlockingEffect } from "../power/blocking";
-import { bluffHand, isBluff } from "../power/bluff";
+import { pushPowerHistory, revealedHandsOf, runPowerActivation, type PowerHistoryEntry } from "../power/activate";
+import { bluffHand } from "../power/bluff";
 import { canActivatePower } from "../power/canActivate";
-import { interpretPowerScript } from "../power/interpret";
 import { applyTrickPowerRewards, consumeNextCardModifiers } from "../power/rewards";
 import { PowerRuntimeState } from "../power/runtimeState";
 import { resolveTargets } from "../power/targets";
-import type { PowerChoices, PowerResolved, PowerScript } from "../power/types";
+import type { PowerChoices, PowerScript } from "../power/types";
 import type { ActivePowerEffect, Card, GameConfig, GameState, Phase, Player, PowerCardActivation, PowerCardId, TrickPlay } from "../../types/game";
 import type { AcademyScene, CardCode, CoachKey, SceneOutcome, YourExpectation } from "./types";
 
@@ -91,6 +89,8 @@ export class AcademyTable {
   private pot = 0;
   private deck: Card[];
   private effects: ActivePowerEffect[] = [];
+  /** Pouvoirs joués pendant la scène (Écho du Tam-tam). */
+  private powerHistory: PowerHistoryEntry[] = [];
   private runtime = new PowerRuntimeState();
   private cursor = 0;
   /** Coups joués dans la fin de manche libre (scene.open). */
@@ -405,55 +405,44 @@ export class AcademyTable {
     const refusal = canActivatePower(script, ctx);
     if (refusal) return { ok: false, message: refusal };
 
-    // Interception : bouclier ou masque de la cible.
-    let blockedByCardId: PowerCardId | undefined;
-    let bluffedByCardId: PowerCardId | undefined;
-    if (targets.length > 0) {
-      const blocker = findBlockingEffect(script, targets[0], this.effects);
-      if (blocker) {
-        this.effects = this.effects.filter((effect) => effect !== blocker);
-        if (isBluff(blocker, script)) bluffedByCardId = blocker.cardId;
-        else blockedByCardId = blocker.cardId;
-      }
-    }
-
-    let used = true;
-    let resolved: PowerResolved | undefined;
-    let revealedHand: Card[] | undefined;
-    if (!blockedByCardId) {
-      const outcome = interpretPowerScript(script, ctx);
-      resolved = outcome.resolved;
-      if (bluffedByCardId) {
-        // Scène reproductible : la fausse main n'est pas mélangée.
-        revealedHand = bluffHand(ctx.state, seat, targets[0], <T>(cards: T[]) => cards);
-      } else if (outcome.resolved.impact) {
-        applyResolvedOps(outcome.plan, { cardId, activatedBy: seat, trickNo: this.trickNo }, this.adapter());
-      } else {
-        used = false;
-      }
-    }
-
-    const consumed = blockedByCardId ? true : used;
+    // Écho → Silence → interception (bouclier, masque, miroir) → interprétation → application (moteur partagé).
+    const outcome = runPowerActivation({
+      cardId, script, ctx, effects: this.effects, adapter: this.adapter(), trickNo: this.trickNo,
+      history: this.powerHistory, scriptOf: (id) => getPowerModule(id)?.script,
+    });
+    this.powerHistory = pushPowerHistory(this.powerHistory, outcome.historyEntry);
+    const blockedBy = outcome.blockedBy;
+    const bluffedByCardId = outcome.bluffedBy?.cardId;
+    // Scène reproductible : la fausse main n'est pas mélangée.
+    const revealed = revealedHandsOf(
+      outcome,
+      (target) => this.players[target]?.hand ?? [],
+      (target) => bluffHand(ctx.state, seat, target, <T>(cards: T[]) => cards),
+    );
+    const consumed = outcome.used;
     this.activationCount += 1;
     const activation: PowerCardActivation = {
       cardId,
       activatedByUid: uidOf(seat),
-      targetUid: targets[0] !== undefined ? uidOf(targets[0]) : undefined,
+      targetUid: outcome.targets[0] !== undefined ? uidOf(outcome.targets[0]) : undefined,
       trickNo: this.trickNo,
       used: consumed,
       playId: `academy-${this.scene.id}-${this.activationCount}`,
-      blockedByCardId,
+      blockedByCardId: blockedBy?.cardId,
+      ...(blockedBy && outcome.blockMode === "counter" ? { counteredByCardId: blockedBy.cardId, blockedByUid: uidOf(blockedBy.activatedBy) } : {}),
+      ...(blockedBy && outcome.blockMode === "reflect" ? { reflectedByCardId: blockedBy.cardId } : {}),
+      ...(outcome.echoOfCardId ? { echoOfCardId: outcome.echoOfCardId } : {}),
       bluffedByCardId: seat === 0 ? undefined : bluffedByCardId,
       consumedCardIds: consumed ? [cardId] : [],
-      resolved,
+      resolved: outcome.resolved,
       scriptVersion: 1,
       ...(choices ? { choices } : {}),
-      ...(revealedHand ? { revealedHand } : {}),
+      ...revealed,
     };
     this.players = this.players.map((player, index) => (index === seat
       ? { ...player, powerActivations: [...(player.powerActivations ?? []), activation] }
       : player));
-    return { ok: true, activation, secret: Boolean(script.secret && seat !== 0) };
+    return { ok: true, activation, secret: Boolean(outcome.script.secret && seat !== 0) };
   }
 
   /** Port du moteur de pouvoirs vers cette table. Pas de chrono : les effets de minuteur sont sans objet. */

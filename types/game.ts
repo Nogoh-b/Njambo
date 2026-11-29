@@ -224,6 +224,10 @@ export interface ActivePowerEffect {
   /** Tags de script interceptés par cet effet (moteur générique). Les champs
    *  legacy `shield`/`cancelReveal` restent renseignés pour compatibilité. */
   blocks?: PowerScriptTag[];
+  /** Miroir du Marabout : l'attaque interceptée est renvoyée à son lanceur quand elle s'y prête. */
+  reflect?: boolean;
+  /** Silence du Sorcier : annule le prochain pouvoir joué par un autre joueur. */
+  counterNext?: boolean;
 }
 
 /** Activation d'une carte pouvoir en cours de partie */
@@ -240,6 +244,14 @@ export interface PowerCardActivation {
   /** Identifiant anti-replay (crypto UUID) */
   playId: string;
   blockedByCardId?: PowerCardId;
+  /** Propriétaire de la protection qui a contré la carte, quand ce n'est pas la cible (Silence du Sorcier). */
+  blockedByUid?: string;
+  /** Contrée par un Silence du Sorcier (et non par une protection de la cible). */
+  counteredByCardId?: PowerCardId;
+  /** Renvoyée par un Miroir du Marabout : `resolved` décrit alors l'effet subi par le lanceur. */
+  reflectedByCardId?: PowerCardId;
+  /** Écho du Tam-tam : la carte rejouée (son script anime l'activation). */
+  echoOfCardId?: PowerCardId;
   /** Révélation trompée par un masque (Masque du Bluffeur) : l'attaquant a vu une fausse main. Jamais envoyé à
    *  l'attaquant lui-même ; la cible et les autres l'apprennent. */
   bluffedByCardId?: PowerCardId;
@@ -247,6 +259,8 @@ export interface PowerCardActivation {
   /** Main révélée de la cible (Œil du Sorcier) — attachée LOCALEMENT à
    *  l'activateur uniquement (jamais écrite au doc partagé). */
   revealedHand?: Card[];
+  /** Mains révélées par siège moteur (révélation de plusieurs joueurs, Ngam) — même règle que `revealedHand`. */
+  revealedHandsBySeat?: Record<string, Card[]>;
   /** Résultat résolu par le moteur générique (engine/power) — permet à tous
    *  les clients d'animer sans recalculer. Optionnel → rétrocompatible. */
   resolved?: PowerResolved;

@@ -1295,6 +1295,38 @@ export async function playShieldBlock(host: HTMLElement, from: DOMRect, to: DOMR
   dome.remove();
 }
 
+/** Renvoi par un miroir (Miroir du Marabout) : un éclat argenté repart du porteur du miroir vers le lanceur de l'attaque
+ *  et l'éclabousse d'un anneau de lumière. Jouée juste après le choc sur le dôme (playShieldBlock). */
+export async function playReflectBounce(host: HTMLElement, from: DOMRect, to: DOMRect, color: string): Promise<void> {
+  const sx = from.left + from.width / 2, sy = from.top + from.height / 2;
+  const cx = to.left + to.width / 2, cy = to.top + to.height / 2;
+  const orb = document.createElement("div");
+  orb.setAttribute("data-choreo-fx", "mirror-bounce");
+  Object.assign(orb.style, {
+    position: "absolute", left: `${sx - 10}px`, top: `${sy - 10}px`, width: "20px", height: "20px", borderRadius: "50%", pointerEvents: "none",
+    background: `radial-gradient(circle, #fff 0 32%, ${color} 58%, transparent 74%)`, boxShadow: `0 0 16px ${color}, 0 0 30px #ffffff88`,
+  });
+  host.appendChild(orb);
+  await finished(orb.animate([
+    { transform: "translate(0, 0) scale(.7)", opacity: 0 },
+    { transform: `translate(${(cx - sx) * 0.12}px, ${(cy - sy) * 0.12 - 18}px) scale(1.1)`, opacity: 1, offset: 0.18 },
+    { transform: `translate(${cx - sx}px, ${cy - sy}px) scale(1.35)`, opacity: 1 },
+  ], { duration: 560, easing: "cubic-bezier(.45,0,.85,.6)", fill: "forwards" }));
+  orb.remove();
+  const r = Math.max(28, to.width * 0.9);
+  const ring = document.createElement("div");
+  Object.assign(ring.style, {
+    position: "absolute", left: `${cx - r}px`, top: `${cy - r}px`, width: `${r * 2}px`, height: `${r * 2}px`, borderRadius: "50%", pointerEvents: "none",
+    border: `3px solid ${color}`, boxShadow: `0 0 18px ${color}, inset 0 0 16px #ffffff66`,
+  });
+  host.appendChild(ring);
+  await finished(ring.animate([
+    { transform: "scale(.3)", opacity: 1 },
+    { transform: "scale(1.5)", opacity: 0 },
+  ], { duration: 520, easing: "cubic-bezier(.2,.7,.4,1)", fill: "forwards" }));
+  ring.remove();
+}
+
 /** Feu de camp devant le pot : des bûches se posent, les flammes montent et dansent, des étincelles s'envolent ; le pot
  *  rougeoie et `label` (« +100 ») s'affiche sur lui ; le feu retombe en braises et s'éteint. */
 async function playPotCampfire(ctx: ChoreoContext, durationMs: number, label?: string) {

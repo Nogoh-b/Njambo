@@ -42,7 +42,7 @@ export const POWER_SOUND_PRESETS: Record<string, PowerSoundPreset> = {
   souffle: preset("souffle", "Sablier du temps", 1450),
 };
 
-/** Attribution sonore par défaut pour chacune des 21 cartes pouvoir du jeu.
+/** Attribution sonore par défaut pour chacune des cartes pouvoir livrées avec le jeu.
  *  Si une carte a un son personnalisé défini dans l'admin (`def.sound`), celui-ci
  *  a toujours priorité. */
 export const DEFAULT_CARD_POWER_SOUNDS: Record<string, string> = {
@@ -67,6 +67,24 @@ export const DEFAULT_CARD_POWER_SOUNDS: Record<string, string> = {
   filet_pecheur: "preset:alarme",
   sceau_entrave: "preset:sceau",
   sable_temps: "preset:souffle",
+  noix_kola: "preset:givre",
+  gris_gris: "preset:gong",
+  ngam_araignee: "preset:magie",
+  regard_hibou: "preset:magie",
+  liane_fon: "preset:sceau",
+  vent_harmattan: "preset:vent",
+  main_leste: "preset:magie",
+  danse_bikutsi: "preset:tambour",
+  mvet_conteur: "preset:magie",
+  calebasse_vin: "preset:pieces",
+  rugissement_panthere: "preset:eclair",
+  offrande_ngondo: "preset:pieces",
+  njangi_tontine: "preset:pieces",
+  baton_lutteur: "preset:eclair",
+  miroir_marabout: "preset:gong",
+  echo_tamtam: "preset:tambour",
+  silence_sorcier: "preset:souffle",
+  oracle_cauris: "preset:magie",
 };
 
 export const isPresetSound = (ref: string) => ref.startsWith("preset:");

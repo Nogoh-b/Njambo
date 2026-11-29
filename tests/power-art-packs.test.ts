@@ -28,7 +28,7 @@ describe("packs des cartes Pouvoir", () => {
     ]);
   });
 
-  it("décline les 21 illustrations intégrées et laisse les images personnalisées prioritaires", () => {
+  it("décline les 39 illustrations intégrées et laisse les images personnalisées prioritaires", () => {
     expect([...BUILTIN_POWER_ART_IDS].sort()).toEqual(Object.keys(CODE_POWER_MODULES).sort());
     const expected = "/assets/power-cards/packs/ndop-mystique/oeil_sorcier.webp";
     expect(assetPackUrl("/assets/power-cards/v2/oeil_sorcier.webp", "ndop-mystique", "powers")).toBe(expected);

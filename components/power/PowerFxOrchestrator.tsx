@@ -25,10 +25,12 @@ import {
 import { getPowerModule } from "@/config/powers";
 import { FUNCTIONAL_CUES, fillCardPlaceholders, swapDelta, type ChoreoViewer } from "@/engine/power/choreography";
 import { withPowerFlightFloor } from "@/engine/power/animBudget";
+import { deriveScriptTags } from "@/engine/power/blocking";
+import { reflectScript } from "@/engine/power/activate";
 import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import { playPowerSound } from "@/lib/powerSounds";
 import { ChoreoLayer, type ChoreoLayerHandle } from "@/components/power/choreo/ChoreoLayer";
-import { moveSourceUi, openSorcererEye, playChoreography, playMaskBluff, playShieldBlock, type ChoreoCards, type ChoreoContext } from "@/components/power/choreo/playChoreography";
+import { moveSourceUi, openSorcererEye, playChoreography, playMaskBluff, playReflectBounce, playShieldBlock, type ChoreoCards, type ChoreoContext } from "@/components/power/choreo/playChoreography";
 import { playAnimV2, type AnimV2Move } from "@/components/power/choreo/playAnimV2";
 import type { PoseZone } from "@/components/table/zones/zonePose";
 import { getAnimV2 } from "@/engine/anim/v2/registry";
@@ -105,6 +107,8 @@ interface PowerOverlayState {
   key: string;
   cardId: PowerCardId;
   blocked?: boolean;
+  /** Titre à la place de « BLOQUÉ » (« RENVOYÉ », « ANNULÉ »). */
+  blockedTitle?: string;
   noEffect?: boolean;
   /** Texte d'activation pour ce joueur (version « adversaires » quand ce n'est pas lui qui lance). */
   text?: string;
@@ -171,11 +175,11 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
     burstTimersRef.current.push(timer);
   }, []);
 
-  const showOverlay = useCallback((cardId: PowerCardId, blocked: boolean, noEffect: boolean, text?: string, from?: DOMRect | null) => {
+  const showOverlay = useCallback((cardId: PowerCardId, blocked: boolean, noEffect: boolean, text?: string, from?: DOMRect | null, blockedTitle?: string) => {
     const d = depsRef.current;
     if (!d.motionEnabled) return;
     if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
-    setOverlay({ key: `${cardId}-${Date.now()}`, cardId, blocked, noEffect, text, launch: launchStyle(from, screenLaunchTarget()) });
+    setOverlay({ key: `${cardId}-${Date.now()}`, cardId, blocked, blockedTitle, noEffect, text, launch: launchStyle(from, screenLaunchTarget()) });
     overlayTimerRef.current = setTimeout(() => {
       setOverlay(null);
       overlayTimerRef.current = null;
@@ -223,10 +227,13 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
 
   const run = (activation: PowerCardActivation) => {
     const d = depsRef.current;
-    const powerModule = getPowerModule(activation.cardId);
+    const cardModule = getPowerModule(activation.cardId);
     // Carte inconnue de ce client (catalogue pas encore à jour) : pas d'animation.
-    if (!powerModule) return;
-    const def = powerModule.def;
+    if (!cardModule) return;
+    const def = cardModule.def;
+    // Écho du Tam-tam : l'annonce montre l'écho, la mise en scène et les effets sont ceux de la carte rejouée.
+    const echoed = activation.echoOfCardId ? getPowerModule(activation.echoOfCardId) : undefined;
+    const powerModule = echoed ?? cardModule;
 
     const mine = d.uiIndexFromUid(activation.activatedByUid) === 0;
     const blocked = !!activation.blockedByCardId;
@@ -246,46 +253,121 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
     triggerFx((def.tone as PowerTone) ?? "gold");
     const activatorUi = d.uiIndexFromUid(activation.activatedByUid);
     const targetUi = d.uiIndexFromUid(activation.targetUid);
+    const nameOf = (ui: number | null | undefined, fallback: string) => (ui != null ? d.getPlayers()[ui]?.name : undefined) ?? fallback;
     const othersText = !mine && def.activationTextOthers
       ? def.activationTextOthers
         // Chez la cible : « X lit ta main » plutôt que « X lit la main de toi ».
         .replace("la main de {target}", targetUi === 0 ? "ta main" : "la main de {target}")
-        .replace("{activator}", (activatorUi != null ? d.getPlayers()[activatorUi]?.name : undefined) ?? "Un joueur")
-        .replace("{target}", targetUi === 0 ? "toi" : (targetUi != null ? d.getPlayers()[targetUi]?.name : undefined) ?? "un joueur")
+        .replace("{activator}", nameOf(activatorUi, "Un joueur"))
+        .replace("{target}", targetUi === 0 ? "toi" : nameOf(targetUi, "un joueur"))
       : undefined;
+    const echoText = echoed
+      ? mine ? `Tu rejoues ${echoed.def.name}` : `${nameOf(activatorUi, "Un joueur")} rejoue ${echoed.def.name}`
+      : undefined;
+    const attackerName = nameOf(activatorUi, "l'attaquant");
     // Bloquée : qui a protégé qui (« Bloqué par ton Bouclier du Village », « … le Bouclier du Village de X »).
+    // Silence du Sorcier : la protection appartient à son porteur, pas à la cible ; Miroir : l'attaque repart.
     const blocker = blocked && activation.blockedByCardId ? POWER_CARDS_BY_ID[activation.blockedByCardId] : undefined;
-    const blockedText = blocker
-      ? targetUi === 0 ? `Bloqué par ton ${blocker.name}` : `Bloqué par le ${blocker.name} de ${(targetUi != null ? d.getPlayers()[targetUi]?.name : undefined) ?? "la cible"}`
-      : undefined;
+    const countered = Boolean(activation.counteredByCardId);
+    const reflected = Boolean(activation.reflectedByCardId);
+    const protectorUi = countered ? d.uiIndexFromUid(activation.blockedByUid) : targetUi;
+    const protectorName = nameOf(protectorUi, countered ? "un joueur" : "la cible");
+    const blockedText = !blocker ? undefined
+      : countered
+        ? protectorUi === 0 ? `Annulé par ton ${blocker.name}` : `Annulé par le ${blocker.name} de ${protectorName}`
+        : reflected
+          ? protectorUi === 0 ? `Ton ${blocker.name} renvoie l'attaque à ${attackerName}`
+            : mine ? `Le ${blocker.name} de ${protectorName} te renvoie l'attaque`
+              : `Le ${blocker.name} de ${protectorName} renvoie l'attaque à ${attackerName}`
+          : protectorUi === 0 ? `Bloqué par ton ${blocker.name}` : `Bloqué par le ${blocker.name} de ${protectorName}`;
+    const blockedTitle = countered ? "ANNULÉ" : reflected ? "RENVOYÉ" : undefined;
     // Bluff (Masque du Bluffeur) : la cible et les autres savent que l'attaquant a vu une fausse main.
     const bluffer = activation.bluffedByCardId ? POWER_CARDS_BY_ID[activation.bluffedByCardId] : undefined;
-    const attackerName = (activatorUi != null ? d.getPlayers()[activatorUi]?.name : undefined) ?? "l'attaquant";
     const bluffText = bluffer
-      ? targetUi === 0 ? `Ton ${bluffer.name} a trompé ${attackerName} : fausse main` : `Le ${bluffer.name} de ${(targetUi != null ? d.getPlayers()[targetUi]?.name : undefined) ?? "la cible"} a trompé ${attackerName}`
+      ? targetUi === 0 ? `Ton ${bluffer.name} a trompé ${attackerName} : fausse main` : `Le ${bluffer.name} de ${nameOf(targetUi, "la cible")} a trompé ${attackerName}`
       : undefined;
-    showOverlay(activation.cardId, blocked, noEffect, blocked ? blockedText : bluffText ?? othersText, activatorUi != null ? d.powerSlotRect?.(activation.cardId, activatorUi) : null);
+    showOverlay(activation.cardId, blocked, noEffect, blocked ? blockedText : bluffText ?? othersText ?? echoText, activatorUi != null ? d.powerSlotRect?.(activation.cardId, activatorUi) : null, blockedTitle);
+
+    /* Protection consommée : son badge tombe (celui de la carte qui a servi ; sinon, ancien format, le bouclier). */
+    const scriptTags = deriveScriptTags(powerModule.script);
+    const dropProtection = (ui: number | null | undefined, cardId?: PowerCardId) => {
+      if (ui == null) return;
+      setCharges((current) => {
+        const index = current.findIndex((charge) => charge.ui === ui && (cardId
+          ? charge.sourceCardId === cardId
+          : Boolean(charge.sourceCardId && charge.blocks?.some((tag) => scriptTags.includes(tag as never)))));
+        if (index >= 0) return current.filter((_, position) => position !== index);
+        return cardId ? current.filter((charge) => !(charge.ui === ui && !charge.sourceCardId && charge.key.endsWith("-shield"))) : current;
+      });
+    };
 
     // Bloquée → l'attaque s'écrase sur le dôme de la cible, qui éclate ; aura et badge de protection consommés.
+    // Renvoyée → l'attaque repart ensuite vers son lanceur, qui en subit l'effet (badges ci-dessous).
     if (blocked) {
-      setCharges((current) => current.filter((charge) => !(charge.ui === targetUi && charge.key.endsWith("-shield"))));
+      dropProtection(protectorUi, activation.blockedByCardId);
       const host = choreoLayerRef.current?.container();
       const from = activatorUi != null ? d.registry.timer(activatorUi)?.getRect() : null;
-      const to = targetUi != null ? d.registry.timer(targetUi)?.getRect() : null;
+      const to = protectorUi != null ? d.registry.timer(protectorUi)?.getRect() : null;
       const dropAura = () => {
-        if (targetUi != null && auraSeatsRef.current.has(targetUi)) {
-          d.registry.timer(targetUi)?.showAura(null);
-          auraSeatsRef.current.delete(targetUi);
+        if (protectorUi != null && auraSeatsRef.current.has(protectorUi)) {
+          d.registry.timer(protectorUi)?.showAura(null);
+          auraSeatsRef.current.delete(protectorUi);
         }
       };
+      const color = BLOCK_COLORS[blocker?.tone ?? "teal"] ?? BLOCK_COLORS.teal;
       if (d.motionEnabled && host && from && to) {
-        const color = BLOCK_COLORS[blocker?.tone ?? "teal"] ?? BLOCK_COLORS.teal;
-        const timer = setTimeout(() => { void playShieldBlock(host, from, to, color).finally(dropAura); }, Math.round(d.overlayMs * 0.6));
+        const timer = setTimeout(() => {
+          void playShieldBlock(host, from, to, color)
+            .then(() => (reflected ? playReflectBounce(host, to, from, color) : undefined))
+            .finally(dropAura);
+        }, Math.round(d.overlayMs * 0.6));
         burstTimersRef.current.push(timer);
       } else {
         dropAura();
       }
+      if (reflected && activatorUi != null) {
+        // Ce que le lanceur subit : badges du temps perdu, de la carte imposée ou scellée, pour tous.
+        const mirrored = reflectScript(powerModule.script);
+        const ops = mirrored?.steps.flatMap((step) => step.ops ?? []) ?? [];
+        const reflectCharges: PowerCharge[] = [];
+        const sand = ops.find((op) => op.op === "timerDelta");
+        if (sand && sand.op === "timerDelta") {
+          const timer = setTimeout(() => d.registry.timer(activatorUi)?.showDelta(sand.seconds), d.overlayMs + 1400);
+          burstTimersRef.current.push(timer);
+        }
+        const forced = ops.find((op) => op.op === "restrictNextPlay" && op.mode === "forceSelector");
+        if (forced && forced.op === "restrictNextPlay" && (forced.select.kind === "weakest" || forced.select.kind === "strongest")) {
+          const which = forced.select.kind === "weakest" ? "faible" : "forte";
+          reflectCharges.push({
+            key: `${activation.playId}-force`, ui: activatorUi, force: forced.select.kind,
+            handTag: `🪞 ${def.name} renvoyé : ta plus ${which} carte est imposée`, avatarTag: `⛓ Plus ${which} imposée`,
+            landing: "spark", tone: def.tone, depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
+          });
+        }
+        const highlight = activation.resolved?.highlight;
+        if (ops.some((op) => op.op === "blockNextLegalCard") && highlight) {
+          const sealedUi = d.uiIndexFromSeat(highlight.seat);
+          reflectCharges.push({
+            key: `${activation.playId}-seal`, ui: sealedUi,
+            lockedCardId: sealedUi === 0 ? d.getPlayers()[0]?.hand[highlight.cardIdx]?.id : undefined,
+            lockedIndex: sealedUi === 0 ? undefined : highlight.cardIdx,
+            handTag: `🪞 ${def.name} renvoyé : une de tes cartes est scellée`, avatarTag: "🔒 1 carte scellée",
+            landing: "spark", tone: def.tone, depositLen: d.getPlayers()[sealedUi]?.deposit.length ?? 0,
+          });
+        }
+        for (const charge of reflectCharges) {
+          const timer = setTimeout(() => setCharges((current) => [...current.filter((item) => item.key !== charge.key), charge]), d.motionEnabled ? d.overlayMs + 1500 : 0);
+          burstTimersRef.current.push(timer);
+        }
+      }
       return;
+    }
+    // Effet de groupe : les joueurs protégés (bouclier, kola, gris-gris…) perdent leur protection, avec un éclat.
+    for (const seat of activation.resolved?.protectedSeats ?? []) {
+      const ui = d.uiIndexFromSeat(seat);
+      dropProtection(ui);
+      const timer = setTimeout(() => emitBurst("shield", d.registry.timer(ui)?.getRect() ?? null, "teal", "standard", 1100), d.overlayMs);
+      burstTimersRef.current.push(timer);
     }
     // Bluff : la révélation se joue comme d'habitude (l'attaquant voit, lui, la fausse main) ; pendant qu'elle est
     // au centre, le masque de la cible réapparaît et rit ; son aura et son badge (chez le porteur) tombent.
@@ -371,9 +453,11 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
     const sand = ops.find((op) => op.op === "timerDelta" && (op.player === "target" || op.player === "all_opponents") && op.seconds < 0);
     if (sand && sand.op === "timerDelta" && activatorUi != null) {
       const lost = `−${Math.abs(sand.seconds)} s`;
-      const losers = sand.player === "target"
+      // Joueurs protégés (Noix de Kola…) : épargnés, pas de badge.
+      const spared = new Set((activation.resolved?.protectedSeats ?? []).map((seat) => d.uiIndexFromSeat(seat)));
+      const losers = (sand.player === "target"
         ? [d.uiIndexFromUid(activation.targetUid)].filter((ui): ui is number => ui != null)
-        : d.getPlayers().map((_, ui) => ui).filter((ui) => ui !== activatorUi);
+        : d.getPlayers().map((_, ui) => ui).filter((ui) => ui !== activatorUi)).filter((ui) => !spared.has(ui));
       for (const ui of losers) {
         pendingCharges.push({
           key: `${activation.playId}-${ui}-sand`,
@@ -433,39 +517,52 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
       });
     }
-    // Bouclier (blocage des attaques ciblées) : badge jusqu'au blocage (retiré ci-dessus) ou à la fin de la manche.
+    // Protections (bouclier, gris-gris, kola, miroir) : badge jusqu'à ce qu'elles servent (retiré ci-dessus) ou à la fin
+    // de la manche. Masque (bluff des révélations) : chez son porteur seul (activation secrète).
     const shieldOp = ops.find((op) => op.op === "grantShield");
-    if (shieldOp && shieldOp.op === "grantShield" && shieldOp.blocks.includes("targeted") && activatorUi != null) {
+    if (shieldOp && shieldOp.op === "grantShield" && activatorUi != null) {
+      const blocks = shieldOp.blocks;
+      const badge = shieldOp.reflect ? { suffix: "mirror", tag: "🪞 Miroir" }
+        : blocks.includes("targeted") ? { suffix: "shield", tag: "🛡 Bouclier" }
+          : blocks.includes("reveal") ? { suffix: "mask", tag: "🎭 Masque (secret)" }
+            : blocks.includes("restrict") ? { suffix: "amulet", tag: "🧿 Protégé des entraves" }
+              : { suffix: "kola", tag: "🌰 Temps protégé" };
       pendingCharges.push({
-        key: `${activation.playId}-shield`,
+        key: `${activation.playId}-${badge.suffix}`,
         ui: activatorUi,
         insured: true,
+        // L'effet porte l'id de la carte jouée (celle de l'écho pour un pouvoir rejoué).
+        sourceCardId: activation.cardId,
+        blocks,
         handTag: "",
-        avatarTag: "🛡 Bouclier",
+        avatarTag: badge.tag,
         landing: "spark",
         tone: def.tone,
         depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
       });
     }
-    // Masque (bluff des révélations) : badge chez son porteur seul (activation secrète), jusqu'au bluff ou à la fin de la manche.
-    if (shieldOp && shieldOp.op === "grantShield" && shieldOp.blocks.includes("reveal") && activatorUi != null) {
+    // Silence du Sorcier : badge sous l'avatar de son porteur, pour tous, jusqu'à ce qu'il annule un pouvoir.
+    if (ops.some((op) => op.op === "counterNextPower") && activatorUi != null) {
       pendingCharges.push({
-        key: `${activation.playId}-mask`,
+        key: `${activation.playId}-silence`,
         ui: activatorUi,
         insured: true,
+        // L'effet porte l'id de la carte jouée (celle de l'écho pour un pouvoir rejoué).
+        sourceCardId: activation.cardId,
         handTag: "",
-        avatarTag: "🎭 Masque (secret)",
+        avatarTag: "🤫 Silence",
         landing: "spark",
         tone: def.tone,
         depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
       });
     }
     // Cauris, Totem, Bouclier et Masque sur le même joueur : badges distincts (un genre chacun).
-    const kindOf = (charge: PowerCharge) => (charge.force ? "force" : charge.pot ? "pot" : charge.insured ? (charge.key.endsWith("-totem") ? "totem" : charge.key.endsWith("-shield") ? "shield" : charge.key.endsWith("-mask") ? "mask" : "insured") : charge.key.endsWith("-seal") ? "seal" : charge.key.endsWith("-sand") ? "sand" : "boost");
+    const protectionKinds = ["totem", "shield", "mask", "mirror", "amulet", "kola", "silence"] as const;
+    const kindOf = (charge: PowerCharge) => (charge.force ? "force" : charge.pot ? "pot" : charge.insured ? (protectionKinds.find((kind) => charge.key.endsWith(`-${kind}`)) ?? "insured") : charge.key.endsWith("-seal") ? "seal" : charge.key.endsWith("-sand") ? "sand" : "boost");
     const sameKind = (a: PowerCharge, b: PowerCharge) => a.ui === b.ui && kindOf(a) === kindOf(b);
     // Chaque charge prend le relais au bon moment : carte imposée dès la fin de l'annonce (son projecteur fait partie
     // de la mise en scène), carte scellée à la fin de l'animation du sceau (1,9 s), renfort après la sienne.
-    const delayOf = (charge: PowerCharge) => (!d.motionEnabled ? 0 : d.overlayMs + (kindOf(charge) === "force" ? 100 : kindOf(charge) === "seal" || kindOf(charge) === "sand" || kindOf(charge) === "pot" || kindOf(charge) === "insured" || kindOf(charge) === "totem" || kindOf(charge) === "shield" || kindOf(charge) === "mask" ? 1800 : 1100));
+    const delayOf = (charge: PowerCharge) => (!d.motionEnabled ? 0 : d.overlayMs + (kindOf(charge) === "force" ? 100 : kindOf(charge) === "boost" ? 1100 : 1800));
     for (const charge of pendingCharges) {
       const timer = setTimeout(() => setCharges((current) => [...current.filter((item) => !sameKind(item, charge)), charge]), delayOf(charge));
       burstTimersRef.current.push(timer);
@@ -777,21 +874,53 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
 
           case "revealOverlay": {
             // FONCTIONNEL : seul l'activateur voit les cartes de face ; avec animations, tous voient l'œil et les cartes
-            // voler au centre (de dos pour les autres, voir revealOnTable).
+            // voler au centre (de dos pour les autres, voir revealOnTable). Plusieurs mains (Ngam) : l'une après l'autre.
             const fx = fxOf(cue);
-            const targetUi = resolveRefUi(cue.player)[0];
-            const target = players[targetUi];
-            if (!target) break;
+            const revealUis = resolveRefUi(cue.player).filter((ui) => players[ui]);
+            if (revealUis.length === 0) break;
+            // Siège moteur de chaque joueur visé (mains révélées indexées par siège).
+            const seatOfUi = new Map(targetsUi.map((ui, index) => [ui, resolved?.targetSeats[index]]));
             // En ligne, la main de la cible est masquée dans `players` → main
             // révélée jointe à l'activation ; en local, main directement lisible.
-            const cards = mine ? activation.revealedHand ?? target.hand : target.hand;
+            const handFor = (ui: number, index: number) => {
+              const seat = seatOfUi.get(ui);
+              const bySeat = seat !== undefined ? activation.revealedHandsBySeat?.[String(seat)] : undefined;
+              const target = players[ui];
+              return mine ? bySeat ?? (index === 0 ? activation.revealedHand : undefined) ?? target.hand : target.hand;
+            };
             const durationMs = cue.durationMs ?? 5000;
             if (!d.motionEnabled) {
-              if (mine) void d.registry.reveal()?.open({ title: def.name, playerName: target.name, cards, durationMs });
+              if (mine) void d.registry.reveal()?.open({ title: def.name, playerName: players[revealUis[0]].name, cards: handFor(revealUis[0], 0), durationMs });
               break;
             }
             if (mine) emitBurst(fx.preset, new DOMRect(0, 0, window.innerWidth, window.innerHeight), fx.tone, fx.intensity, 1300);
-            void revealOnTable(def.name, targetUi, cards, mine || targetUi === 0, durationMs);
+            void (async () => {
+              for (const [index, ui] of revealUis.entries()) {
+                await revealOnTable(def.name, ui, handFor(ui, index), mine || ui === 0, durationMs);
+              }
+            })();
+            break;
+          }
+
+          case "deckPeek": {
+            // FONCTIONNEL : les cartes du dessus de la pioche montent au centre, de face pour le lanceur, de dos pour les
+            // autres (ils savent combien de cartes ont été lues, pas lesquelles).
+            const count = resolved?.peekCount ?? resolved?.peek?.length ?? 0;
+            if (count === 0) break;
+            const durationMs = cue.durationMs ?? 4000;
+            const peek = mine ? resolved?.peek ?? [] : [];
+            const cards: Card[] = peek.length === count ? peek
+              : Array.from({ length: count }, (_, index) => ({ id: `peek-${index}`, rank: "?", value: 0, suit: "", color: "" }));
+            const reveal = d.registry.reveal();
+            const deckRect = d.registry.deck()?.getRect() ?? null;
+            const caption = mine ? "Les prochaines cartes de la pioche" : `${players[activatorUi]?.name ?? "Un joueur"} lit la pioche`;
+            if (!d.motionEnabled || !reveal?.showOnTable) {
+              if (mine && peek.length) void reveal?.open({ title: def.name, playerName: "la pioche", cards: peek, durationMs });
+              break;
+            }
+            const fx = fxOf(cue);
+            emitBurst(fx.preset, deckRect, fx.tone, fx.intensity, 1100);
+            void reveal.showOnTable({ playerName: "la pioche", caption, cards, faceUp: mine && peek.length === count, from: deckRect, durationMs });
             break;
           }
 
@@ -888,8 +1017,10 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
              sont connues : lues dans ma main encore affichée (l'état réel n'arrive qu'à la fin). */
           const asCards = (ref: "resolved:outgoing" | "resolved:incoming" | "resolved:highlight"): ChoreoCards => {
             const cards = cardsOf(ref);
-            if (mine) return cards;
             const move = resolved?.moves?.find((candidate) => `resolved:${candidate.key}` === ref);
+            // Cartes cachées à tous (main d'un adversaire vers la pioche, Vent d'Harmattan) : de dos même pour le lanceur
+            // (en local, l'activation porte encore leurs identités).
+            if (mine && move?.hiddenFor !== "all") return cards;
             const fromMyHand = move?.from.zone === "hand" && "player" in move.from && resolveRefUi(move.from.player as PlayerRef)[0] === 0;
             const myHand = players[0]?.hand ?? [];
             return { ...cards, snapshots: fromMyHand ? cards.fromIndexes.flatMap((index) => (myHand[index] ? [myHand[index]] : [])) : [] };
@@ -1005,7 +1136,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
           >
             <strong>
               {overlay.blocked
-                ? "BLOQUÉ"
+                ? overlay.blockedTitle ?? "BLOQUÉ"
                 : overlay.noEffect
                   ? "SANS EFFET"
                   : POWER_CARDS_BY_ID[overlay.cardId].activationTitle}

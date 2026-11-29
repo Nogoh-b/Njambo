@@ -5,16 +5,23 @@ Une carte pouvoir = **un module déclaratif** dans ce dossier. Toute la logique
 elles interprètent le `PowerScript` de la carte. Aucune modification de
 `engine/`, des `sync/` ou de `TableScreen` n'est nécessaire.
 
-## Les 3 étapes
+## Les étapes
 
-1. **Ajouter le littéral** dans `PowerCardId` (`types/game.ts`).
-2. **Créer `config/powers/<id>.ts`** exportant un `PowerModule` :
+1. **Créer `config/powers/<id>.ts`** exportant un `PowerModule` :
    - `def` : données boutique (nom, icône, rareté, coûts, textes d'activation…) ;
    - `script` : le comportement, en 5 volets (voir ci-dessous) ;
    - `dev: true` (optionnel) : carte de test, jamais en boutique.
-3. **L'enregistrer** dans `index.ts` (`POWER_MODULES`). Le `satisfies
-   Record<PowerCardId, PowerModule>` force l'exhaustivité : oublier l'une des
-   3 étapes = erreur de compilation.
+2. **L'enregistrer** dans `index.ts` : `CODE_POWER_MODULES` (ordre = ordre en boutique) et son palier de
+   livre dans `CODE_BOOSTER_TIERS` (absente = hors livres).
+3. **La brancher partout comme les autres** :
+   - illustration `public/assets/power-cards/v2/<id>.webp` (+ `-256`, `-128`) et sa déclinaison dans
+     chaque pack de `public/assets/power-cards/packs/`, puis l'identifiant dans `BUILTIN_POWER_ART_IDS`
+     (`domain/assetPacks.ts`) ; `tests/power-art-packs.test.ts` vérifie qu'il ne manque rien ;
+   - son par défaut dans `lib/powerSounds.ts`, geste de l'Académie dans `engine/academy/powers.ts`.
+4. En production : Admin → Outils → « Migrer les cartes de pouvoir en base » ajoute les cartes absentes
+   (sans toucher aux autres) et les publie.
+
+Une carte créée directement dans l'admin n'a besoin d'aucune de ces étapes.
 
 ## Le schéma d'un script (engine/power/types.ts)
 
@@ -41,6 +48,10 @@ script: {
 }
 ```
 
+- **Briques de la deuxième vague** : `grantShield` avec `reflect` (renvoi à l'attaquant),
+  `counterNextPower` (annule le prochain pouvoir adverse), `echoLastPower` (rejoue le dernier pouvoir
+  adverse, seule brique de sa carte), `peekDeck` + animation `deckPeek` (lecture de la pioche).
+  Le chemin d'activation commun est `engine/power/activate.ts` (voir docs/cartes-pouvoir-vague2.md).
 - **Sélecteurs de cartes** : `weakest`, `strongest`, `bySuit`, `byValue`,
   `topOfDeck`, `bestLegal`, `chosen` (désignée par clic)…
 - **`resolved:*`** : les cartes concrètes sont calculées UNE fois par le moteur

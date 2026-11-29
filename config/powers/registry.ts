@@ -85,7 +85,8 @@ export function powerScriptOf(cardId: PowerCardId): PowerScript {
 /** La carte attend-elle un choix de cible de l'activateur (modale) ? */
 export function powerRequiresTarget(cardId: PowerCardId): boolean {
   const target = getPowerModule(cardId)?.script.target;
-  return Boolean(target && target.count !== "none" && target.chooser !== "engine");
+  // « Tous les adversaires » et « un adversaire au hasard » : le jeu résout les cibles, pas de choix à faire.
+  return Boolean(target && (target.count === "one" || target.count === "many") && target.chooser !== "engine");
 }
 
 /** Correspondance rareté de carte → palier de livre (cartes sans réglage explicite). */

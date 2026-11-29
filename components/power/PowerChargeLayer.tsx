@@ -44,6 +44,10 @@ export interface PowerCharge {
   /** Protection jusqu'à la fin de la manche (Cauris Chanceux, Totem des Ancêtres, Bouclier du Village) : badge sous
    *  l'avatar de son joueur, pour tous, jusqu'au dernier pli (le bouclier tombe aussi au blocage). */
   insured?: boolean;
+  /** Protection (bouclier, gris-gris, kola, miroir, silence) : carte qui l'a posée, retirée quand elle sert. */
+  sourceCardId?: string;
+  /** Ce que cette protection intercepte (tags de script), pour retirer le bon badge après un effet de groupe. */
+  blocks?: string[];
   /** Bandeau au-dessus de ma main, badge sous l'avatar d'un autre joueur. */
   handTag: string;
   avatarTag: string;

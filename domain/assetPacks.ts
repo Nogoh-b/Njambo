@@ -172,6 +172,10 @@ export const BUILTIN_POWER_ART_IDS = [
   "sable_temps", "bouclier_village", "tambour_appel", "cauris_chanceux", "main_griot",
   "eclair_mfoundi", "totem_ancetres", "masque_bluffeur", "filet_pecheur", "marche_nuit",
   "cri_chef", "feu_camp", "pagne_changeant", "troc_cible", "pacte_mains", "sceau_entrave",
+  // Deuxième vague : illustrations dessinées par scripts/draw-power-art-wave2.py, déclinées dans chaque pack.
+  "noix_kola", "gris_gris", "ngam_araignee", "regard_hibou", "liane_fon", "vent_harmattan",
+  "main_leste", "danse_bikutsi", "mvet_conteur", "calebasse_vin", "rugissement_panthere", "offrande_ngondo",
+  "njangi_tontine", "baton_lutteur", "miroir_marabout", "echo_tamtam", "silence_sorcier", "oracle_cauris",
 ] as const;
 
 /** Dossiers déclinés par pack, pour chaque réglage. */
