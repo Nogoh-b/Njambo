@@ -1,18 +1,27 @@
 "use client";
 
 /* Ticket à gratter : 6 cases recouvertes d'une pellicule dorée que l'on gratte
-   au doigt (canvas). Trois symboles identiques = le lot de ce symbole. */
+   au doigt (canvas). Trois symboles identiques = le lot de ce symbole.
+
+   Réactivité : la part grattée est suivie sur une grille grossière à partir des
+   points du doigt (aucune relecture des pixels du canvas, qui bloquait le
+   GPU des téléphones), le cadre du canvas est mesuré une fois par geste, et les
+   points intermédiaires du doigt (getCoalescedEvents) rendent le trait continu. */
 
 import Image from "@/components/ui/GameImage";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { MINI_GAMES_BY_ID, type InstantScript, type Reward } from "@/domain";
 import { rewardIconSrc } from "@/lib/shopVisuals";
-import { GameStage, PlayButton } from "../MiniGameKit";
+import { tapFeedback } from "../feedback";
+import { GameStage, PlayButton, useLater } from "../MiniGameKit";
 import { miniGameError, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
 
 const game = MINI_GAMES_BY_ID.scratch;
 const REVEAL_AT = 0.55; // part grattée à partir de laquelle tout se dévoile
+const BRUSH = 34; // épaisseur du trait (px CSS)
+const COLS = 18;
+const ROWS = 12;
 
 function shortLabel(reward: Reward): [string, string] {
   if (reward.type === "nkap") return [String(reward.amount), "Nkap"];
@@ -23,15 +32,20 @@ function shortLabel(reward: Reward): [string, string] {
 }
 
 export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProps) {
-  const { free } = mg.status("scratch");
+  const { free, blocked } = mg.status("scratch");
+  const { later } = useLater();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ reward: Reward; script: Extract<InstantScript, { game: "scratch" }> } | null>(null);
   const [revealed, setRevealed] = useState(false);
+  const [paid, setPaid] = useState(false); // lot dévoilé : on peut reprendre un ticket
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const scratching = useRef(false);
   const lastPoint = useRef<{ x: number; y: number } | null>(null);
-  const strokes = useRef(0);
+  const rect = useRef<DOMRect | null>(null);
+  const cleared = useRef<Uint8Array>(new Uint8Array(COLS * ROWS));
+  const clearedCount = useRef(0);
+  const done = useRef(false); // garde : plusieurs mouvements peuvent franchir le seuil avant le rendu
 
   /* Pellicule dorée avec motif, redessinée à chaque nouveau ticket. */
   const paintFoil = useCallback(() => {
@@ -64,6 +78,12 @@ export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameP
     ctx.font = "900 13px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText("GRATTE ICI", width / 2, height / 2 + 4);
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = BRUSH;
+    cleared.current = new Uint8Array(COLS * ROWS);
+    clearedCount.current = 0;
   }, []);
 
   useEffect(() => {
@@ -71,54 +91,76 @@ export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameP
   }, [result, revealed, paintFoil]);
 
   const finish = useCallback(() => {
-    if (!result || revealed) return;
+    if (!result || revealed || done.current) return;
+    done.current = true;
+    scratching.current = false;
     setRevealed(true);
-    window.setTimeout(() => onReward(result.reward), 1_900);
-  }, [onReward, result, revealed]);
+    const reward = result.reward;
+    later(() => {
+      setPaid(true);
+      onReward(reward);
+    }, 1_100);
+  }, [later, onReward, result, revealed]);
 
-  const clearedRatio = () => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return 0;
-    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    let clear = 0;
-    let total = 0;
-    for (let i = 3; i < data.length; i += 4 * 24) {
-      total += 1;
-      if (data[i] < 40) clear += 1;
+  /** Marque les cases de la grille grossière couvertes par le pinceau autour de (x, y). */
+  const markAround = (x: number, y: number, width: number, height: number) => {
+    const cw = width / COLS;
+    const ch = height / ROWS;
+    const r = BRUSH / 2;
+    const c0 = Math.max(0, Math.floor((x - r) / cw));
+    const c1 = Math.min(COLS - 1, Math.floor((x + r) / cw));
+    const r0 = Math.max(0, Math.floor((y - r) / ch));
+    const r1 = Math.min(ROWS - 1, Math.floor((y + r) / ch));
+    for (let row = r0; row <= r1; row++) {
+      for (let col = c0; col <= c1; col++) {
+        const i = row * COLS + col;
+        if (cleared.current[i]) continue;
+        const dx = (col + 0.5) * cw - x;
+        const dy = (row + 0.5) * ch - y;
+        if (dx * dx + dy * dy <= r * r) {
+          cleared.current[i] = 1;
+          clearedCount.current += 1;
+        }
+      }
     }
-    return total ? clear / total : 0;
   };
 
-  const scratchAt = (clientX: number, clientY: number) => {
+  const scratchTo = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
+    const box = rect.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
-    ctx.globalCompositeOperation = "destination-out";
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 34;
-    ctx.beginPath();
+    if (!canvas || !ctx || !box) return;
+    const x = clientX - box.left;
+    const y = clientY - box.top;
     const from = lastPoint.current ?? { x, y };
+    ctx.beginPath();
     ctx.moveTo(from.x, from.y);
     ctx.lineTo(x + 0.01, y);
     ctx.stroke();
+    const distance = Math.hypot(x - from.x, y - from.y);
+    const steps = Math.max(1, Math.ceil(distance / (BRUSH / 3)));
+    for (let s = 1; s <= steps; s++) markAround(from.x + ((x - from.x) * s) / steps, from.y + ((y - from.y) * s) / steps, box.width, box.height);
     lastPoint.current = { x, y };
-    strokes.current += 1;
-    if (strokes.current % 8 === 0 && clearedRatio() > REVEAL_AT) finish();
+  };
+
+  const onMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!scratching.current) return;
+    const events = typeof e.nativeEvent.getCoalescedEvents === "function" ? e.nativeEvent.getCoalescedEvents() : [];
+    if (events.length > 0) events.forEach((ev) => scratchTo(ev.clientX, ev.clientY));
+    else scratchTo(e.clientX, e.clientY);
+    if (clearedCount.current / (COLS * ROWS) > REVEAL_AT) finish();
   };
 
   const start = async () => {
     if (mg.guest) return onAuth();
     setBusy(true);
+    done.current = false;
+    setResult(null);
     setRevealed(false);
+    setPaid(false);
     try {
       const res = await mg.api.play("scratch");
       if (res.script.game === "scratch") setResult({ reward: res.reward, script: res.script });
-      strokes.current = 0;
     } catch (cause) {
       onError(miniGameError(cause));
     } finally {
@@ -133,12 +175,12 @@ export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameP
     <GameStage
       game={game}
       onOdds={onOdds}
-      hint={playing ? "Gratte la pellicule avec ton doigt" : revealed ? "Trois symboles pareils : c’est gagné !" : undefined}
+      hint={playing ? "Gratte la pellicule avec ton doigt" : revealed ? "Trois symboles pareils : c’est gagné !" : "Trois symboles pareils = tu gagnes ce lot"}
       footer={
         playing ? (
           <button data-nj-skin="none" type="button" className={styles.ghostBtn} onClick={finish}>Tout gratter d’un coup</button>
         ) : (
-          <PlayButton game={game} free={free} guest={mg.guest} busy={busy} label={result ? "UN AUTRE TICKET" : "PRENDRE UN TICKET"} onClick={() => void start()} />
+          <PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} busy={busy} disabled={revealed && !paid} label={result ? "UN AUTRE TICKET" : "PRENDRE UN TICKET"} onClick={() => void start()} />
         )
       }
     >
@@ -161,19 +203,22 @@ export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameP
               ref={canvasRef}
               className={`${styles.scratchFoil}${revealed ? ` ${styles.scratchFoilGone}` : ""}`}
               onPointerDown={(e) => {
+                if (revealed) return;
                 scratching.current = true;
                 lastPoint.current = null;
-                (e.target as HTMLCanvasElement).setPointerCapture(e.pointerId);
-                scratchAt(e.clientX, e.clientY);
+                rect.current = e.currentTarget.getBoundingClientRect();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                tapFeedback();
+                scratchTo(e.clientX, e.clientY);
               }}
-              onPointerMove={(e) => { if (scratching.current) scratchAt(e.clientX, e.clientY); }}
+              onPointerMove={onMove}
               onPointerUp={() => { scratching.current = false; lastPoint.current = null; }}
               onPointerCancel={() => { scratching.current = false; lastPoint.current = null; }}
               aria-label="Pellicule à gratter"
             />
           )}
         </div>
-        {!result && <div className={styles.scratchCover} aria-hidden="true"><span>Ticket du quartier</span></div>}
+        {!result && <div className={`${styles.scratchCover}${busy ? ` ${styles.scratchCoverBusy}` : ""}`} aria-hidden="true"><span>{busy ? "Impression du ticket…" : "Ticket du quartier"}</span></div>}
       </div>
     </GameStage>
   );

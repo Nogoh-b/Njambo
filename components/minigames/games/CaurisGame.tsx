@@ -2,12 +2,14 @@
 
 /* Lancer de cauris : on secoue la calebasse (pendant que le serveur tire),
    puis les 6 cauris sont lancés et retombent, chacun sur la face tirée.
-   Animation 100 % transform (Web Animations API). */
+   Animation 100 % transform (Web Animations API). On ne peut relancer
+   qu'une fois le lot dévoilé, et quitter le jeu annule les minuteries. */
 
 import Image from "@/components/ui/GameImage";
 import { useRef, useState } from "react";
 import { CAURIS_TIERS, MINI_GAMES_BY_ID, type Reward } from "@/domain";
-import { GameStage, PlayButton } from "../MiniGameKit";
+import { tapFeedback } from "../feedback";
+import { GameStage, PlayButton, useLater } from "../MiniGameKit";
 import { miniGameError, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
 import { sysAsset } from "@/lib/assetPack";
@@ -21,10 +23,12 @@ const LANDING = [
 ];
 
 export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProps) {
-  const { free } = mg.status("cauris");
+  const { free, blocked } = mg.status("cauris");
+  const { later, sleep } = useLater();
   const [phase, setPhase] = useState<"idle" | "shaking" | "thrown">("idle");
   const [faces, setFaces] = useState<boolean[] | null>(null);
   const [landed, setLanded] = useState(false);
+  const [paid, setPaid] = useState(false); // lot dévoilé : on peut relancer
   const shellRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const bowlRef = useRef<HTMLDivElement>(null);
 
@@ -33,17 +37,18 @@ export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePr
 
   const start = async () => {
     if (mg.guest) return onAuth();
+    tapFeedback();
     setPhase("shaking");
     setLanded(false);
+    setPaid(false);
     setFaces(null);
     const shake = bowlRef.current?.animate(
       [{ transform: "rotate(0deg)" }, { transform: "rotate(-9deg) translateX(-4px)" }, { transform: "rotate(8deg) translateX(4px)" }, { transform: "rotate(0deg)" }],
-      { duration: 360, iterations: Infinity, easing: "ease-in-out" },
+      { duration: 320, iterations: Infinity, easing: "ease-in-out" },
     );
-    const minShake = new Promise((r) => setTimeout(r, 1_300));
     let reward: Reward | null = null;
     try {
-      const [res] = await Promise.all([mg.api.play("cauris"), minShake]);
+      const [res] = await Promise.all([mg.api.play("cauris"), sleep(900)]);
       if (res.script.game !== "cauris") throw new Error("script");
       reward = res.reward;
       shake?.cancel();
@@ -65,8 +70,11 @@ export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePr
           );
         });
       });
-      window.setTimeout(() => setLanded(true), 1_100 + 6 * 90);
-      window.setTimeout(() => { if (reward) onReward(reward); }, 2_500);
+      later(() => { setLanded(true); tapFeedback(); }, 1_100 + 6 * 90);
+      later(() => {
+        setPaid(true);
+        if (reward) onReward(reward);
+      }, 1_100 + 6 * 90 + 650);
     } catch (cause) {
       shake?.cancel();
       setPhase("idle");
@@ -79,7 +87,7 @@ export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePr
       game={game}
       onOdds={onOdds}
       hint={phase === "shaking" ? "Les cauris s’agitent dans la calebasse…" : landed && tier ? `${open} cauri${open > 1 ? "s" : ""} ouvert${open > 1 ? "s" : ""} · ${tier.label}` : "Bouche ouverte vers le ciel = cauri ouvert"}
-      footer={<PlayButton game={game} free={free} guest={mg.guest} busy={phase === "shaking"} disabled={phase === "thrown" && !landed} label={phase === "idle" ? "LANCER LES CAURIS" : "RELANCER"} onClick={() => void start()} />}
+      footer={<PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} busy={phase === "shaking"} disabled={phase === "thrown" && !paid} label={phase === "idle" ? "LANCER LES CAURIS" : "RELANCER"} onClick={() => void start()} />}
     >
       <div className={styles.caurisMat}>
         <div ref={bowlRef} className={`${styles.calabash}${phase === "thrown" ? ` ${styles.calabashEmpty}` : ""}`} aria-hidden="true">

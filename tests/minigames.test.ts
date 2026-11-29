@@ -6,12 +6,24 @@ import {
   HILO_RANK_MAX,
   HILO_RANK_MIN,
   MINI_GAMES,
+  PLI_HAND_SIZE,
+  SKILL_GAME_IDS,
+  TAMTAM_MAX_LEVEL,
   coinRainReward,
+  isMiniGameId,
+  isSkillGameId,
+  pliReward,
+  pliRound,
+  pliWins,
+  skillGameReward,
+  tamtamMaxLevelFor,
+  tamtamReward,
   dicePayout,
   freePlaysLeft,
   hiloGuessWins,
   hiloPayout,
   hiloRankFromRoll,
+  hiloWinChance,
   memoryReward,
   playInstantGame,
   playsLeft,
@@ -127,6 +139,14 @@ describe("mini-jeux : économie saine", () => {
     expect(hiloGuessWins(5, 6, "higher")).toBe(true);
   });
 
+  it("plus haut / plus bas : chances affichées sur les boutons", () => {
+    expect(hiloWinChance(3, "higher")).toBe(88); // 7 cartes sur 8
+    expect(hiloWinChance(3, "lower")).toBe(0);
+    expect(hiloWinChance(10, "lower")).toBe(88);
+    expect(hiloWinChance(7, "higher")).toBe(38); // 8, 9, 10
+    expect(hiloWinChance(7, "lower")).toBe(50); // 3 à 6
+  });
+
   it("jeux d'adresse : gains plafonnés quoi que le téléphone envoie", () => {
     expect(memoryReward(999, 999_999)).toEqual({ type: "nkap", amount: 100 });
     expect(memoryReward(0, 0)).toEqual({ type: "nkap", amount: 10 });
@@ -153,5 +173,80 @@ describe("mini-jeux : parties gratuites et limites du jour", () => {
       expect(game.maxPerDay).toBeGreaterThanOrEqual(game.freePerDay);
       expect(game.cost.type !== "free" || game.freePerDay > 0).toBe(true);
     }
+  });
+});
+
+describe("mini-jeux d'adresse : Pli éclair", () => {
+  it("chaque manche a exactement une carte gagnante, et c'est `winner`", () => {
+    const roll = seeded(7);
+    for (let i = 0; i < 2_000; i++) {
+      const round = pliRound(roll);
+      expect(round.hand).toHaveLength(PLI_HAND_SIZE);
+      const winners = round.hand.map((card, idx) => (pliWins(round.led, card) ? idx : -1)).filter((idx) => idx >= 0);
+      expect(winners).toEqual([round.winner]);
+      const ids = new Set([round.led, ...round.hand].map((card) => `${card.suit}:${card.value}`));
+      expect(ids.size).toBe(PLI_HAND_SIZE + 1); // aucune carte en double
+      for (const card of [round.led, ...round.hand]) {
+        expect(card.value).toBeGreaterThanOrEqual(3);
+        expect(card.value).toBeLessThanOrEqual(10);
+        expect(card.suit).toBeGreaterThanOrEqual(0);
+        expect(card.suit).toBeLessThan(4);
+      }
+    }
+  });
+
+  it("un tirage dégénéré (toujours 0 ou presque 1) termine quand même la main", () => {
+    for (const value of [0, 0.999999]) {
+      const round = pliRound(() => value);
+      expect(round.hand).toHaveLength(PLI_HAND_SIZE);
+      expect(pliWins(round.led, round.hand[round.winner])).toBe(true);
+    }
+  });
+
+  it("la gagnante n'est pas toujours à la même place", () => {
+    const roll = seeded(8);
+    const places = new Set(Array.from({ length: 200 }, () => pliRound(roll).winner));
+    expect(places.size).toBe(PLI_HAND_SIZE);
+  });
+});
+
+describe("mini-jeux d'adresse : gains contrôlés par le serveur", () => {
+  it("la liste des jeux d'adresse suit le catalogue", () => {
+    expect([...SKILL_GAME_IDS].sort()).toEqual(["coinrain", "memory", "pli", "tamtam"]);
+    expect(isSkillGameId("pli")).toBe(true);
+    expect(isSkillGameId("dice")).toBe(false);
+    // Les noms hérités d'Object.prototype ne sont pas des jeux.
+    expect(isMiniGameId("toString")).toBe(false);
+    expect(isMiniGameId("constructor")).toBe(false);
+  });
+
+  it("paires et pluie : même barème qu'avant", () => {
+    expect(skillGameReward("memory", { score: 6, timeLeftMs: 10_000, elapsedMs: 15_000 })).toEqual(memoryReward(6, 10_000));
+    expect(skillGameReward("memory", { score: 6, timeLeftMs: 25_000, elapsedMs: 2_000 })).toEqual(memoryReward(2, 25_000));
+    expect(skillGameReward("coinrain", { score: 20, elapsedMs: 10_100 })).toEqual(coinRainReward(20));
+    expect(skillGameReward("coinrain", { score: 36, elapsedMs: 3_000 })).toEqual(coinRainReward(0));
+  });
+
+  it("pli éclair : le score est borné par le temps écoulé et plafonné", () => {
+    expect(skillGameReward("pli", { score: 999, elapsedMs: 1_000 })).toEqual(pliReward(2));
+    expect(skillGameReward("pli", { score: 18, elapsedMs: 20_000 })).toEqual(pliReward(18));
+    expect(skillGameReward("pli", { score: 999, elapsedMs: 999_999 })).toEqual({ type: "nkap", amount: 100 });
+    expect(skillGameReward("pli", { score: -3, elapsedMs: 20_000 })).toEqual({ type: "nkap", amount: 10 });
+    expect(skillGameReward("pli", { score: Number.NaN, elapsedMs: 20_000 })).toEqual({ type: "nkap", amount: 10 });
+  });
+
+  it("tam-tam : un niveau élevé exige du temps", () => {
+    expect(tamtamMaxLevelFor(0)).toBe(0);
+    expect(tamtamMaxLevelFor(420)).toBe(1);
+    expect(tamtamMaxLevelFor(999_999_999)).toBe(TAMTAM_MAX_LEVEL);
+    // Niveau 10 : 55 coups écoutés puis rejoués, au moins 23,1 s.
+    expect(tamtamMaxLevelFor(23_099)).toBe(9);
+    expect(tamtamMaxLevelFor(23_100)).toBe(10);
+    expect(skillGameReward("tamtam", { score: 20, elapsedMs: 5_000 })).toEqual(tamtamReward(tamtamMaxLevelFor(5_000)));
+    expect(skillGameReward("tamtam", { score: 99, elapsedMs: 999_999 })).toEqual({ type: "nkap", amount: 100 });
+  });
+
+  it("un jeu qui n'est pas d'adresse n'a pas de gain de score", () => {
+    expect(() => skillGameReward("dice", { score: 1, elapsedMs: 1 })).toThrow("NOT_A_SKILL_GAME");
   });
 });

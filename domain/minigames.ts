@@ -9,7 +9,7 @@
 import type { Reward } from "./catalog";
 import { pickWeighted, type TicketTier, type WeightedValue } from "./economy";
 
-export type MiniGameId = "scratch" | "cauris" | "dice" | "hilo" | "pick" | "chests" | "memory" | "coinrain";
+export type MiniGameId = "scratch" | "cauris" | "dice" | "hilo" | "pick" | "chests" | "memory" | "coinrain" | "pli" | "tamtam";
 export type MiniGameKind = "instant" | "hilo" | "skill";
 export type MiniGameTone = "gold" | "teal" | "pink" | "cobalt";
 
@@ -111,6 +111,43 @@ export function coinRainReward(coins: number): Reward {
   return nkap(Math.min(150, Math.max(10, caught * 4)));
 }
 
+/* ── Pli éclair : une carte est demandée, tape celle de ta main qui remporte le pli ── */
+export const PLI_DURATION_MS = 20_000;
+export const PLI_HAND_SIZE = 4;
+/** Mauvaise carte : secondes retirées au chrono (côté téléphone). */
+export const PLI_PENALTY_MS = 2_000;
+/** Lire 4 cartes et choisir la bonne prend au moins ce temps : au-delà, le score est ramené. */
+export const PLI_MIN_MS_PER_TRICK = 450;
+export const PLI_MAX_TRICKS = 40;
+
+export function pliReward(tricks: number): Reward {
+  const won = Math.max(0, Math.min(PLI_MAX_TRICKS, Math.floor(tricks)));
+  return nkap(Math.min(100, Math.max(10, won * 5)));
+}
+
+/* ── Tam-tam du griot : répète le rythme, qui s'allonge d'un coup à chaque manche ── */
+export const TAMTAM_DRUMS = 4;
+export const TAMTAM_MAX_LEVEL = 20;
+/** Durée minimale d'un coup (écoute + reprise) : borne le niveau atteignable en un temps donné. */
+export const TAMTAM_MIN_MS_PER_BEAT = 420;
+
+export function tamtamReward(level: number): Reward {
+  const reached = Math.max(0, Math.min(TAMTAM_MAX_LEVEL, Math.floor(level)));
+  return nkap(Math.min(100, Math.max(10, reached * 7)));
+}
+
+/** Niveau le plus haut atteignable en `elapsedMs` : la manche k fait écouter puis rejouer k coups. */
+export function tamtamMaxLevelFor(elapsedMs: number): number {
+  let level = 0;
+  let needed = 0;
+  while (level < TAMTAM_MAX_LEVEL) {
+    needed += (level + 1) * TAMTAM_MIN_MS_PER_BEAT;
+    if (needed > elapsedMs) break;
+    level += 1;
+  }
+  return level;
+}
+
 export const MINI_GAMES: MiniGameDef[] = [
   { id: "scratch", title: "Ticket à gratter", tagline: "Gratte 6 cases : 3 pareilles, c'est gagné", kind: "instant", tone: "gold", cost: { type: "ticket", tier: "bronze", amount: 1 }, freePerDay: 1, maxPerDay: 30, rewards: SCRATCH_REWARDS },
   { id: "cauris", title: "Lancer de cauris", tagline: "Lance 6 cauris et lis ta chance", kind: "instant", tone: "teal", cost: { type: "cauris", amount: 3 }, freePerDay: 1, maxPerDay: 30 },
@@ -120,6 +157,8 @@ export const MINI_GAMES: MiniGameDef[] = [
   { id: "chests", title: "Coffres du marché", tagline: "Choisis ton coffre au marché", kind: "instant", tone: "teal", cost: { type: "cauris", amount: 5 }, freePerDay: 0, maxPerDay: 20, rewards: CHEST_REWARDS },
   { id: "memory", title: "Paires du marché", tagline: "Retrouve les 6 paires en 25 s", kind: "skill", tone: "pink", cost: { type: "free" }, freePerDay: 3, maxPerDay: 3, durationMs: MEMORY_DURATION_MS },
   { id: "coinrain", title: "Pluie de Nkap", tagline: "Attrape les pièces pendant 10 s", kind: "skill", tone: "gold", cost: { type: "free" }, freePerDay: 1, maxPerDay: 1, durationMs: COINRAIN_DURATION_MS },
+  { id: "pli", title: "Pli éclair", tagline: "Tape la carte qui gagne le pli, vite !", kind: "skill", tone: "cobalt", cost: { type: "free" }, freePerDay: 2, maxPerDay: 2, durationMs: PLI_DURATION_MS },
+  { id: "tamtam", title: "Tam-tam du griot", tagline: "Écoute le rythme et rejoue-le", kind: "skill", tone: "teal", cost: { type: "free" }, freePerDay: 2, maxPerDay: 2 },
 ];
 
 export const MINI_GAMES_BY_ID: Record<MiniGameId, MiniGameDef> = Object.fromEntries(
@@ -127,7 +166,14 @@ export const MINI_GAMES_BY_ID: Record<MiniGameId, MiniGameDef> = Object.fromEntr
 ) as Record<MiniGameId, MiniGameDef>;
 
 export function isMiniGameId(value: unknown): value is MiniGameId {
-  return typeof value === "string" && value in MINI_GAMES_BY_ID;
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(MINI_GAMES_BY_ID, value);
+}
+
+/** Jeux d'adresse : gratuits, comptés au départ, gain calculé par `skillGameReward`. */
+export const SKILL_GAME_IDS: readonly MiniGameId[] = MINI_GAMES.filter((game) => game.kind === "skill").map((game) => game.id);
+
+export function isSkillGameId(value: unknown): value is MiniGameId {
+  return isMiniGameId(value) && MINI_GAMES_BY_ID[value].kind === "skill";
 }
 
 /* ═══ Compteurs quotidiens (stockés dans economies/{uid}.minigames) ═══ */
@@ -250,9 +296,105 @@ export function hiloPayout(stake: number, wins: number): number {
   return Math.floor(stake * HILO_MULTIPLIERS[k]);
 }
 
+/** Chance (en %) que la carte suivante, tirée uniformément de 3 à 10, gagne la devinette. */
+export function hiloWinChance(current: number, guess: HiLoGuess): number {
+  const favourable = guess === "higher" ? HILO_RANK_MAX - current : current - HILO_RANK_MIN;
+  return Math.round((Math.max(0, favourable) / (HILO_RANK_MAX - HILO_RANK_MIN + 1)) * 100);
+}
+
 /** Valeur de carte (3..10) à partir d'un nombre dans [0, 1[. */
 export function hiloRankFromRoll(value: number): number {
   return HILO_RANK_MIN + Math.floor(Math.max(0, Math.min(0.999999, value)) * (HILO_RANK_MAX - HILO_RANK_MIN + 1));
+}
+
+/* ═══ Jeux d'adresse : gain final, contrôlé par le serveur ═══
+   Le score vient du téléphone : il est borné par ce qu'un humain peut faire dans
+   le temps réellement écoulé côté serveur, puis plafonné par le barème. */
+
+export interface SkillFinish {
+  /** Score annoncé (paires, pièces, plis, niveau). */
+  score: number;
+  /** Paires du marché : temps restant annoncé. */
+  timeLeftMs?: number;
+  /** Temps écoulé côté serveur depuis le départ de la partie. */
+  elapsedMs: number;
+}
+
+export function skillGameReward(id: MiniGameId, { score, timeLeftMs = 0, elapsedMs }: SkillFinish): Reward {
+  const elapsed = Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0);
+  const safeScore = Math.max(0, Number.isFinite(score) ? Math.floor(score) : 0);
+  switch (id) {
+    case "memory": {
+      // Le temps restant annoncé ne peut pas dépasser le temps réellement écoulé côté serveur.
+      const maxTimeLeft = Math.max(0, MEMORY_DURATION_MS - elapsed + 1_500);
+      const pairs = Math.min(MEMORY_PAIRS, safeScore);
+      // Retrouver 6 paires demande au moins quelques secondes.
+      const plausiblePairs = elapsed < 4_000 ? Math.min(pairs, 2) : pairs;
+      return memoryReward(plausiblePairs, Math.min(Math.max(0, Number(timeLeftMs) || 0), maxTimeLeft));
+    }
+    case "coinrain":
+      // La manche dure 10 s ; un score envoyé trop tôt est ramené au minimum.
+      return coinRainReward(elapsed < COINRAIN_DURATION_MS - 1_500 ? 0 : safeScore);
+    case "pli":
+      return pliReward(Math.min(safeScore, Math.floor(elapsed / PLI_MIN_MS_PER_TRICK)));
+    case "tamtam":
+      return tamtamReward(Math.min(safeScore, tamtamMaxLevelFor(elapsed)));
+    default:
+      throw new Error("NOT_A_SKILL_GAME");
+  }
+}
+
+/* ═══ Pli éclair : distribution d'une manche ═══
+   Règle du Njambo : seule une carte de la couleur demandée, plus forte, prend le
+   pli. La main contient toujours exactement UNE telle carte ; les autres sont des
+   pièges (même couleur mais plus faible, ou plus forte mais d'une autre couleur). */
+
+export interface PliCard {
+  /** Indice de couleur (0..3, ordre de GAME_CONFIG.suits). */
+  suit: number;
+  /** Valeur 3..10. */
+  value: number;
+}
+
+export interface PliRound {
+  led: PliCard;
+  hand: PliCard[];
+  /** Indice, dans `hand`, de la seule carte qui remporte le pli. */
+  winner: number;
+}
+
+const PLI_SUITS = 4;
+const PLI_MIN = 3;
+const PLI_MAX = 10;
+
+/** Vrai si `card` remporte le pli ouvert par `led`. */
+export function pliWins(led: PliCard, card: PliCard): boolean {
+  return card.suit === led.suit && card.value > led.value;
+}
+
+export function pliRound(roll: Roll = Math.random): PliRound {
+  const int = (min: number, max: number) => min + Math.floor(roll() * (max - min + 1));
+  const led: PliCard = { suit: int(0, PLI_SUITS - 1), value: int(PLI_MIN, PLI_MAX - 1) };
+  const taken = new Set<string>([`${led.suit}:${led.value}`]);
+  const take = (card: PliCard) => { taken.add(`${card.suit}:${card.value}`); return card; };
+  const free = (card: PliCard) => !taken.has(`${card.suit}:${card.value}`);
+  const hand: PliCard[] = [take({ suit: led.suit, value: int(led.value + 1, PLI_MAX) })];
+  // Piège n° 1 (souvent) : même couleur, mais trop faible.
+  if (led.value > PLI_MIN && roll() < 0.65) hand.push(take({ suit: led.suit, value: int(PLI_MIN, led.value - 1) }));
+  // Les autres : d'autres couleurs, souvent plus fortes que la carte demandée pour tromper l'œil.
+  for (let attempt = 0; hand.length < PLI_HAND_SIZE; attempt++) {
+    const offset = 1 + Math.floor(roll() * (PLI_SUITS - 1));
+    const suit = (led.suit + offset) % PLI_SUITS;
+    let card: PliCard = { suit, value: roll() < 0.6 ? int(led.value + 1, PLI_MAX) : int(PLI_MIN, PLI_MAX) };
+    // Tirage malchanceux à répétition : on prend la première carte libre de cette couleur.
+    if (!free(card) && attempt > 12) {
+      for (let value = PLI_MAX; value >= PLI_MIN && !free(card); value--) card = { suit, value };
+    }
+    if (free(card)) hand.push(take(card));
+  }
+  const order = shuffleWith(hand.map((_, i) => i), roll);
+  const shuffled = order.map((i) => hand[i]);
+  return { led, hand: shuffled, winner: order.indexOf(0) };
 }
 
 /* ═══ Probabilités affichées (« Lots & chances ») ═══ */
@@ -280,6 +422,34 @@ export function miniGameOdds(id: MiniGameId): Array<{ label: string; weight: num
   }
   if (id === "hilo") {
     return HILO_MULTIPLIERS.slice(1).map((m, i) => ({ label: `${i + 1} bonne${i ? "s" : ""} réponse${i ? "s" : ""} · ×${m}`, weight: 0 }));
+  }
+  if (id === "memory") {
+    return [
+      { label: "Chaque paire trouvée · 8 Nkap", weight: 0 },
+      { label: "Les 6 paires : +30 Nkap et 2 Nkap par seconde restante", weight: 0 },
+      { label: "Gain de 10 à 100 Nkap", weight: 0 },
+    ];
+  }
+  if (id === "coinrain") {
+    return [
+      { label: "Chaque pièce attrapée · 4 Nkap", weight: 0 },
+      { label: `${COINRAIN_MAX_COINS} pièces tombent en 10 s`, weight: 0 },
+      { label: "Gain de 10 à 144 Nkap", weight: 0 },
+    ];
+  }
+  if (id === "pli") {
+    return [
+      { label: "Chaque pli gagné · 5 Nkap", weight: 0 },
+      { label: `Mauvaise carte : ${PLI_PENALTY_MS / 1000} s de moins au chrono`, weight: 0 },
+      { label: "Gain de 10 à 100 Nkap", weight: 0 },
+    ];
+  }
+  if (id === "tamtam") {
+    return [
+      { label: "Chaque rythme rejoué · 7 Nkap", weight: 0 },
+      { label: "Un coup de travers termine la partie", weight: 0 },
+      { label: "Gain de 10 à 100 Nkap", weight: 0 },
+    ];
   }
   const table = MINI_GAMES_BY_ID[id].rewards;
   return table ? table.map((entry) => ({ label: label(entry.value), weight: entry.weight })) : [];

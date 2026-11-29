@@ -2,41 +2,59 @@
 
 /* Pluie de Nkap : pendant 10 s, des pièces tombent ; on les touche pour les
    attraper. Pièces animées en transform (Web Animations API). Gratuit,
-   1 partie par jour, gain plafonné par le serveur. */
+   1 partie par jour, gain plafonné par le serveur.
+
+   Réactivité : une pièce touchée éclate sur place avec un « +4 » à l'endroit du
+   doigt, toutes les pièces ont fini de tomber avant la fin du chrono, et le
+   chrono se vide sans rendu React à chaque image. */
 
 import Image from "@/components/ui/GameImage";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { COINRAIN_DURATION_MS, COINRAIN_MAX_COINS, MINI_GAMES_BY_ID, coinRainReward } from "@/domain";
-import { GameStage, PlayButton } from "../MiniGameKit";
-import { miniGameError, type MiniGameProps } from "../useMiniGames";
+import { tapFeedback } from "../feedback";
+import { GameStage, PlayButton, TimerBar, useLater } from "../MiniGameKit";
+import { useMiniGameRecord, useSkillSession, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
 import { sysAsset } from "@/lib/assetPack";
 
 const game = MINI_GAMES_BY_ID.coinrain;
+const NKAP_PER_COIN = 4;
+/** La dernière pièce touche le sol avant la fin de la manche. */
+const SPAWN_WINDOW_MS = COINRAIN_DURATION_MS - 3_100;
 
 interface Coin { id: number; x: number; delay: number; fall: number; size: number }
+interface Pop { id: number; x: number; y: number }
 
 function makeCoins(): Coin[] {
   return Array.from({ length: COINRAIN_MAX_COINS }, (_, id) => ({
     id,
     x: 6 + Math.random() * 82,
-    delay: (id / COINRAIN_MAX_COINS) * (COINRAIN_DURATION_MS - 1_800) + Math.random() * 300,
+    delay: (id / COINRAIN_MAX_COINS) * SPAWN_WINDOW_MS + Math.random() * 300,
     fall: 1_700 + Math.random() * 900,
-    size: 38 + Math.random() * 14,
+    size: 40 + Math.random() * 14,
   }));
 }
 
-export function CoinRainGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProps) {
-  const { free, left } = mg.status("coinrain");
-  const [sessionId, setSessionId] = useState<string | null>(null);
+export function CoinRainGame(props: MiniGameProps) {
+  const { mg, onOdds } = props;
+  const { free, left, blocked } = mg.status("coinrain");
+  const skill = useSkillSession(props, "coinrain");
+  const record = useMiniGameRecord("coinrain");
+  const { later } = useLater();
   const [coins, setCoins] = useState<Coin[]>([]);
   const [caught, setCaught] = useState<Set<number>>(new Set());
-  const [busy, setBusy] = useState(false);
+  const [pops, setPops] = useState<Pop[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(COINRAIN_DURATION_MS / 1000);
+  const [endsAt, setEndsAt] = useState(0);
   const fieldRef = useRef<HTMLDivElement>(null);
   const caughtRef = useRef(0);
+  const finishRef = useRef(skill.finish);
+  finishRef.current = skill.finish;
+  const recordRef = useRef(record.submit);
+  recordRef.current = record.submit;
 
-  const running = sessionId !== null;
+  const running = skill.running;
+  const playing = running && !skill.finishing;
 
   /* Lance la chute de chaque pièce ; fin de manche au bout de 10 s. */
   useEffect(() => {
@@ -52,16 +70,12 @@ export function CoinRainGame({ mg, onReward, onError, onAuth, onOdds }: MiniGame
       ));
     });
     const started = Date.now();
+    setEndsAt(started + COINRAIN_DURATION_MS);
     const tick = window.setInterval(() => setSecondsLeft(Math.max(0, Math.ceil((COINRAIN_DURATION_MS - (Date.now() - started)) / 1000))), 250);
-    const end = window.setTimeout(async () => {
-      const id = sessionId;
-      setSessionId(null);
-      try {
-        const res = await mg.api.finishSkill(id!, caughtRef.current);
-        onReward(res.reward);
-      } catch (cause) {
-        onError(miniGameError(cause));
-      }
+    const end = window.setTimeout(() => {
+      const score = caughtRef.current;
+      const isRecord = recordRef.current(score);
+      void finishRef.current(score, 0, () => (isRecord ? `Nouveau record : ${score} pièces attrapées !` : undefined));
     }, COINRAIN_DURATION_MS);
     return () => {
       animations.forEach((a) => a.cancel());
@@ -72,39 +86,48 @@ export function CoinRainGame({ mg, onReward, onError, onAuth, onOdds }: MiniGame
   }, [running]);
 
   const start = async () => {
-    if (mg.guest) return onAuth();
-    setBusy(true);
-    try {
-      const { session } = await mg.api.startSkill("coinrain");
-      setCoins(makeCoins());
-      setCaught(new Set());
-      caughtRef.current = 0;
-      setSecondsLeft(COINRAIN_DURATION_MS / 1000);
-      setSessionId(session.sessionId);
-    } catch (cause) {
-      onError(miniGameError(cause));
-    } finally {
-      setBusy(false);
+    tapFeedback();
+    const fresh = makeCoins();
+    caughtRef.current = 0;
+    setCaught(new Set());
+    setPops([]);
+    setSecondsLeft(COINRAIN_DURATION_MS / 1000);
+    setEndsAt(0);
+    setCoins(fresh);
+    await skill.start();
+  };
+
+  const catchCoin = (id: number, e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (!playing || caught.has(id)) return;
+    caughtRef.current += 1;
+    skill.progress.current = { score: caughtRef.current, timeLeftMs: 0 };
+    tapFeedback();
+    setCaught((c) => new Set(c).add(id));
+    const box = fieldRef.current?.getBoundingClientRect();
+    if (box) {
+      const pop = { id: Date.now() + id, x: e.clientX - box.left, y: e.clientY - box.top };
+      setPops((p) => [...p.slice(-6), pop]);
+      later(() => setPops((p) => p.filter((q) => q.id !== pop.id)), 650);
     }
   };
 
-  const catchCoin = (id: number) => {
-    if (!running || caught.has(id)) return;
-    caughtRef.current += 1;
-    setCaught((c) => new Set(c).add(id));
-  };
-
-  const preview = (coinRainReward(caught.size) as { amount: number }).amount;
+  const count = caught.size;
+  const preview = (coinRainReward(count) as { amount: number }).amount;
+  const idleHint = left < 1
+    ? "Plus de pluie aujourd’hui, reviens demain !"
+    : record.best !== null
+      ? `Touche les pièces avant le sol · ton record : ${record.best} pièces`
+      : "Touche les pièces avant qu’elles touchent le sol";
 
   return (
     <GameStage
       game={game}
       onOdds={onOdds}
-      hint={running ? `${caught.size} pièce${caught.size > 1 ? "s" : ""} · ${secondsLeft} s · ${preview} Nkap` : left > 0 ? "Touche les pièces avant qu’elles touchent le sol" : "Plus de pluie aujourd’hui, reviens demain !"}
+      hint={skill.finishing ? `On compte tes ${count} pièce${count > 1 ? "s" : ""}…` : running ? `${count} pièce${count > 1 ? "s" : ""} · ${secondsLeft} s · ${preview} Nkap` : idleHint}
       footer={running ? (
-        <div className={styles.timerBar} aria-hidden="true"><span style={{ transform: `scaleX(${secondsLeft / (COINRAIN_DURATION_MS / 1000)})` }} /></div>
+        <TimerBar endsAt={endsAt || Date.now() + COINRAIN_DURATION_MS} durationMs={COINRAIN_DURATION_MS} low={secondsLeft <= 3} />
       ) : (
-        <PlayButton game={game} free={free} guest={mg.guest} busy={busy} disabled={!mg.guest && left < 1} label="FAIRE PLEUVOIR" onClick={() => void start()} />
+        <PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} busy={skill.busy} disabled={!mg.guest && left < 1} label="FAIRE PLEUVOIR" onClick={() => void start()} />
       )}
     >
       <div ref={fieldRef} className={styles.rainField}>
@@ -114,13 +137,17 @@ export function CoinRainGame({ mg, onReward, onError, onAuth, onOdds }: MiniGame
             data-coin={coin.id}
             data-nj-skin="none"
             type="button"
+            tabIndex={-1}
             className={`${styles.rainCoin}${caught.has(coin.id) ? ` ${styles.rainCaught}` : ""}`}
             style={{ left: `${coin.x}%`, width: coin.size, height: coin.size }}
-            onPointerDown={() => catchCoin(coin.id)}
+            onPointerDown={(e) => catchCoin(coin.id, e)}
             aria-label="Pièce de Nkap"
           >
             <Image src={sysAsset("/assets/njambo/economy/nkap-64.webp")} alt="" width={56} height={56} />
           </button>
+        ))}
+        {pops.map((pop) => (
+          <span key={pop.id} className={styles.rainPop} style={{ left: pop.x, top: pop.y }} aria-hidden="true">+{NKAP_PER_COIN}</span>
         ))}
         {!running && <span className={styles.rainIdle} aria-hidden="true"><Image src={sysAsset("/assets/njambo/economy/nkap-stack-128.webp")} alt="" width={96} height={96} /></span>}
       </div>

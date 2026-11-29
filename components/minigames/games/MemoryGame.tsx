@@ -2,13 +2,18 @@
 
 /* Paires du marché : 12 cartes (6 paires d'objets du marché), 25 secondes.
    La partie est comptée par le serveur dès le départ ; le gain dépend des
-   paires trouvées et du temps restant, plafonné côté serveur. */
+   paires trouvées et du temps restant, plafonné côté serveur.
+
+   Réactivité : les cartes se retournent dès que le doigt touche l'écran
+   (pointerdown), un 3e appui referme aussitôt une paire ratée au lieu d'être
+   ignoré, et le chrono se vide sans rendu React à chaque image. */
 
 import Image from "@/components/ui/GameImage";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { MEMORY_DURATION_MS, MEMORY_PAIRS, MINI_GAMES_BY_ID, memoryReward } from "@/domain";
-import { GameStage, PlayButton } from "../MiniGameKit";
-import { miniGameError, type MiniGameProps } from "../useMiniGames";
+import { goodFeedback, tapFeedback } from "../feedback";
+import { GameStage, PlayButton, TimerBar, useLater } from "../MiniGameKit";
+import { useMiniGameRecord, useSkillSession, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
 import { sysAsset } from "@/lib/assetPack";
 
@@ -21,6 +26,7 @@ const SYMBOLS = [
   "/assets/njambo/books/book-normal-64.webp",
   "/assets/njambo/economy/cauri-64.webp",
 ];
+const MISMATCH_MS = 650;
 
 function shuffled(): number[] {
   const deck = [...SYMBOLS.keys(), ...SYMBOLS.keys()];
@@ -31,102 +37,130 @@ function shuffled(): number[] {
   return deck;
 }
 
-export function MemoryGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProps) {
-  const { free, left } = mg.status("memory");
-  const [sessionId, setSessionId] = useState<string | null>(null);
+export function MemoryGame(props: MiniGameProps) {
+  const { mg, onOdds } = props;
+  const { free, left, blocked } = mg.status("memory");
+  const skill = useSkillSession(props, "memory");
+  const record = useMiniGameRecord("memory");
+  const { later } = useLater();
   const [deck, setDeck] = useState<number[]>(() => shuffled());
   const [open, setOpen] = useState<number[]>([]);
   const [found, setFound] = useState<Set<number>>(new Set());
   const [endsAt, setEndsAt] = useState(0);
   const [now, setNow] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const finishing = useRef(false);
+  const [miss, setMiss] = useState<number[]>([]);
+  const mismatchTimer = useRef<number | null>(null);
 
-  const running = sessionId !== null;
-  const timeLeft = running ? Math.max(0, endsAt - now) : MEMORY_DURATION_MS;
+  const running = skill.running && !skill.finishing;
+  const timeLeft = skill.running ? Math.max(0, endsAt - now) : MEMORY_DURATION_MS;
   const pairs = found.size;
 
   useEffect(() => {
     if (!running) return;
-    const id = window.setInterval(() => setNow(Date.now()), 200);
+    const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => window.clearInterval(id);
   }, [running]);
 
-  const finish = async (pairsFound: number, msLeft: number) => {
-    if (!sessionId || finishing.current) return;
-    finishing.current = true;
-    try {
-      const res = await mg.api.finishSkill(sessionId, pairsFound, msLeft);
-      onReward(res.reward);
-    } catch (cause) {
-      onError(miniGameError(cause));
-    } finally {
-      setSessionId(null);
-      finishing.current = false;
-    }
-  };
+  useEffect(() => {
+    skill.progress.current = { score: pairs, timeLeftMs: timeLeft };
+  }, [pairs, timeLeft, skill.progress]);
 
   useEffect(() => {
-    if (running && (timeLeft <= 0 || pairs === MEMORY_PAIRS)) void finish(pairs, timeLeft);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, timeLeft, pairs]);
+    if (!running) return;
+    if (pairs === MEMORY_PAIRS) {
+      const msLeft = Math.max(0, endsAt - Date.now());
+      const isRecord = record.submit(Math.ceil(msLeft / 1000));
+      void skill.finish(pairs, msLeft, () => (isRecord ? `Nouveau record : ${Math.ceil(msLeft / 1000)} s d’avance !` : undefined));
+    } else if (timeLeft <= 0) {
+      void skill.finish(pairs, 0);
+    }
+  }, [running, timeLeft, pairs, endsAt, record, skill]);
 
   const start = async () => {
-    if (mg.guest) return onAuth();
-    setBusy(true);
-    try {
-      const { session } = await mg.api.startSkill("memory");
-      setDeck(shuffled());
-      setOpen([]);
-      setFound(new Set());
+    tapFeedback();
+    setDeck(shuffled());
+    setOpen([]);
+    setMiss([]);
+    setFound(new Set());
+    if (await skill.start()) {
       const t = Date.now();
       setNow(t);
       setEndsAt(t + MEMORY_DURATION_MS);
-      setSessionId(session.sessionId);
-    } catch (cause) {
-      onError(miniGameError(cause));
-    } finally {
-      setBusy(false);
     }
   };
 
+  const closeMismatch = () => {
+    if (mismatchTimer.current !== null) window.clearTimeout(mismatchTimer.current);
+    mismatchTimer.current = null;
+    setMiss([]);
+    setOpen([]);
+  };
+
   const flip = (index: number) => {
-    if (!running || open.includes(index) || found.has(deck[index]) || open.length === 2) return;
-    const next = [...open, index];
+    if (!running || found.has(deck[index])) return;
+    let current = open;
+    // Paire ratée encore visible : le 3e appui la referme et retourne la nouvelle carte tout de suite.
+    if (current.length === 2) {
+      closeMismatch();
+      current = [];
+    }
+    if (current.includes(index)) return;
+    tapFeedback();
+    const next = [...current, index];
     setOpen(next);
-    if (next.length === 2) {
-      const [a, b] = next;
-      if (deck[a] === deck[b]) {
-        window.setTimeout(() => { setFound((f) => new Set(f).add(deck[a])); setOpen([]); }, 280);
-      } else {
-        window.setTimeout(() => setOpen([]), 700);
-      }
+    if (next.length < 2) return;
+    const [a, b] = next;
+    if (deck[a] === deck[b]) {
+      // Paire trouvée : elle reste retournée (état « trouvée »), on peut enchaîner aussitôt.
+      goodFeedback();
+      setFound((f) => new Set(f).add(deck[a]));
+      setOpen([]);
+    } else {
+      setMiss(next);
+      mismatchTimer.current = later(closeMismatch, MISMATCH_MS);
+    }
+  };
+
+  const onKey = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      flip(index);
     }
   };
 
   const preview = memoryReward(pairs, timeLeft).type === "nkap" ? (memoryReward(pairs, timeLeft) as { amount: number }).amount : 0;
+  const idleHint = left < 1
+    ? "Plus de partie aujourd’hui, reviens demain !"
+    : record.best !== null
+      ? `Retrouve les 6 paires · ton record : ${record.best} s d’avance`
+      : "Retrouve les 6 paires avant la fin du temps";
 
   return (
     <GameStage
       game={game}
       onOdds={onOdds}
-      hint={running ? `${pairs}/${MEMORY_PAIRS} paires · ${Math.ceil(timeLeft / 1000)} s · ${preview} Nkap` : left > 0 ? "Retrouve les 6 paires avant la fin du temps" : "Plus de partie aujourd’hui, reviens demain !"}
-      footer={running ? (
-        <div className={styles.timerBar} aria-hidden="true"><span style={{ transform: `scaleX(${timeLeft / MEMORY_DURATION_MS})` }} /></div>
+      hint={skill.finishing ? "On compte tes paires…" : running ? `${pairs}/${MEMORY_PAIRS} paires · ${Math.ceil(timeLeft / 1000)} s · ${preview} Nkap` : idleHint}
+      footer={skill.running ? (
+        <TimerBar endsAt={endsAt} durationMs={MEMORY_DURATION_MS} low={timeLeft <= 5_000} />
       ) : (
-        <PlayButton game={game} free={free} guest={mg.guest} busy={busy} disabled={!mg.guest && left < 1} label="COMMENCER" onClick={() => void start()} />
+        <PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} busy={skill.busy} disabled={!mg.guest && left < 1} label="COMMENCER" onClick={() => void start()} />
       )}
     >
       <div className={styles.memoryGrid}>
         {deck.map((symbol, i) => {
-          const shown = open.includes(i) || found.has(symbol);
+          const isFound = found.has(symbol);
+          const shown = open.includes(i) || isFound;
           return (
             <button
               key={i}
               data-nj-skin="none"
               type="button"
-              className={`${styles.memoryCard}${shown ? ` ${styles.memoryShown}` : ""}${found.has(symbol) ? ` ${styles.memoryFound}` : ""}`}
-              onClick={() => flip(i)}
+              className={`${styles.memoryCard}${shown ? ` ${styles.memoryShown}` : ""}${isFound ? ` ${styles.memoryFound}` : ""}${miss.includes(i) ? ` ${styles.memoryMiss}` : ""}`}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                flip(i);
+              }}
+              onKeyDown={(e) => onKey(e, i)}
               disabled={!running}
               aria-label={shown ? "Carte retournée" : "Carte cachée"}
             >

@@ -298,6 +298,19 @@ const MINIGAMES_STATIC = [
   "/assets/njambo/economy/loyalty-wheel-128.webp",
 ] as const;
 
+/* Images affichées DANS les mini-jeux (pièces qui tombent, symboles des paires, dos
+   de carte…) : préchargées en tâche de fond pour que le premier appui ne les attende pas. */
+const MINIGAMES_IN_GAME = [
+  "/assets/njambo/economy/nkap-64.webp",
+  "/assets/njambo/economy/nkap-stack-128.webp",
+  "/assets/njambo/economy/cauri-64.webp",
+  "/assets/njambo/books/card-back-256.webp",
+  "/assets/njambo/economy/energy-flask-64.webp",
+  "/assets/njambo/books/book-normal-64.webp",
+  "/assets/njambo/economy/cauris-pouch-64.webp",
+  "/assets/njambo/tickets/ticket-bronze-64.webp",
+] as const;
+
 const WALLET_STATIC = [
   "/assets/njambo/economy/nkap-stack-64.webp",
   "/assets/njambo/economy/cauris-pouch-64.webp",
@@ -370,7 +383,10 @@ export function sceneManifest(scene: string): AssetManifest {
     case "friends_invite":
       return { critical: PLAY_STATIC.map((url) => imageAsset(url)!), background: [] };
     case "minigames":
-      return { critical: MINIGAMES_STATIC.map((url) => imageAsset(url)!), background: [] };
+      return {
+        critical: MINIGAMES_STATIC.map((url) => imageAsset(url)!),
+        background: MINIGAMES_IN_GAME.map((url) => imageAsset(sysAsset(url))!),
+      };
     case "wallet":
       return { critical: WALLET_STATIC.map((url) => imageAsset(url)!), background: [] };
     case "profile":

@@ -5,30 +5,27 @@
    - playMiniGame        : jeux instantanés (ticket, cauris, dés, carte, coffres)
    - startHiLo / guessHiLo / cashOutHiLo : Plus haut ou plus bas (plusieurs étapes ;
      la carte suivante est dérivée d'un HMAC secret, jamais stockée côté client)
-   - startSkillGame / finishSkillGame    : jeux d'adresse gratuits, gains plafonnés */
+   - startSkillGame / finishSkillGame    : jeux d'adresse gratuits (paires, pluie, pli
+     éclair, tam-tam), gains bornés par le temps écoulé puis plafonnés */
 
 import { createHmac, randomUUID } from "node:crypto";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import {
-  COINRAIN_DURATION_MS,
   HILO_MAX_STEPS,
   HILO_MULTIPLIERS,
-  MEMORY_DURATION_MS,
-  MEMORY_PAIRS,
   MINI_GAMES_BY_ID,
-  coinRainReward,
   doualaDayKey,
   freePlaysLeft,
   hiloGuessWins,
   hiloPayout,
   hiloRankFromRoll,
   isMiniGameId,
-  memoryReward,
+  isSkillGameId,
   playInstantGame,
   playsLeft,
   recordPlay,
+  skillGameReward,
   type MiniGameDef,
-  type MiniGameId,
   type MiniGameSession,
   type PlayerEconomy,
   type Reward,
@@ -226,13 +223,11 @@ export async function cashOutHiLoHandler(request: CallableRequest<unknown>) {
 
 /* ═══ Jeux d'adresse (gratuits, plafonnés) ═══ */
 
-const SKILL_GAMES: MiniGameId[] = ["memory", "coinrain"];
-
 export async function startSkillGameHandler(request: CallableRequest<unknown>) {
   const uid = requireUid(request);
   const data = asObject(request.data);
   const game = gameOf(data.gameId);
-  if (!SKILL_GAMES.includes(game.id)) throw new HttpsError("invalid-argument", "NOT_A_SKILL_GAME");
+  if (game.kind !== "skill") throw new HttpsError("invalid-argument", "NOT_A_SKILL_GAME");
   return runIdempotent(uid, `startSkillGame:${game.id}`, data.idempotencyKey, async (transaction, now) => {
     const state = await loadState(transaction, uid, now);
     if (state.economy.minigameSession?.game === "hilo") throw new HttpsError("failed-precondition", "SESSION_IN_PROGRESS");
@@ -255,22 +250,12 @@ export async function finishSkillGameHandler(request: CallableRequest<unknown>) 
   return runIdempotent(uid, "finishSkillGame", data.idempotencyKey, async (transaction, now) => {
     const state = await loadState(transaction, uid, now);
     const session = state.economy.minigameSession;
-    if (!session || session.sessionId !== sessionId || !SKILL_GAMES.includes(session.game as MiniGameId)) {
+    if (!session || session.sessionId !== sessionId || !isSkillGameId(session.game)) {
       throw new HttpsError("failed-precondition", "NO_ACTIVE_SESSION");
     }
     const elapsed = now - session.startedAt;
-    let reward: Reward;
-    if (session.game === "memory") {
-      // Le temps restant annoncé ne peut pas dépasser le temps réellement écoulé côté serveur.
-      const maxTimeLeft = Math.max(0, MEMORY_DURATION_MS - elapsed + 1_500);
-      const pairs = Math.min(MEMORY_PAIRS, score);
-      // Retrouver 6 paires demande au moins quelques secondes.
-      const plausiblePairs = elapsed < 4_000 ? Math.min(pairs, 2) : pairs;
-      reward = memoryReward(plausiblePairs, Math.min(Math.max(0, timeLeftMs), maxTimeLeft));
-    } else {
-      // Pluie de Nkap : la manche dure 10 s ; un score envoyé trop tôt est ramené au minimum.
-      reward = coinRainReward(elapsed < COINRAIN_DURATION_MS - 1_500 ? 0 : score);
-    }
+    // Score borné par ce qui est faisable dans le temps écoulé ici, puis plafonné (domain/minigames.ts).
+    const reward: Reward = skillGameReward(session.game, { score, timeLeftMs: Number.isFinite(timeLeftMs) ? timeLeftMs : 0, elapsedMs: elapsed });
     const applied = grant({ ...state.economy, minigameSession: null }, state.inventory, reward, now);
     commit(transaction, uid, state, state.economy, applied.economy, applied.inventory, now, `skill:finish:${sessionId}`, { gameId: session.game, score, elapsed, reward });
     return { reward, economy: publicEconomy(applied.economy, now) };

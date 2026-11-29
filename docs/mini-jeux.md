@@ -12,8 +12,46 @@ Accès : tuile **Jeux** de l'accueil (badge = parties gratuites du jour) → éc
 | Coffres du marché | instantané | 5 cauris | 0 | 20 |
 | Paires du marché | adresse | gratuit | 3 | 3 |
 | Pluie de Nkap | adresse | gratuit | 1 | 1 |
+| Pli éclair | adresse | gratuit | 2 | 2 |
+| Tam-tam du griot | adresse | gratuit | 2 | 2 |
 
 La Roue des retrouvailles apparaît aussi dans la grille (elle ouvre l'onglet Roulette de la boutique).
+Des filtres (Tous, Gratuits, Adresse, Chance) trient la grille.
+
+### Les deux jeux d'adresse ajoutés
+
+- **Pli éclair** (20 s) : une carte est demandée ; dans la main de 4 cartes, une seule prend le
+  pli (même couleur ET plus forte, la règle du Njambo). Mauvaise carte : −2 s, et la bonne carte
+  s'allume avec l'explication. 5 Nkap par pli, de 10 à 100 Nkap. Les mains sont distribuées par
+  `pliRound()` (toujours exactement une carte gagnante, des pièges de même couleur trop faibles
+  ou plus forts d'une autre couleur).
+- **Tam-tam du griot** : le griot frappe un rythme sur 4 tambours, on le rejoue ; il s'allonge
+  d'un coup à chaque manche. Un coup de travers ou 7 s sans frapper termine la partie.
+  7 Nkap par rythme rejoué, de 10 à 100 Nkap. Sons synthétisés en Web Audio
+  (`lib/audio/drumSynth.ts`), via le bus SFX : volume et coupure des Réglages s'appliquent.
+
+## Réactivité et confort de jeu
+
+- **Portefeuille retenu** : pendant l'animation, l'en-tête n'affiche pas encore le gain (le coût,
+  lui, s'affiche dès la réponse du serveur) ; le gain arrive au moment où le jeu le dévoile, avec
+  un compteur animé et un « +X ».
+- **Bandeau de gain** au lieu d'une fenêtre à fermer : on rejoue d'un seul appui.
+  Quitter un jeu pendant l'animation affiche quand même le lot déjà crédité.
+- **Pas de relance pendant le gain** (dés, cauris, carte, coffres, ticket) et minuteries annulées
+  en quittant un jeu (`useLater`) : plus de lot qui s'affiche dans un autre jeu.
+- **Bouton honnête** : « Il te faut 3 cauris », « Reviens demain »… s'affichent avant l'appui.
+- **Toucher** : son `minigame_action` + vibration brève (`components/minigames/feedback.ts`) ;
+  cartes des paires, du Pli éclair, tambours et pièces réagissent au contact du doigt (pointerdown).
+- **Ticket à gratter** : la part grattée est suivie sur une grille à partir des points du doigt,
+  sans relire les pixels du canvas (qui bloquait le GPU des téléphones).
+- **Paires du marché** : un 3e appui referme aussitôt une paire ratée au lieu d'être ignoré.
+- **Plus haut ou plus bas** : chances affichées sur chaque bouton (`hiloWinChance`), la carte
+  « frémit » dès l'appui, et la carte qui a fait perdre reste visible.
+- **Chronos** (`TimerBar`) animés sur le compositeur, sans rendu React à chaque image.
+- **Records personnels** des jeux d'adresse, gardés sur l'appareil (aucun effet sur les gains).
+- **Quitter un jeu d'adresse en pleine partie** encaisse le score atteint (la partie était déjà
+  comptée au départ).
+- Les images internes aux jeux sont préchargées en tâche de fond à l'ouverture de l'écran.
 
 ## Où régler quoi
 
@@ -22,7 +60,9 @@ Tout est dans **`domain/minigames.ts`** (partagé serveur + appli) :
 - `MINI_GAMES` : titre, coût, `freePerDay`, `maxPerDay` de chaque jeu ;
 - `SCRATCH_REWARDS`, `PICK_REWARDS`, `CHEST_REWARDS` : tables de lots pondérées ;
 - `CAURIS_TIERS`, `dicePayout`, `HILO_MULTIPLIERS` : barèmes ;
-- `memoryReward`, `coinRainReward` : gains plafonnés des jeux d'adresse.
+- `memoryReward`, `coinRainReward`, `pliReward`, `tamtamReward` : gains plafonnés des jeux d'adresse ;
+- `skillGameReward` : gain final d'un jeu d'adresse, **utilisé par le serveur** (score borné par le
+  temps réellement écoulé : `PLI_MIN_MS_PER_TRICK`, `TAMTAM_MIN_MS_PER_BEAT`, puis plafonné).
 
 Après un changement de barème, lancer `npx vitest run tests/minigames.test.ts` : il vérifie
 notamment que chaque jeu payant rapporte **en moyenne moins que son coût**
@@ -35,12 +75,14 @@ notamment que chaque jeu payant rapporte **en moyenne moins que son coût**
 - Plus haut / plus bas : la carte suivante est dérivée d'un HMAC (`NJAMBO_MINIGAME_SECRET`,
   à défaut `NJAMBO_GRID_SECRET`) ; elle n'est jamais stockée côté client.
 - Jeux d'adresse : partie comptée dès le départ, durée minimale contrôlée par le serveur,
-  gains plafonnés quel que soit le score envoyé.
+  gains plafonnés quel que soit le score envoyé. Pli éclair : au plus 1 pli par 450 ms écoulées ;
+  Tam-tam : atteindre le niveau k demande 1 + 2 + … + k coups écoutés puis rejoués (≥ 420 ms
+  chacun), donc un niveau 10 exige au moins 23,1 s de partie.
 - Chaque partie est inscrite au journal (`miniGame`), visible dans le Portefeuille.
 
 ## Tests
 
 - `tests/minigames.test.ts` : cohérence des scripts, économie, compteurs du jour.
-- `server/scripts/smoke-minigames.cjs` : 24 contrôles contre un vrai Postgres
+- `server/scripts/smoke-minigames.cjs` : 30 contrôles contre un vrai Postgres
   (`npm --prefix server run build && DATABASE_URL=… node server/scripts/smoke-minigames.cjs`,
   base **jetable**).

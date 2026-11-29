@@ -92,6 +92,21 @@ const inventory = async (uid) => (await core.db.doc(`inventories/${uid}`).get())
   const memEnd = await mg.finishSkillGameHandler(as(uid, { sessionId: mem.session.sessionId, score: 6, timeLeftMs: 25_000 }));
   assert(memEnd.reward.amount <= 100, `paires : gain plafonné (${memEnd.reward.amount} Nkap)`);
 
+  /* ── Pli éclair et tam-tam : score borné par le temps réellement écoulé ── */
+  const pli = await mg.startSkillGameHandler(as(uid, { gameId: "pli" }));
+  const pliEnd = await mg.finishSkillGameHandler(as(uid, { sessionId: pli.session.sessionId, score: 40 }));
+  assert(pliEnd.reward.amount === 10, `pli éclair fini aussitôt avec 40 plis annoncés : gain minimum (${pliEnd.reward.amount} Nkap)`);
+  const tam = await mg.startSkillGameHandler(as(uid, { gameId: "tamtam" }));
+  // Départ antidaté de 30 s : niveau 11 plausible (≥ 27,7 s), niveau 12 non (32,8 s).
+  const ecoTam = await economy(uid);
+  await core.db.doc(`economies/${uid}`).set({ minigameSession: { ...ecoTam.minigameSession, startedAt: Date.now() - 30_000 } }, { merge: true });
+  const tamEnd = await mg.finishSkillGameHandler(as(uid, { sessionId: tam.session.sessionId, score: 20 }));
+  assert(tamEnd.reward.amount === 77, `tam-tam : niveau 20 annoncé en 30 s ramené au niveau 11 (${tamEnd.reward.amount} Nkap)`);
+  await mg.startSkillGameHandler(as(uid, { gameId: "pli" }));
+  assert(await refused(() => mg.startSkillGameHandler(as(uid, { gameId: "pli" })), "MINIGAME_DAILY_LIMIT"), "pli éclair : 2 parties par jour");
+  assert(await refused(() => mg.startSkillGameHandler(as(uid, { gameId: "dice" })), "NOT_A_SKILL_GAME"), "les dés ne passent pas par les jeux d'adresse");
+  assert(await refused(() => mg.playMiniGameHandler(as(uid, { gameId: "toString" })), "UNKNOWN_MINIGAME"), "nom hérité d'Object.prototype refusé");
+
   /* ── Jeu inconnu et dépense bloquée ── */
   assert(await refused(() => mg.playMiniGameHandler(as(uid, { gameId: "casino" })), "UNKNOWN_MINIGAME"), "jeu inconnu refusé");
   await core.db.doc(`economies/${uid}`).set({ spendingBlocked: true }, { merge: true });

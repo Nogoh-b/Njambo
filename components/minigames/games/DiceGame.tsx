@@ -2,12 +2,14 @@
 
 /* Les dés du quartier : deux dés 3D (CSS) qui roulent pendant le tirage
    serveur puis ralentissent et se posent sur les faces tirées. Rotation
-   pilotée en requestAnimationFrame (transform uniquement). */
+   pilotée en requestAnimationFrame (transform uniquement). Les dés partent
+   dès l'appui ; on ne relance qu'une fois le gain dévoilé. */
 
 import { useEffect, useRef, useState } from "react";
 import { MINI_GAMES_BY_ID, dicePayout, type Reward } from "@/domain";
 import { decelProgress } from "@/lib/fortuneWheel";
-import { GameStage, PlayButton } from "../MiniGameKit";
+import { tapFeedback } from "../feedback";
+import { GameStage, PlayButton, useLater } from "../MiniGameKit";
 import { miniGameError, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
 
@@ -38,8 +40,10 @@ function Die({ cubeRef }: { cubeRef: (el: HTMLDivElement | null) => void }) {
 }
 
 export function DiceGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProps) {
-  const { free } = mg.status("dice");
+  const { free, blocked } = mg.status("dice");
+  const { later, sleep } = useLater();
   const [phase, setPhase] = useState<"idle" | "rolling" | "landed">("idle");
+  const [paid, setPaid] = useState(false);
   const [values, setValues] = useState<[number, number] | null>(null);
   const cubes = useRef<Array<HTMLDivElement | null>>([null, null]);
   const spins = useRef<Spin[]>([{ x: -20, y: 25, vx: 0, vy: 0 }, { x: -20, y: -30, vx: 0, vy: 0 }]);
@@ -69,7 +73,7 @@ export function DiceGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
     frame.current = requestAnimationFrame(loop);
   };
 
-  /* Ralentit chaque dé jusqu'à la face voulue (≥ 1,5 tour de plus, ~1,8 s). */
+  /* Ralentit chaque dé jusqu'à la face voulue (≥ 1,5 tour de plus, ~1,4 s). */
   const settle = (targets: [number, number]) => new Promise<void>((resolve) => {
     cancelAnimationFrame(frame.current);
     const plans = spins.current.map((s, i) => {
@@ -79,7 +83,7 @@ export function DiceGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
       return { fromX: s.x, fromY: s.y, toX, toY };
     });
     const t0 = performance.now();
-    const duration = 1_800;
+    const duration = 1_400;
     const loop = (now: number) => {
       const u = decelProgress((now - t0) / duration);
       plans.forEach((p, i) => {
@@ -95,18 +99,24 @@ export function DiceGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
 
   const start = async () => {
     if (mg.guest) return onAuth();
+    tapFeedback();
     setPhase("rolling");
+    setPaid(false);
     setValues(null);
     spins.current.forEach((s, i) => { s.vx = 620 + i * 90; s.vy = 480 - i * 140; });
     tumble();
     try {
-      const [res] = await Promise.all([mg.api.play("dice"), new Promise((r) => setTimeout(r, 900))]);
+      const [res] = await Promise.all([mg.api.play("dice"), sleep(700)]);
       if (res.script.game !== "dice") throw new Error("script");
       await settle(res.script.dice);
+      tapFeedback();
       setValues(res.script.dice);
       setPhase("landed");
       const reward: Reward = res.reward;
-      window.setTimeout(() => onReward(reward), 1_200);
+      later(() => {
+        setPaid(true);
+        onReward(reward);
+      }, 550);
     } catch (cause) {
       cancelAnimationFrame(frame.current);
       setPhase("idle");
@@ -124,7 +134,7 @@ export function DiceGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
       hint={phase === "landed" && values
         ? `${values[0]} + ${values[1]} = ${sum}${doubled ? " · Double ! Gain ×2" : ""} → ${dicePayout(sum) * (doubled ? 2 : 1)} Nkap`
         : "Somme 7 : 60 Nkap · 8 à 11 : 100 Nkap · Double 6 : 800 Nkap"}
-      footer={<PlayButton game={game} free={free} guest={mg.guest} busy={phase === "rolling"} label={phase === "idle" ? "LANCER LES DÉS" : "RELANCER"} onClick={() => void start()} />}
+      footer={<PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} busy={phase === "rolling"} disabled={phase === "landed" && !paid} label={phase === "idle" ? "LANCER LES DÉS" : "RELANCER"} onClick={() => void start()} />}
     >
       <div className={`${styles.diceTable}${doubled && phase === "landed" ? ` ${styles.diceDouble}` : ""}`}>
         <Die cubeRef={(el) => { cubes.current[0] = el; }} />

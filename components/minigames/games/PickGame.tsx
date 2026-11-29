@@ -8,7 +8,8 @@ import Image from "@/components/ui/GameImage";
 import { useState } from "react";
 import { MINI_GAMES_BY_ID, type Reward } from "@/domain";
 import { rewardIconSrc, rewardLabel } from "@/lib/shopVisuals";
-import { GameStage, PlayButton } from "../MiniGameKit";
+import { tapFeedback } from "../feedback";
+import { GameStage, PlayButton, useLater } from "../MiniGameKit";
 import { miniGameError, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
 import { sysAsset } from "@/lib/assetPack";
@@ -40,8 +41,10 @@ function Chest({ open }: { open: boolean }) {
 
 export function PickGame({ mg, onReward, onError, onAuth, onOdds, variant }: MiniGameProps & { variant: "pick" | "chests" }) {
   const game = MINI_GAMES_BY_ID[variant];
-  const { free } = mg.status(variant);
+  const { free, blocked } = mg.status(variant);
+  const { later } = useLater();
   const [busy, setBusy] = useState(false);
+  const [paid, setPaid] = useState(false);
   const [chosen, setChosen] = useState<number | null>(null);
   const [items, setItems] = useState<Reward[] | null>(null);
   const [showOthers, setShowOthers] = useState(false);
@@ -49,14 +52,18 @@ export function PickGame({ mg, onReward, onError, onAuth, onOdds, variant }: Min
   const choose = async (index: number) => {
     if (mg.guest) return onAuth();
     if (busy || items) return;
+    tapFeedback();
     setBusy(true);
     setChosen(index);
     try {
       const res = await mg.api.play(variant, index);
       if (res.script.game !== variant) throw new Error("script");
       setItems(res.script.items);
-      window.setTimeout(() => setShowOthers(true), 900);
-      window.setTimeout(() => onReward(res.reward), 2_000);
+      later(() => {
+        setPaid(true);
+        onReward(res.reward);
+      }, 700);
+      later(() => setShowOthers(true), 1_100);
     } catch (cause) {
       setChosen(null);
       onError(miniGameError(cause));
@@ -65,17 +72,17 @@ export function PickGame({ mg, onReward, onError, onAuth, onOdds, variant }: Min
     }
   };
 
-  const reset = () => { setItems(null); setChosen(null); setShowOthers(false); };
+  const reset = () => { setItems(null); setChosen(null); setShowOthers(false); setPaid(false); };
   const done = items !== null;
 
   return (
     <GameStage
       game={game}
       onOdds={onOdds}
-      hint={done ? (showOthers ? "Les autres choix cachaient…" : "Voici ton lot !") : variant === "pick" ? "Touche une carte pour la retourner" : "Touche un coffre pour l’ouvrir"}
+      hint={busy ? (variant === "pick" ? "La carte se retourne…" : "Le coffre s’ouvre…") : done ? (showOthers ? "Les autres choix cachaient…" : "Voici ton lot !") : variant === "pick" ? "Touche une carte pour la retourner" : "Touche un coffre pour l’ouvrir"}
       footer={done
-        ? <PlayButton game={game} free={free} guest={mg.guest} label="REJOUER" onClick={reset} />
-        : <PlayButton game={game} free={free} guest={mg.guest} busy={busy} disabled={!mg.guest} label={variant === "pick" ? "CHOISIS UNE CARTE" : "CHOISIS UN COFFRE"} onClick={onAuth} />}
+        ? <PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} disabled={!paid} label="REJOUER" onClick={reset} />
+        : <PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} busy={busy} disabled={!mg.guest} label={variant === "pick" ? "CHOISIS UNE CARTE" : "CHOISIS UN COFFRE"} onClick={onAuth} />}
     >
       <div className={styles.pickRow}>
         {[0, 1, 2].map((i) => {
@@ -86,8 +93,8 @@ export function PickGame({ mg, onReward, onError, onAuth, onOdds, variant }: Min
               key={i}
               data-nj-skin="none"
               type="button"
-              className={`${styles.pickItem}${variant === "chests" ? ` ${styles.pickChest}` : ""}${revealed ? ` ${styles.pickRevealed}` : ""}${i === chosen ? ` ${styles.pickChosen}` : ""}${revealed && i !== chosen ? ` ${styles.pickOther}` : ""}`}
-              disabled={busy || done}
+              className={`${styles.pickItem}${variant === "chests" ? ` ${styles.pickChest}` : ""}${revealed ? ` ${styles.pickRevealed}` : ""}${i === chosen ? ` ${styles.pickChosen}` : ""}${revealed && i !== chosen ? ` ${styles.pickOther}` : ""}${busy && i === chosen ? ` ${styles.pickPending}` : ""}`}
+              disabled={busy || done || (!mg.guest && Boolean(blocked))}
               onClick={() => void choose(i)}
               aria-label={revealed && reward ? rewardLabel(reward) : variant === "pick" ? `Carte ${i + 1}` : `Coffre ${i + 1}`}
             >
