@@ -26,8 +26,9 @@ import styles from "./FortuneWheel.module.css";
 export interface FortuneWheelHandle {
   /** Lance la roue tout de suite (avant même la réponse du serveur). */
   start: () => void;
-  /** Ralentit et s'arrête sur la case de ce gain ; résout une fois le gain mis en valeur. */
-  landOn: (reward: Reward) => Promise<void>;
+  /** Ralentit et s'arrête sur la case de ce gain ; résout une fois le gain mis en valeur
+   *  (`holdMs` après l'arrêt, défaut 1,1 s). */
+  landOn: (reward: Reward, holdMs?: number) => Promise<void>;
   /** Arrêt doux sans gain (erreur serveur). */
   abort: () => void;
 }
@@ -207,7 +208,7 @@ export const FortuneWheel = forwardRef<FortuneWheelHandle, FortuneWheelProps>(fu
       }
       ensureLoop();
     },
-    landOn(reward) {
+    landOn(reward, holdMs = WIN_HOLD_MS) {
       return new Promise<void>((resolve) => {
         const segment = segmentIndexForReward(reward);
         const land = () => {
@@ -223,7 +224,7 @@ export const FortuneWheel = forwardRef<FortuneWheelHandle, FortuneWheelProps>(fu
           decelerateTo(target, animated ? MIN_TRAVEL : 0, () => {
             setSpinning(false);
             setWinner(segment);
-            window.setTimeout(resolve, animated ? WIN_HOLD_MS : 250);
+            window.setTimeout(resolve, animated ? holdMs : 250);
           });
         };
         const phase = phaseRef.current.kind;

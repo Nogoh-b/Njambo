@@ -3,12 +3,14 @@
 /* Les dés du quartier : deux dés 3D (CSS) qui roulent pendant le tirage
    serveur puis ralentissent et se posent sur les faces tirées. Rotation
    pilotée en requestAnimationFrame (transform uniquement). Les dés partent
-   dès l'appui ; on ne relance qu'une fois le gain dévoilé. */
+   dès l'appui ; on ne relance qu'une fois le gain dévoilé.
+   Son : lancer, cliquetis à chaque face qui passe (ils ralentissent avec les
+   dés), puis claquement à l'arrêt avec un léger écrasement des dés. */
 
 import { useEffect, useRef, useState } from "react";
 import { MINI_GAMES_BY_ID, dicePayout, type Reward } from "@/domain";
 import { decelProgress } from "@/lib/fortuneWheel";
-import { tapFeedback } from "../feedback";
+import { revealFeedback, throwFeedback, tickFeedback } from "../feedback";
 import { GameStage, PlayButton, useLater } from "../MiniGameKit";
 import { miniGameError, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
@@ -84,11 +86,19 @@ export function DiceGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
     });
     const t0 = performance.now();
     const duration = 1_400;
+    // Une face qui passe = un cliquetis : naturellement de plus en plus espacés.
+    const faceOf = (s: Spin) => Math.floor(s.x / 90) + Math.floor(s.y / 90);
+    const lastFace = spins.current.map(faceOf);
     const loop = (now: number) => {
       const u = decelProgress((now - t0) / duration);
       plans.forEach((p, i) => {
         spins.current[i].x = p.fromX + (p.toX - p.fromX) * u;
         spins.current[i].y = p.fromY + (p.toY - p.fromY) * u;
+        const face = faceOf(spins.current[i]);
+        if (face !== lastFace[i] && u < 0.97) {
+          lastFace[i] = face;
+          tickFeedback(i * 2, 0.45);
+        }
       });
       paint();
       if (now - t0 < duration) frame.current = requestAnimationFrame(loop);
@@ -99,7 +109,7 @@ export function DiceGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
 
   const start = async () => {
     if (mg.guest) return onAuth();
-    tapFeedback();
+    throwFeedback();
     setPhase("rolling");
     setPaid(false);
     setValues(null);
@@ -109,7 +119,13 @@ export function DiceGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
       const [res] = await Promise.all([mg.api.play("dice"), sleep(700)]);
       if (res.script.game !== "dice") throw new Error("script");
       await settle(res.script.dice);
-      tapFeedback();
+      revealFeedback(-0.35);
+      later(() => revealFeedback(0.35, 0.85), 70);
+      const [a, b] = res.script.dice;
+      if (a === b) {
+        later(() => tickFeedback(6), 260);
+        later(() => tickFeedback(10), 380);
+      }
       setValues(res.script.dice);
       setPhase("landed");
       const reward: Reward = res.reward;
@@ -136,7 +152,7 @@ export function DiceGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
         : "Somme 7 : 60 Nkap · 8 à 11 : 100 Nkap · Double 6 : 800 Nkap"}
       footer={<PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} busy={phase === "rolling"} disabled={phase === "landed" && !paid} label={phase === "idle" ? "LANCER LES DÉS" : "RELANCER"} onClick={() => void start()} />}
     >
-      <div className={`${styles.diceTable}${doubled && phase === "landed" ? ` ${styles.diceDouble}` : ""}`}>
+      <div className={`${styles.diceTable}${phase === "rolling" ? ` ${styles.diceRolling}` : ""}${phase === "landed" ? ` ${styles.diceLanded}` : ""}${doubled && phase === "landed" ? ` ${styles.diceDouble}` : ""}`}>
         <Die cubeRef={(el) => { cubes.current[0] = el; }} />
         <Die cubeRef={(el) => { cubes.current[1] = el; }} />
       </div>

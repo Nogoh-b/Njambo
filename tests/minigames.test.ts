@@ -9,6 +9,7 @@ import {
   PLI_HAND_SIZE,
   SKILL_GAME_IDS,
   TAMTAM_MAX_LEVEL,
+  WHEEL_SPIN_CAURIS,
   coinRainReward,
   isMiniGameId,
   isSkillGameId,
@@ -31,6 +32,7 @@ import {
   totalFreePlaysLeft,
   type MiniGameDailyState,
 } from "../domain/minigames";
+import { WHEEL_REWARDS, type Reward } from "../domain/catalog";
 
 /** Générateur déterministe (mulberry32) pour des tirages reproductibles. */
 function seeded(seed: number) {
@@ -248,5 +250,42 @@ describe("mini-jeux d'adresse : gains contrôlés par le serveur", () => {
 
   it("un jeu qui n'est pas d'adresse n'a pas de gain de score", () => {
     expect(() => skillGameReward("dice", { score: 1, elapsedMs: 1 })).toThrow("NOT_A_SKILL_GAME");
+  });
+});
+
+describe("roue des retrouvailles payante (cauris)", () => {
+  it("tire un lot de la roue, avec les mêmes chances que le lancer offert", () => {
+    const roll = seeded(11);
+    const counts = new Map<string, number>();
+    const N = 20_000;
+    for (let i = 0; i < N; i++) {
+      const { reward, script } = playInstantGame("wheel", roll);
+      expect(script).toEqual({ game: "wheel" });
+      const k = key(reward);
+      expect(WHEEL_REWARDS.some((entry) => key(entry.value) === k)).toBe(true);
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+    const total = WHEEL_REWARDS.reduce((sum, entry) => sum + entry.weight, 0);
+    for (const entry of WHEEL_REWARDS) {
+      expect((counts.get(key(entry.value)) ?? 0) / N).toBeCloseTo(entry.weight / total, 1);
+    }
+  });
+
+  it("un tour rapporte en moyenne moins que son prix, aux prix de la boutique", () => {
+    // Prix boutique en cauris : 20 cauris = 1 000 Nkap, ticket Bronze 20, pass 1 h 25, Livre Normal 20.
+    const inCauris = (reward: Reward): number =>
+      reward.type === "nkap" ? reward.amount / 50
+        : reward.type === "cauris" ? reward.amount
+        : reward.type === "ticket" ? 20
+        : reward.type === "energy_pass" ? 25
+        : reward.type === "booster_book" ? 20
+        : 0;
+    const total = WHEEL_REWARDS.reduce((sum, entry) => sum + entry.weight, 0);
+    const ev = WHEEL_REWARDS.reduce((sum, entry) => sum + inCauris(entry.value) * entry.weight, 0) / total;
+    expect(ev).toBeLessThan(WHEEL_SPIN_CAURIS);
+    expect(ev / WHEEL_SPIN_CAURIS).toBeGreaterThan(0.85); // reste attractif
+    const wheel = MINI_GAMES.find((game) => game.id === "wheel")!;
+    expect(wheel.cost).toEqual({ type: "cauris", amount: WHEEL_SPIN_CAURIS });
+    expect(wheel.freePerDay).toBe(0); // le gratuit reste le lancer de fidélité (7 connexions)
   });
 });

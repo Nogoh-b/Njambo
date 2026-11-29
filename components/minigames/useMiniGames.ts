@@ -50,6 +50,7 @@ export function miniGameError(cause: unknown): string {
   if (/MINIGAME_DAILY_LIMIT/.test(reason)) return "Tu as joué toutes tes parties du jour. Reviens demain !";
   if (/SPENDING_BLOCKED/.test(reason)) return "Les dépenses sont bloquées sur ton compte.";
   if (/SESSION_IN_PROGRESS/.test(reason)) return "Termine d’abord ta partie de Plus haut ou plus bas.";
+  if (/NO_SPIN_AVAILABLE/.test(reason)) return "Plus de lancer offert : tourne avec tes cauris.";
   if (/NO_ACTIVE_SESSION/.test(reason)) return "Cette partie est déjà terminée. Relance-en une nouvelle.";
   if (/AUTH_REQUIRED/.test(reason)) return "Connecte-toi pour jouer.";
   if (/Failed to fetch|NetworkError|Load failed|network/i.test(reason)) return "Pas de connexion au serveur. Vérifie ton réseau et réessaie.";
@@ -89,6 +90,8 @@ export function useMiniGames() {
   const api = useMemo(() => ({
     play: (gameId: MiniGameId, choice?: number) =>
       command<InstantResult>("playMiniGame", { gameId, ...(choice !== undefined ? { choice } : {}) }),
+    /** Lancer offert de la roue (7 connexions = 1 lancer). */
+    spinLoyalty: () => command<{ reward: Reward }>("spinLoyaltyWheel"),
     startHiLo: () => command<{ session: MiniGameSession; resumed: boolean }>("startHiLo"),
     guessHiLo: (sessionId: string, guess: HiLoGuess) =>
       command<{ next: number; won: boolean; wins: number; multiplier: number; finished: boolean; reward: Reward | null }>("guessHiLo", { sessionId, guess }),
@@ -197,7 +200,19 @@ export function useSkillSession(props: MiniGameProps, gameId: MiniGameId) {
 }
 
 /* ═══ Records personnels (sur cet appareil) ═══
-   Simple motivation à rejouer : rien n'en dépend côté gains. */
+   Simple motivation à rejouer : rien n'en dépend côté gains. Un record battu
+   déclenche la fanfare et les confettis (note du bandeau qui commence par
+   RECORD_PREFIX). */
+
+const RECORD_PREFIX = "Nouveau record";
+
+export function recordNote(detail: string): string {
+  return `${RECORD_PREFIX} : ${detail}`;
+}
+
+export function isRecordNote(note: string | undefined): boolean {
+  return Boolean(note?.startsWith(RECORD_PREFIX));
+}
 
 function readRecord(key: string): number | null {
   try {

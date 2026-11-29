@@ -5,9 +5,12 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { useSfx } from "@gxe/react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  WHEEL_SPIN_CAURIS,
   countStoredCollectionItems,
+  doualaDayKey,
   formatEnergyDuration,
   isStoredPackOffer,
+  playsLeft,
   type BoosterDefinition,
   type OfferDefinition,
   type Reward,
@@ -199,6 +202,14 @@ export function ShopScreen() {
 
   const availableSpins = economy?.daily.availableSpins ?? 0;
   const loyaltyPoints = economy?.daily.loyaltyPoints ?? 0;
+  // Roue payante en cauris (mini-jeu « wheel » : 15 tours par jour), en plus du lancer offert.
+  const paidWheelLeft = playsLeft(economy?.minigames, "wheel", doualaDayKey());
+  const canPayWheel = !blocked && paidWheelLeft > 0 && (economy?.cauris ?? 0) >= WHEEL_SPIN_CAURIS;
+  const paidWheelLabel = paidWheelLeft < 1
+    ? "Plus de tour payant aujourd’hui"
+    : (economy?.cauris ?? 0) < WHEEL_SPIN_CAURIS
+      ? `Il te faut ${WHEEL_SPIN_CAURIS} cauris`
+      : `TOURNER · ${WHEEL_SPIN_CAURIS} cauris`;
 
   const ownedStockForOffer = (offer: OfferDefinition): string | null => {
     if (guestBlocked) return null;
@@ -372,7 +383,7 @@ export function ShopScreen() {
     }
   };
 
-  const spinWheel = async () => {
+  const spinWheel = async (mode: "loyalty" | "paid" = "loyalty") => {
     if (guestBlocked) {
       setAuthModalOpen(true);
       return;
@@ -383,7 +394,9 @@ export function ShopScreen() {
     wheelRef.current?.start();
     let landed = false;
     await run("wheel", async () => {
-      const result = await command<{ reward: Reward }>("spinLoyaltyWheel");
+      const result = mode === "loyalty"
+        ? await command<{ reward: Reward }>("spinLoyaltyWheel")
+        : await command<{ reward: Reward }>("playMiniGame", { gameId: "wheel" });
       await wheelRef.current?.landOn(result.reward);
       landed = true;
       sfx.playChime(WHEEL_WIN_SOUND);
@@ -1110,7 +1123,7 @@ export function ShopScreen() {
                       title: "Roue des retrouvailles",
                       kicker: "Lots et probabilités",
                       rows: WHEEL_ODDS.map(({ label, weight }) => ({ label, weight })),
-                      note: "Les tickets, pass énergie et livres gagnés rejoignent Ma collection sans s’activer automatiquement.",
+                      note: `Lancer offert tous les 7 jours de connexion, ou ${WHEEL_SPIN_CAURIS} cauris le tour (15 par jour). Les tickets, pass énergie et livres gagnés rejoignent Ma collection sans s’activer automatiquement.`,
                     })
                   }
                 >
@@ -1122,7 +1135,7 @@ export function ShopScreen() {
               <FortuneWheel
                 ref={wheelRef}
                 animated={motionProfile.enabled}
-                ready={!guestBlocked && availableSpins > 0 && busy === null}
+                ready={!guestBlocked && (availableSpins > 0 || canPayWheel) && busy === null}
                 onTick={playWheelTick}
               />
 
@@ -1138,27 +1151,42 @@ export function ShopScreen() {
                     </span>
                   ))}
                 </div>
-                <small>7 connexions = 1 lancer</small>
+                <small>7 connexions = 1 lancer offert · sinon {WHEEL_SPIN_CAURIS} cauris le tour</small>
               </div>
 
-              <button
-                data-nj-skin="none"
-                type="button"
-                disabled={(!guestBlocked && (blocked || !availableSpins)) || busy !== null}
-                className={styles.spinCta}
-                onClick={() => void spinWheel()}
-              >
-                <span className={styles.btnSheen} aria-hidden="true" />
-                <span>
-                  {busy === "wheel"
-                    ? "La roue tourne…"
-                    : guestBlocked
-                    ? "SE CONNECTER"
-                    : availableSpins > 0
-                    ? `TOURNER LA ROUE${availableSpins > 1 ? ` · ${availableSpins}` : ""}`
-                    : "Aucun lancer pour l’instant"}
-                </span>
-              </button>
+              {/* Lancer offert s'il y en a un ; sinon (ou en plus) un tour payé en cauris. */}
+              <div className={styles.wheelCtas}>
+                {(guestBlocked || availableSpins > 0) && (
+                  <button
+                    data-nj-skin="none"
+                    type="button"
+                    disabled={(!guestBlocked && blocked) || busy !== null}
+                    className={styles.spinCta}
+                    onClick={() => void spinWheel("loyalty")}
+                  >
+                    <span className={styles.btnSheen} aria-hidden="true" />
+                    <span>
+                      {busy === "wheel"
+                        ? "La roue tourne…"
+                        : guestBlocked
+                        ? "SE CONNECTER"
+                        : `LANCER OFFERT${availableSpins > 1 ? ` · ${availableSpins}` : ""}`}
+                    </span>
+                  </button>
+                )}
+                {!guestBlocked && (
+                  <button
+                    data-nj-skin="none"
+                    type="button"
+                    disabled={!canPayWheel || busy !== null}
+                    className={`${styles.spinCta}${availableSpins > 0 ? ` ${styles.spinCtaAlt}` : ""}`}
+                    onClick={() => void spinWheel("paid")}
+                  >
+                    {availableSpins < 1 && <span className={styles.btnSheen} aria-hidden="true" />}
+                    <span>{busy === "wheel" && availableSpins < 1 ? "La roue tourne…" : paidWheelLabel}</span>
+                  </button>
+                )}
+              </div>
             </motion.section>
           )}
         </AnimatePresence>

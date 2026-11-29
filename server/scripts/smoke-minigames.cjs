@@ -20,7 +20,7 @@ const inventory = async (uid) => (await core.db.doc(`inventories/${uid}`).get())
 (async () => {
   core.setDbBackend(await createPgFirestore(process.env.DATABASE_URL));
   const uid = "joueurMiniJeux" + Date.now().toString(36);
-  await core.db.doc(`economies/${uid}`).set({ nkap: 1000, cauris: 30, daily: { lastClaimDay: null, loyaltyPoints: 0, availableSpins: 0 } });
+  await core.db.doc(`economies/${uid}`).set({ nkap: 1000, cauris: 38, daily: { lastClaimDay: null, loyaltyPoints: 0, availableSpins: 0 } });
   await core.db.doc(`inventories/${uid}`).set({ tickets: { bronze: 1, argent: 0, or: 0 } });
 
   /* ── Ticket à gratter : 1 gratuit, puis 1 ticket, puis plus rien ── */
@@ -46,10 +46,19 @@ const inventory = async (uid) => (await core.db.doc(`inventories/${uid}`).get())
   const c2 = await mg.playMiniGameHandler(req);
   assert(JSON.stringify(c1.reward) === JSON.stringify(c2.reward), "même requête renvoyée : même résultat, pas de double débit");
 
+  /* ── Roue des retrouvailles payante : 8 cauris, lot de la roue crédité ── */
+  const wheelBefore = await economy(uid);
+  const wheel = await mg.playMiniGameHandler(as(uid, { gameId: "wheel" }));
+  const wheelAfter = await economy(uid);
+  const wheelGain = wheel.reward.type === "cauris" ? wheel.reward.amount : 0;
+  assert(wheel.free === false && wheel.script.game === "wheel", `roue payante : lot ${JSON.stringify(wheel.reward)}`);
+  assert(wheelAfter.cauris === wheelBefore.cauris - 8 + wheelGain, "roue payante : 8 cauris retirés (et le lot ajouté)");
+  assert((wheelAfter.daily?.availableSpins ?? 0) === (wheelBefore.daily?.availableSpins ?? 0), "roue payante : le lancer de fidélité n'est pas consommé");
+
   /* ── Tire ta carte : le lot est sous la carte choisie ── */
   const pick = await mg.playMiniGameHandler(as(uid, { gameId: "pick", choice: 2 }));
   assert(JSON.stringify(pick.script.items[2]) === JSON.stringify(pick.reward), "tire ta carte : lot sous la carte n°3 choisie");
-  assert((await economy(uid)).cauris <= 30 - 3 - 10 + 30, "cauris débités pour cauris et carte");
+  assert((await economy(uid)).cauris <= 38 - 8 - 10 + 33, "cauris débités pour la roue et la carte");
 
   /* ── Plus haut / plus bas ── */
   await core.db.doc(`economies/${uid}`).set({ nkap: 1000 }, { merge: true });

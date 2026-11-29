@@ -6,14 +6,15 @@
 
    Réactivité : la carte suivante « frémit » dès l'appui (avant la réponse du
    serveur), chaque bouton affiche sa chance de gagner, et la carte qui a fait
-   perdre reste visible jusqu'à la partie suivante. */
+   perdre reste visible jusqu'à la partie suivante.
+   Son : chaque marche de l'échelle franchie sonne un cran plus haut. */
 
 import { useEffect, useRef, useState } from "react";
 import { PlayCard } from "@/components/cards/PlayCard";
 import { GAME_CONFIG } from "@/config/gameConfig";
 import { HILO_MAX_STEPS, HILO_MULTIPLIERS, HILO_RANK_MAX, HILO_RANK_MIN, MINI_GAMES_BY_ID, hiloPayout, hiloWinChance, type HiLoGuess } from "@/domain";
 import type { Card } from "@/types/game";
-import { badFeedback, goodFeedback, tapFeedback } from "../feedback";
+import { goodFeedback, loseFeedback, revealFeedback, tapFeedback, throwFeedback, tickFeedback } from "../feedback";
 import { GameStage, PlayButton, useLater } from "../MiniGameKit";
 import { miniGameError, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
@@ -32,7 +33,7 @@ interface Reveal { value: number; won: boolean; draw: number }
 
 export function HiLoGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProps) {
   const { free, blocked } = mg.status("hilo");
-  const { sleep } = useLater();
+  const { later, sleep } = useLater();
   const [round, setRound] = useState<Round | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<HiLoGuess | null>(null);
@@ -53,7 +54,7 @@ export function HiLoGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
 
   const start = async () => {
     if (mg.guest) return onAuth();
-    tapFeedback();
+    throwFeedback();
     setBusy(true);
     setLost(null);
     setFlash(null);
@@ -77,8 +78,14 @@ export function HiLoGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
       setPending(null);
       const reveal = { value: res.next, won: res.won, draw: round.draw };
       setFlash(reveal);
-      if (res.won) goodFeedback();
-      else badFeedback();
+      revealFeedback();
+      if (res.won) {
+        goodFeedback(res.wins * 2);
+        // La marche atteinte s'allume avec un cliquetis un cran plus haut.
+        later(() => tickFeedback(res.wins * 2), 160);
+      } else {
+        loseFeedback();
+      }
       // Laisser le temps de voir la carte se retourner.
       await sleep(res.won && !res.finished ? 620 : 750);
       if (res.finished) ended.current.add(round.sessionId);
@@ -159,7 +166,7 @@ export function HiLoGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameProp
       <div className={styles.hiloBoard}>
         <ol className={styles.hiloLadder} aria-label="Échelle des gains">
           {HILO_MULTIPLIERS.slice(1).map((m, i) => (
-            <li key={m} className={`${i + 1 <= wins ? styles.ladderDone : ""}${i + 1 === wins + 1 && round ? ` ${styles.ladderNext}` : ""}`}>
+            <li key={m} className={`${i + 1 <= wins ? styles.ladderDone : ""}${i + 1 === wins && round ? ` ${styles.ladderJust}` : ""}${i + 1 === wins + 1 && round ? ` ${styles.ladderNext}` : ""}`}>
               {mult(m)}
             </li>
           )).reverse()}

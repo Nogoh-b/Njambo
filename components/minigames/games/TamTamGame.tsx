@@ -4,14 +4,14 @@
    À chaque manche réussie, le rythme s'allonge d'un coup (et accélère un peu).
    Un coup de travers, ou 7 s sans frapper, termine la partie. Le score est le
    nombre de rythmes rejoués ; le serveur le borne au temps réellement écoulé.
-   Sons synthétisés à la volée (lib/audio/drumSynth.ts) : réponse immédiate. */
+   Sons synthétisés à la volée (lib/audio/minigameSynth.ts) : réponse immédiate. */
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { MINI_GAMES_BY_ID, TAMTAM_DRUMS, TAMTAM_MAX_LEVEL, tamtamReward } from "@/domain";
-import { playDrum, warmUpDrums } from "@/lib/audio/drumSynth";
-import { badFeedback, goodFeedback } from "../feedback";
+import { playDrum, warmUpDrums } from "@/lib/audio/minigameSynth";
+import { goodFeedback, loseFeedback } from "../feedback";
 import { GameStage, PlayButton, useLater } from "../MiniGameKit";
-import { useMiniGameRecord, useSkillSession, type MiniGameProps } from "../useMiniGames";
+import { recordNote, useMiniGameRecord, useSkillSession, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
 
 const game = MINI_GAMES_BY_ID.tamtam;
@@ -63,12 +63,15 @@ export function TamTamGame(props: MiniGameProps) {
     setEndReason(reason);
     const reached = levelRef.current;
     const isRecord = recordRef.current(reached);
-    void finishRef.current(reached, 0, () => (isRecord ? `Nouveau record : ${reached} rythme${reached > 1 ? "s" : ""} !` : undefined));
+    void finishRef.current(reached, 0, () => (isRecord ? recordNote(`${reached} rythme${reached > 1 ? "s" : ""} !`) : undefined));
   };
 
   const armIdle = () => {
     clearIdle();
-    idleTimer.current = window.setTimeout(() => end("Trop tard ! Le griot attendait ton coup."), IDLE_LIMIT_MS);
+    idleTimer.current = window.setTimeout(() => {
+      loseFeedback();
+      end("Trop tard ! Le griot attendait ton coup.");
+    }, IDLE_LIMIT_MS);
   };
 
   /** Le griot joue le rythme, puis c'est au joueur. */
@@ -106,7 +109,7 @@ export function TamTamGame(props: MiniGameProps) {
     playDrum(drum);
     flash(drum, 160);
     if (drum !== sequence[step]) {
-      badFeedback();
+      loseFeedback();
       setWrong(drum);
       end(`Raté : le griot attendait le tambour ${DRUM_NAMES[sequence[step]]}.`);
       return;
@@ -119,7 +122,8 @@ export function TamTamGame(props: MiniGameProps) {
     }
     // Rythme complet rejoué.
     clearIdle();
-    goodFeedback();
+    // Rythme rejoué : une note qui monte d'un cran à chaque manche.
+    goodFeedback(Math.round((levelRef.current + 1) * 1.5));
     const reached = levelRef.current + 1;
     levelRef.current = reached;
     skill.progress.current = { score: reached, timeLeftMs: 0 };
@@ -191,9 +195,10 @@ export function TamTamGame(props: MiniGameProps) {
             aria-label={`Tambour ${DRUM_NAMES[drum]}`}
           >
             <span className={styles.drumSkin} key={lit?.drum === drum ? lit.id : "rest"} />
+            {lit?.drum === drum && <span key={`ripple-${lit.id}`} className={styles.drumRipple} aria-hidden="true" />}
           </button>
         ))}
-        {inGame && <b className={styles.tamtamLevel} aria-label={`${level} rythmes rejoués`}>{level}</b>}
+        {inGame && <b key={level} className={`${styles.tamtamLevel}${level > 0 ? ` ${styles.tamtamLevelUp}` : ""}`} aria-label={`${level} rythmes rejoués`}>{level}</b>}
       </div>
     </GameStage>
   );

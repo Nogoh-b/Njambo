@@ -6,14 +6,16 @@
 
    Réactivité : les cartes se retournent dès que le doigt touche l'écran
    (pointerdown), un 3e appui referme aussitôt une paire ratée au lieu d'être
-   ignoré, et le chrono se vide sans rendu React à chaque image. */
+   ignoré, et le chrono se vide sans rendu React à chaque image.
+   Son : chaque paire trouvée d'affilée sonne un cran plus haut ; tic-tac des
+   3 dernières secondes. */
 
 import Image from "@/components/ui/GameImage";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { MEMORY_DURATION_MS, MEMORY_PAIRS, MINI_GAMES_BY_ID, memoryReward } from "@/domain";
-import { goodFeedback, tapFeedback } from "../feedback";
+import { goodFeedback, missFeedback, tapFeedback, throwFeedback, useCountdownTicks } from "../feedback";
 import { GameStage, PlayButton, TimerBar, useLater } from "../MiniGameKit";
-import { useMiniGameRecord, useSkillSession, type MiniGameProps } from "../useMiniGames";
+import { recordNote, useMiniGameRecord, useSkillSession, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
 import { sysAsset } from "@/lib/assetPack";
 
@@ -50,6 +52,8 @@ export function MemoryGame(props: MiniGameProps) {
   const [now, setNow] = useState(0);
   const [miss, setMiss] = useState<number[]>([]);
   const mismatchTimer = useRef<number | null>(null);
+  const combo = useRef(0);
+  const [deal, setDeal] = useState(0);
 
   const running = skill.running && !skill.finishing;
   const timeLeft = skill.running ? Math.max(0, endsAt - now) : MEMORY_DURATION_MS;
@@ -65,12 +69,14 @@ export function MemoryGame(props: MiniGameProps) {
     skill.progress.current = { score: pairs, timeLeftMs: timeLeft };
   }, [pairs, timeLeft, skill.progress]);
 
+  useCountdownTicks(endsAt, running && pairs < MEMORY_PAIRS);
+
   useEffect(() => {
     if (!running) return;
     if (pairs === MEMORY_PAIRS) {
       const msLeft = Math.max(0, endsAt - Date.now());
       const isRecord = record.submit(Math.ceil(msLeft / 1000));
-      void skill.finish(pairs, msLeft, () => (isRecord ? `Nouveau record : ${Math.ceil(msLeft / 1000)} s d’avance !` : undefined));
+      void skill.finish(pairs, msLeft, () => (isRecord ? recordNote(`${Math.ceil(msLeft / 1000)} s d’avance !`) : undefined));
     } else if (timeLeft <= 0) {
       void skill.finish(pairs, 0);
     }
@@ -82,7 +88,10 @@ export function MemoryGame(props: MiniGameProps) {
     setOpen([]);
     setMiss([]);
     setFound(new Set());
+    combo.current = 0;
     if (await skill.start()) {
+      throwFeedback();
+      setDeal((d) => d + 1);
       const t = Date.now();
       setNow(t);
       setEndsAt(t + MEMORY_DURATION_MS);
@@ -112,10 +121,13 @@ export function MemoryGame(props: MiniGameProps) {
     const [a, b] = next;
     if (deck[a] === deck[b]) {
       // Paire trouvée : elle reste retournée (état « trouvée »), on peut enchaîner aussitôt.
-      goodFeedback();
+      goodFeedback(combo.current * 2);
+      combo.current += 1;
       setFound((f) => new Set(f).add(deck[a]));
       setOpen([]);
     } else {
+      combo.current = 0;
+      missFeedback();
       setMiss(next);
       mismatchTimer.current = later(closeMismatch, MISMATCH_MS);
     }
@@ -152,10 +164,11 @@ export function MemoryGame(props: MiniGameProps) {
           const shown = open.includes(i) || isFound;
           return (
             <button
-              key={i}
+              key={`${deal}-${i}`}
               data-nj-skin="none"
               type="button"
-              className={`${styles.memoryCard}${shown ? ` ${styles.memoryShown}` : ""}${isFound ? ` ${styles.memoryFound}` : ""}${miss.includes(i) ? ` ${styles.memoryMiss}` : ""}`}
+              style={{ "--i": i } as CSSProperties}
+              className={`${styles.memoryCard}${deal > 0 ? ` ${styles.memoryDeal}` : ""}${shown ? ` ${styles.memoryShown}` : ""}${isFound ? ` ${styles.memoryFound}` : ""}${miss.includes(i) ? ` ${styles.memoryMiss}` : ""}`}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 flip(i);

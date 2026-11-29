@@ -6,10 +6,10 @@
    Le hasard est injecté (`roll` ∈ [0, 1[) : le serveur passe son tirage
    cryptographique, les tests un générateur déterministe. */
 
-import type { Reward } from "./catalog";
+import { WHEEL_REWARDS, type Reward } from "./catalog";
 import { pickWeighted, type TicketTier, type WeightedValue } from "./economy";
 
-export type MiniGameId = "scratch" | "cauris" | "dice" | "hilo" | "pick" | "chests" | "memory" | "coinrain" | "pli" | "tamtam";
+export type MiniGameId = "wheel" | "scratch" | "cauris" | "dice" | "hilo" | "pick" | "chests" | "memory" | "coinrain" | "pli" | "tamtam";
 export type MiniGameKind = "instant" | "hilo" | "skill";
 export type MiniGameTone = "gold" | "teal" | "pink" | "cobalt";
 
@@ -42,6 +42,12 @@ const cauris = (amount: number): Reward => ({ type: "cauris", amount });
 const bronze: Reward = { type: "ticket", tier: "bronze", amount: 1 };
 const energyHour: Reward = { type: "energy_pass", durationMinutes: 60 };
 const normalBook: Reward = { type: "booster_book", boosterId: "normal", amount: 1 };
+
+/* ── Roue des retrouvailles en jeu payant : mêmes 6 cases que le lancer offert
+   (7 connexions = 1 lancer gratuit). Au prix boutique (20 cauris = 1 000 Nkap,
+   ticket Bronze 20, pass 1 h 25, Livre Normal 20), un tour vaut ≈ 7,3 cauris :
+   8 cauris rend ≈ 91 % en moyenne, comme les autres jeux payants. ── */
+export const WHEEL_SPIN_CAURIS = 8;
 
 /* ── Ticket à gratter : 6 cases, 3 symboles identiques = le lot de ce symbole ── */
 export const SCRATCH_REWARDS: Array<WeightedValue<Reward>> = [
@@ -149,6 +155,7 @@ export function tamtamMaxLevelFor(elapsedMs: number): number {
 }
 
 export const MINI_GAMES: MiniGameDef[] = [
+  { id: "wheel", title: "Roue des retrouvailles", tagline: "Tourne la roue : jusqu'au Livre Normal", kind: "instant", tone: "pink", cost: { type: "cauris", amount: WHEEL_SPIN_CAURIS }, freePerDay: 0, maxPerDay: 15, rewards: WHEEL_REWARDS },
   { id: "scratch", title: "Ticket à gratter", tagline: "Gratte 6 cases : 3 pareilles, c'est gagné", kind: "instant", tone: "gold", cost: { type: "ticket", tier: "bronze", amount: 1 }, freePerDay: 1, maxPerDay: 30, rewards: SCRATCH_REWARDS },
   { id: "cauris", title: "Lancer de cauris", tagline: "Lance 6 cauris et lis ta chance", kind: "instant", tone: "teal", cost: { type: "cauris", amount: 3 }, freePerDay: 1, maxPerDay: 30 },
   { id: "dice", title: "Les dés du quartier", tagline: "Deux dés, un double paie double", kind: "instant", tone: "pink", cost: { type: "nkap", amount: 100 }, freePerDay: 1, maxPerDay: 40 },
@@ -209,6 +216,7 @@ export function totalFreePlaysLeft(state: MiniGameDailyState | undefined, day: s
 /* ═══ Tirages des jeux « instant » : lot + script à animer ═══ */
 
 export type InstantScript =
+  | { game: "wheel" }
   | { game: "scratch"; cells: number[]; winning: number; symbols: Reward[] }
   | { game: "cauris"; faces: boolean[] }
   | { game: "dice"; dice: [number, number]; doubled: boolean }
@@ -273,6 +281,8 @@ function pickOutcome(game: "pick" | "chests", choice: number, roll: Roll): Insta
 
 export function playInstantGame(id: MiniGameId, roll: Roll, choice = 0): InstantOutcome {
   switch (id) {
+    // La roue s'arrête sur la case du lot : le lot suffit comme script.
+    case "wheel": return { reward: pickWeighted(WHEEL_REWARDS, roll()), script: { game: "wheel" } };
     case "scratch": return scratchOutcome(roll);
     case "cauris": return caurisOutcome(roll);
     case "dice": return diceOutcome(roll);

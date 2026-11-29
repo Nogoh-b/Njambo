@@ -3,12 +3,14 @@
 /* Lancer de cauris : on secoue la calebasse (pendant que le serveur tire),
    puis les 6 cauris sont lancés et retombent, chacun sur la face tirée.
    Animation 100 % transform (Web Animations API). On ne peut relancer
-   qu'une fois le lot dévoilé, et quitter le jeu annule les minuteries. */
+   qu'une fois le lot dévoilé, et quitter le jeu annule les minuteries.
+   Son : les cauris cliquettent dans la calebasse, puis chacun claque sur la
+   natte au moment où il la touche (placé à gauche ou à droite selon sa place). */
 
 import Image from "@/components/ui/GameImage";
-import { useRef, useState } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { CAURIS_TIERS, MINI_GAMES_BY_ID, type Reward } from "@/domain";
-import { tapFeedback } from "../feedback";
+import { goodFeedback, revealFeedback, throwFeedback, tickFeedback } from "../feedback";
 import { GameStage, PlayButton, useLater } from "../MiniGameKit";
 import { miniGameError, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
@@ -31,13 +33,13 @@ export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePr
   const [paid, setPaid] = useState(false); // lot dévoilé : on peut relancer
   const shellRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const bowlRef = useRef<HTMLDivElement>(null);
+  const rattling = useRef(false);
 
   const open = faces?.filter(Boolean).length ?? 0;
   const tier = faces ? CAURIS_TIERS.find((t) => t.counts.includes(open)) : null;
 
   const start = async () => {
     if (mg.guest) return onAuth();
-    tapFeedback();
     setPhase("shaking");
     setLanded(false);
     setPaid(false);
@@ -46,12 +48,22 @@ export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePr
       [{ transform: "rotate(0deg)" }, { transform: "rotate(-9deg) translateX(-4px)" }, { transform: "rotate(8deg) translateX(4px)" }, { transform: "rotate(0deg)" }],
       { duration: 320, iterations: Infinity, easing: "ease-in-out" },
     );
+    // Cliquetis des cauris dans la calebasse tant qu'elle est secouée.
+    rattling.current = true;
+    const rattle = () => {
+      if (!rattling.current) return;
+      tickFeedback(Math.floor(Math.random() * 4), 0.4);
+      later(rattle, 90 + Math.random() * 90);
+    };
+    rattle();
     let reward: Reward | null = null;
     try {
       const [res] = await Promise.all([mg.api.play("cauris"), sleep(900)]);
       if (res.script.game !== "cauris") throw new Error("script");
       reward = res.reward;
+      rattling.current = false;
       shake?.cancel();
+      throwFeedback();
       setFaces(res.script.faces);
       setPhase("thrown");
       // Lancer : chaque cauri part de la calebasse et rebondit sur la natte.
@@ -68,14 +80,22 @@ export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePr
             ],
             { duration: 1_100 + i * 90, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)", fill: "both" },
           );
+          // Le cauri touche la natte vers 70 % de sa course : claquement, placé selon sa position.
+          later(() => revealFeedback((spot.x - 50) / 50, 0.55 + Math.random() * 0.3), Math.round((1_100 + i * 90) * 0.7));
         });
       });
-      later(() => { setLanded(true); tapFeedback(); }, 1_100 + 6 * 90);
+      const opened = res.script.faces.filter(Boolean).length;
+      later(() => {
+        setLanded(true);
+        // Chaque cauri ouvert s'allume à son tour, avec une note qui monte.
+        for (let k = 0; k < opened; k++) later(() => goodFeedback(k), k * 110);
+      }, 1_100 + 6 * 90);
       later(() => {
         setPaid(true);
         if (reward) onReward(reward);
       }, 1_100 + 6 * 90 + 650);
     } catch (cause) {
+      rattling.current = false;
       shake?.cancel();
       setPhase("idle");
       onError(miniGameError(cause));
@@ -103,7 +123,7 @@ export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePr
             key={i}
             ref={(el) => { shellRefs.current[i] = el; }}
             className={`${styles.thrownShell}${landed ? (faces[i] ? ` ${styles.shellOpen}` : ` ${styles.shellClosed}`) : ""}`}
-            style={{ left: `${spot.x}%`, top: `${spot.y}%` }}
+            style={{ left: `${spot.x}%`, top: `${spot.y}%`, "--k": faces.slice(0, i).filter(Boolean).length } as CSSProperties}
             aria-label={faces[i] ? "Cauri ouvert" : "Cauri fermé"}
           >
             {faces[i]

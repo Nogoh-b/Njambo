@@ -8,7 +8,7 @@ import Image from "@/components/ui/GameImage";
 import { useState } from "react";
 import { MINI_GAMES_BY_ID, type Reward } from "@/domain";
 import { rewardIconSrc, rewardLabel } from "@/lib/shopVisuals";
-import { tapFeedback } from "../feedback";
+import { revealFeedback, tapFeedback } from "../feedback";
 import { GameStage, PlayButton, useLater } from "../MiniGameKit";
 import { miniGameError, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
@@ -59,11 +59,16 @@ export function PickGame({ mg, onReward, onError, onAuth, onOdds, variant }: Min
       const res = await mg.api.play(variant, index);
       if (res.script.game !== variant) throw new Error("script");
       setItems(res.script.items);
+      revealFeedback((index - 1) * 0.5);
       later(() => {
         setPaid(true);
         onReward(res.reward);
       }, 700);
-      later(() => setShowOthers(true), 1_100);
+      later(() => {
+        setShowOthers(true);
+        // Les deux autres choix se dévoilent à leur place, plus doucement.
+        [0, 1, 2].filter((k) => k !== index).forEach((k, n) => later(() => revealFeedback((k - 1) * 0.6, 0.55), n * 120));
+      }, 1_100);
     } catch (cause) {
       setChosen(null);
       onError(miniGameError(cause));
@@ -72,7 +77,7 @@ export function PickGame({ mg, onReward, onError, onAuth, onOdds, variant }: Min
     }
   };
 
-  const reset = () => { setItems(null); setChosen(null); setShowOthers(false); setPaid(false); };
+  const reset = () => { tapFeedback(); setItems(null); setChosen(null); setShowOthers(false); setPaid(false); };
   const done = items !== null;
 
   return (
@@ -98,6 +103,7 @@ export function PickGame({ mg, onReward, onError, onAuth, onOdds, variant }: Min
               onClick={() => void choose(i)}
               aria-label={revealed && reward ? rewardLabel(reward) : variant === "pick" ? `Carte ${i + 1}` : `Coffre ${i + 1}`}
             >
+              {revealed && i === chosen && <span className={styles.pickRays} aria-hidden="true" />}
               {variant === "pick" ? (
                 <span className={styles.pickCard}>
                   <span className={styles.pickBack}><Image src={sysAsset("/assets/njambo/books/card-back-256.webp")} alt="" fill sizes="110px" /></span>

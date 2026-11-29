@@ -1160,6 +1160,18 @@
   max-width: 420px;
 }
 
+.wheelCtas { width: 100%; max-width: 420px; display: grid; gap: 8px; justify-items: center; }
+
+/* Tour payant affiché en second quand un lancer offert attend */
+.spinCtaAlt {
+  min-height: 40px;
+  background: rgba(30, 10, 16, 0.85) !important;
+  border: 1.5px solid rgba(255, 122, 156, 0.6) !important;
+  color: #ffd4df !important;
+  box-shadow: none !important;
+  font-size: 13px;
+}
+
 .spinCta {
   position: relative;
   overflow: hidden;

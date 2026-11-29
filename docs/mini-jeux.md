@@ -4,6 +4,7 @@ Accès : tuile **Jeux** de l'accueil (badge = parties gratuites du jour) → éc
 
 | Jeu | Type | Coût | Gratuit / jour | Limite / jour |
 |---|---|---|---|---|
+| Roue des retrouvailles | instantané | 8 cauris | lancer offert tous les 7 jours de connexion | 15 tours payants |
 | Ticket à gratter | instantané | 1 ticket Bronze | 1 | 30 |
 | Lancer de cauris | instantané | 3 cauris | 1 | 30 |
 | Les dés du quartier | instantané | 100 Nkap | 1 | 40 |
@@ -15,7 +16,12 @@ Accès : tuile **Jeux** de l'accueil (badge = parties gratuites du jour) → éc
 | Pli éclair | adresse | gratuit | 2 | 2 |
 | Tam-tam du griot | adresse | gratuit | 2 | 2 |
 
-La Roue des retrouvailles apparaît aussi dans la grille (elle ouvre l'onglet Roulette de la boutique).
+La **Roue des retrouvailles** se joue directement dans le coin des jeux (et toujours dans l'onglet
+Roulette de la boutique) : le lancer offert de fidélité (7 connexions = 1 lancer, `spinLoyaltyWheel`)
+reste gratuit ; en dehors, un tour coûte `WHEEL_SPIN_CAURIS` = 8 cauris (`playMiniGame` « wheel »,
+15 par jour), avec les mêmes cases et les mêmes chances. Aux prix de la boutique (20 cauris =
+1 000 Nkap, ticket Bronze 20, pass 1 h 25, Livre Normal 20), un tour vaut ≈ 7,3 cauris : la roue
+payante rend ≈ 91 % en moyenne (vérifié par `tests/minigames.test.ts`).
 Des filtres (Tous, Gratuits, Adresse, Chance) trient la grille.
 
 ### Les deux jeux d'adresse ajoutés
@@ -28,7 +34,28 @@ Des filtres (Tous, Gratuits, Adresse, Chance) trient la grille.
 - **Tam-tam du griot** : le griot frappe un rythme sur 4 tambours, on le rejoue ; il s'allonge
   d'un coup à chaque manche. Un coup de travers ou 7 s sans frapper termine la partie.
   7 Nkap par rythme rejoué, de 10 à 100 Nkap. Sons synthétisés en Web Audio
-  (`lib/audio/drumSynth.ts`), via le bus SFX : volume et coupure des Réglages s'appliquent.
+  (`lib/audio/minigameSynth.ts`), via le bus SFX : volume et coupure des Réglages s'appliquent.
+
+## Animations et sons
+
+- **Pièces qui volent** du jeu jusqu'à la ligne du portefeuille (Nkap, cauris ou ticket) ; le compteur
+  monte quand la première arrive et chaque pièce tinte un cran plus haut.
+- **Gros lot** (≥ 300 Nkap, ≥ 12 cauris, ticket, pass, livre) ou **record battu** : fanfare, bandeau doré
+  avec rayons et étincelles (sur tous les appareils), et confettis sur les appareils puissants
+  (`allowParticles` du profil d'animation).
+- **Séries qui montent** : plis d'affilée, paires d'affilée, pièces attrapées en rafale, marches de
+  l'échelle, rythmes du tam-tam : le son monte d'un cran à chaque coup (option `rate` du moteur audio).
+- **Par jeu** : dés qui sautillent puis s'écrasent en se posant, cliquetis qui ralentissent avec eux ;
+  cauris qui cliquettent dans la calebasse puis claquent un à un (gauche/droite) ; grattage au son du
+  doigt, cases gagnantes qui s'allument tour à tour ; rayons de lumière derrière le lot choisi ; cartes
+  des paires distribuées en cascade, étincelles sur une paire ; bulle du Pli éclair qui s'enflamme
+  dès 3 plis d'affilée ; onde sur chaque tambour ; tic-tac des 3 dernières secondes.
+- **Sons réglables dans la Régie** (catégorie « Gains, résultats & mini-jeux ») : `minigame_coin`,
+  `minigame_throw`, `minigame_reveal`, `minigame_tick`, `minigame_countdown`, `minigame_lose`,
+  `minigame_big_win` (en plus de `minigame_action` et `minigame_win`). Préchargés à l'ouverture de
+  l'écran pour que le premier appui sonne tout de suite. Grain de grattage et tam-tams synthétisés
+  (`lib/audio/minigameSynth.ts`).
+- Tout respecte « mouvement réduit » et le niveau d'animation de l'appareil.
 
 ## Réactivité et confort de jeu
 
@@ -83,6 +110,6 @@ notamment que chaque jeu payant rapporte **en moyenne moins que son coût**
 ## Tests
 
 - `tests/minigames.test.ts` : cohérence des scripts, économie, compteurs du jour.
-- `server/scripts/smoke-minigames.cjs` : 30 contrôles contre un vrai Postgres
+- `server/scripts/smoke-minigames.cjs` : 33 contrôles contre un vrai Postgres
   (`npm --prefix server run build && DATABASE_URL=… node server/scripts/smoke-minigames.cjs`,
   base **jetable**).

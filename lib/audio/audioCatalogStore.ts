@@ -140,6 +140,7 @@ export function playGameSound(
     pool: resolved.pool,
     volume: (overrides.volume ?? 1) * resolved.volume,
     pitchJitter: overrides.pitchJitter ?? resolved.pitchJitter,
+    rate: overrides.rate,
     pan: overrides.pan,
     minGapMs: overrides.minGapMs ?? resolved.minGapMs,
     maxPolyphony: overrides.maxPolyphony ?? resolved.maxPolyphony,

@@ -6,13 +6,16 @@
    Réactivité : la part grattée est suivie sur une grille grossière à partir des
    points du doigt (aucune relecture des pixels du canvas, qui bloquait le
    GPU des téléphones), le cadre du canvas est mesuré une fois par geste, et les
-   points intermédiaires du doigt (getCoalescedEvents) rendent le trait continu. */
+   points intermédiaires du doigt (getCoalescedEvents) rendent le trait continu.
+   Son : grain de grattage synthétisé dont la force suit la vitesse du doigt ;
+   à la révélation, les trois cases gagnantes s'allument l'une après l'autre. */
 
 import Image from "@/components/ui/GameImage";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { MINI_GAMES_BY_ID, type InstantScript, type Reward } from "@/domain";
 import { rewardIconSrc } from "@/lib/shopVisuals";
-import { tapFeedback } from "../feedback";
+import { goodFeedback, revealFeedback, tapFeedback, throwFeedback } from "../feedback";
+import { playScratchGrain } from "@/lib/audio/minigameSynth";
 import { GameStage, PlayButton, useLater } from "../MiniGameKit";
 import { miniGameError, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
@@ -45,6 +48,7 @@ export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameP
   const rect = useRef<DOMRect | null>(null);
   const cleared = useRef<Uint8Array>(new Uint8Array(COLS * ROWS));
   const clearedCount = useRef(0);
+  const lastGrain = useRef(0);
   const done = useRef(false); // garde : plusieurs mouvements peuvent franchir le seuil avant le rendu
 
   /* Pellicule dorée avec motif, redessinée à chaque nouveau ticket. */
@@ -95,6 +99,8 @@ export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameP
     done.current = true;
     scratching.current = false;
     setRevealed(true);
+    revealFeedback();
+    for (let k = 0; k < 3; k++) later(() => goodFeedback(k * 2), 240 + k * 160);
     const reward = result.reward;
     later(() => {
       setPaid(true);
@@ -138,6 +144,12 @@ export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameP
     ctx.lineTo(x + 0.01, y);
     ctx.stroke();
     const distance = Math.hypot(x - from.x, y - from.y);
+    // Grain de grattage, au plus toutes les 45 ms, plus fort quand le doigt va vite.
+    const now = performance.now();
+    if (now - lastGrain.current > 45 && distance > 1.5) {
+      lastGrain.current = now;
+      playScratchGrain(Math.min(1, distance / 24));
+    }
     const steps = Math.max(1, Math.ceil(distance / (BRUSH / 3)));
     for (let s = 1; s <= steps; s++) markAround(from.x + ((x - from.x) * s) / steps, from.y + ((y - from.y) * s) / steps, box.width, box.height);
     lastPoint.current = { x, y };
@@ -160,7 +172,10 @@ export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameP
     setPaid(false);
     try {
       const res = await mg.api.play("scratch");
-      if (res.script.game === "scratch") setResult({ reward: res.reward, script: res.script });
+      if (res.script.game === "scratch") {
+        throwFeedback();
+        setResult({ reward: res.reward, script: res.script });
+      }
     } catch (cause) {
       onError(miniGameError(cause));
     } finally {
@@ -189,9 +204,10 @@ export function ScratchGame({ mg, onReward, onError, onAuth, onOdds }: MiniGameP
           {cells.map((symbolIndex, i) => {
             const symbol = result?.script.symbols[symbolIndex];
             const winning = revealed && symbolIndex === result?.script.winning;
+            const order = cells.slice(0, i).filter((c) => c === result?.script.winning).length;
             const [top, bottom] = symbol ? shortLabel(symbol) : ["?", ""];
             return (
-              <div key={i} className={`${styles.scratchCell}${winning ? ` ${styles.scratchWin}` : ""}${revealed && !winning ? ` ${styles.scratchDim}` : ""}`}>
+              <div key={i} className={`${styles.scratchCell}${winning ? ` ${styles.scratchWin}` : ""}${revealed && !winning ? ` ${styles.scratchDim}` : ""}`} style={{ "--k": order } as CSSProperties}>
                 {symbol ? <Image src={rewardIconSrc(symbol)} alt="" width={40} height={40} /> : <span className={styles.scratchQ}>?</span>}
                 <strong>{top}</strong>
                 <small>{bottom}</small>

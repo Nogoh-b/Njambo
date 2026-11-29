@@ -12,9 +12,9 @@ import { GAME_CONFIG } from "@/config/gameConfig";
 import { MINI_GAMES_BY_ID, PLI_DURATION_MS, PLI_PENALTY_MS, pliReward, pliRound, type PliCard, type PliRound } from "@/domain";
 import { useViewport } from "@/hooks/useViewport";
 import type { Card } from "@/types/game";
-import { badFeedback, goodFeedback, tapFeedback } from "../feedback";
+import { badFeedback, goodFeedback, tapFeedback, throwFeedback, useCountdownTicks } from "../feedback";
 import { GameStage, PlayButton, TimerBar, useLater } from "../MiniGameKit";
-import { useMiniGameRecord, useSkillSession, type MiniGameProps } from "../useMiniGames";
+import { recordNote, useMiniGameRecord, useSkillSession, type MiniGameProps } from "../useMiniGames";
 import styles from "../MiniGames.module.css";
 
 const game = MINI_GAMES_BY_ID.pli;
@@ -58,6 +58,8 @@ export function PliGame(props: MiniGameProps) {
   recordRef.current = record.submit;
 
   const playing = skill.running && !skill.finishing;
+  const streakRef = useRef(0);
+  useCountdownTicks(endsAt, playing);
   const handW = Math.round(Math.max(54, Math.min(84, (Math.min(vw, 760) - 72) / 4.3, (vh - 380) / 2.9)));
   const ledW = Math.round(handW * 1.1);
 
@@ -69,7 +71,7 @@ export function PliGame(props: MiniGameProps) {
       locked.current = true;
       const tricks = scoreRef.current;
       const isRecord = recordRef.current(tricks);
-      void finishRef.current(tricks, 0, () => (isRecord ? `Nouveau record : ${tricks} plis !` : undefined));
+      void finishRef.current(tricks, 0, () => (isRecord ? recordNote(`${tricks} plis !`) : undefined));
     }, Math.max(0, endsAt - Date.now()));
     setSecondsLeft(Math.max(0, Math.ceil((endsAt - Date.now()) / 1000)));
     return () => {
@@ -92,7 +94,9 @@ export function PliGame(props: MiniGameProps) {
     setLesson(null);
     setFeedback(null);
     scoreRef.current = 0;
+    streakRef.current = 0;
     if (await skill.start()) {
+      throwFeedback();
       locked.current = false;
       setEndsAt(Date.now() + PLI_DURATION_MS);
       nextRound();
@@ -103,8 +107,9 @@ export function PliGame(props: MiniGameProps) {
     if (!playing || locked.current) return;
     locked.current = true;
     if (index === round.winner) {
-      goodFeedback();
-      tapFeedback();
+      // Chaque pli d'une série sonne un cran plus haut.
+      goodFeedback(Math.min(streakRef.current, 12));
+      streakRef.current += 1;
       scoreRef.current += 1;
       skill.progress.current = { score: scoreRef.current, timeLeftMs: 0 };
       setScore(scoreRef.current);
@@ -114,6 +119,7 @@ export function PliGame(props: MiniGameProps) {
       later(nextRound, GOOD_MS);
     } else {
       badFeedback();
+      streakRef.current = 0;
       setStreak(0);
       setFeedback({ kind: "bad", index });
       const right = round.hand[round.winner];
@@ -162,7 +168,7 @@ export function PliGame(props: MiniGameProps) {
           <div key={`led-${deal}`} className={styles.pliLedCard}>
             <PlayCard card={toCard(round.led, `led-${deal}`)} w={ledW} />
           </div>
-          {playing && <b className={styles.pliScore} aria-label={`${score} plis`}>{score}</b>}
+          {playing && <b key={score} className={`${styles.pliScore}${score > 0 ? ` ${styles.pliScorePop}` : ""}${streak >= 3 ? ` ${styles.pliHot}` : ""}`} aria-label={`${score} plis`}>{score}</b>}
         </div>
         <div className={styles.pliHand} role="group" aria-label="Ta main">
           {round.hand.map((card, i) => {

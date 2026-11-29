@@ -29,6 +29,9 @@ export interface SfxPlayOptions {
   volume?: number;
   /** Variation aléatoire de hauteur ±pitchJitter (ex. 0.045 = ±4,5 %). */
   pitchJitter?: number;
+  /** Vitesse de lecture de base (0,5..2,5, défaut 1) : > 1 = plus aigu. Sert aux séries
+   *  qui montent d'un cran à chaque bon coup (mini-jeux). Le pitchJitter s'y ajoute. */
+  rate?: number;
   /** Panoramique stéréo (-1 gauche .. +1 droite, défaut 0). */
   pan?: number;
   /** Intervalle minimal entre deux déclenchements identiques (ms). */
@@ -426,8 +429,9 @@ class NjamboAudioEngine {
       source.buffer = buffer;
 
       const jitter = options.pitchJitter ?? 0;
-      if (jitter > 0) {
-        source.playbackRate.value = Math.max(0.5, 1 + (Math.random() * 2 - 1) * jitter);
+      const baseRate = Math.max(0.5, Math.min(2.5, options.rate ?? 1));
+      if (jitter > 0 || baseRate !== 1) {
+        source.playbackRate.value = Math.max(0.5, baseRate * (1 + (Math.random() * 2 - 1) * jitter));
       }
 
       const gain = ctx.createGain();

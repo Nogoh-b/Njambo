@@ -159,13 +159,15 @@ export interface BannerState {
   reward: Reward;
   title: string;
   note?: string;
+  /** Gros lot ou record : bandeau doré plus marqué. */
+  big?: boolean;
 }
 
 /** Bandeau de gain : s'affiche sous l'en-tête, ne bloque rien, se referme seul. */
 export function RewardBanner({ banner, onClose }: { banner: BannerState | null; onClose: () => void }) {
   useEffect(() => {
     if (!banner) return;
-    const id = window.setTimeout(onClose, 3_800);
+    const id = window.setTimeout(onClose, banner.big ? 4_600 : 3_800);
     return () => window.clearTimeout(id);
   }, [banner, onClose]);
   if (!banner) return null;
@@ -173,10 +175,10 @@ export function RewardBanner({ banner, onClose }: { banner: BannerState | null; 
   const stored = reward.type !== "nkap" && reward.type !== "cauris";
   return (
     <div className={styles.bannerSlot} role="status" aria-live="polite">
-      <button key={banner.id} data-nj-skin="none" type="button" className={styles.banner} onClick={onClose} aria-label={`Gagné : ${rewardLabel(reward)}. Fermer`}>
+      <button key={banner.id} data-nj-skin="none" type="button" className={`${styles.banner}${banner.big ? ` ${styles.bannerBig}` : ""}`} onClick={onClose} aria-label={`Gagné : ${rewardLabel(reward)}. Fermer`}>
         <span className={styles.bannerOrb}><Image src={rewardIconSrc(reward)} alt="" width={40} height={40} /></span>
         <span className={styles.bannerCopy}>
-          <small>{banner.title} · Gagné !</small>
+          <small>{banner.title} · {banner.big ? "Gros lot !" : "Gagné !"}</small>
           <strong>{rewardLabel(reward)}</strong>
           <em>{banner.note ?? (stored ? "Ajouté à Ma collection" : "Ajouté à ton portefeuille")}</em>
         </span>

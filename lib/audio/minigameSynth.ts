@@ -1,10 +1,12 @@
 "use client";
 
-/* ═══════════════ Tam-tams synthétisés (mini-jeu « Tam-tam du griot ») ═══════════════
-   Quatre tambours de hauteurs différentes, fabriqués à la volée en Web Audio :
-   une membrane (sinus dont la hauteur chute vite) + un claquement de bruit filtré.
-   Aucun fichier à charger, latence minimale, et le son passe par le bus SFX du
-   moteur audio : volume et coupure des effets des Réglages s'appliquent. */
+/* ═══════════════ Sons synthétisés des mini-jeux ═══════════════
+   - Tam-tams (« Tam-tam du griot ») : quatre tambours de hauteurs différentes,
+     une membrane (sinus dont la hauteur chute vite) + un claquement de bruit filtré ;
+   - grain de grattage (« Ticket à gratter ») : bruit filtré très court, dont la
+     force suit la vitesse du doigt.
+   Fabriqués à la volée en Web Audio : aucun fichier à charger, latence minimale,
+   et le son passe par le bus SFX du moteur audio (volume et coupure des Réglages). */
 
 import { audioEngine } from "@/lib/audio/AudioEngine";
 
@@ -68,6 +70,34 @@ export function playDrum(index: number, accent = 1): void {
     slap.stop(t + 0.08);
   } catch {
     // Contexte audio fermé ou refusé : on joue sans le son.
+  }
+}
+
+/** Grain de grattage : `intensity` ∈ [0, 1] (vitesse du doigt). À appeler au plus toutes les ~40 ms. */
+export function playScratchGrain(intensity: number): void {
+  const output = audioEngine.getSfxOutput();
+  if (!output) return;
+  const { ctx, bus } = output;
+  if (ctx.state !== "running") return;
+  const force = Math.max(0.15, Math.min(1, intensity));
+  const t = ctx.currentTime + 0.002;
+  try {
+    const grain = ctx.createBufferSource();
+    grain.buffer = noiseBuffer(ctx);
+    grain.playbackRate.value = 0.7 + Math.random() * 0.5;
+    const band = ctx.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = 2_600 + force * 2_400 + Math.random() * 600;
+    band.Q.value = 0.9;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.16 + force * 0.22, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    grain.connect(band).connect(gain).connect(bus);
+    grain.start(t);
+    grain.stop(t + 0.06);
+  } catch {
+    // Contexte audio indisponible : on gratte en silence.
   }
 }
 
