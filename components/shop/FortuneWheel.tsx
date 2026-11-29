@@ -6,7 +6,10 @@
      que le serveur tire le lot, puis décélération lente qui s'arrête EXACTEMENT
      sur la case du lot gagné.
    - L'aiguille bute sur chaque clou du disque et rebondit (ressort amorti).
-   - Tout est animé en `transform` (GPU) via requestAnimationFrame. */
+   - Tout est animé en `transform` (GPU) via requestAnimationFrame. Le disque est un SVG
+     posé dans son PROPRE calque HTML : c'est ce calque qui tourne. Le navigateur dessine
+     la roue une fois puis la fait tourner sur la carte graphique (avant, tourner un groupe
+     DANS le SVG faisait redessiner toute la roue à chaque image : saccades sur téléphone). */
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { WHEEL_REWARDS, type Reward } from "@/domain/catalog";
@@ -95,7 +98,7 @@ export const FortuneWheel = forwardRef<FortuneWheelHandle, FortuneWheelProps>(fu
   { animated = true, ready = false, onTick },
   ref,
 ) {
-  const discRef = useRef<SVGGElement>(null);
+  const discRef = useRef<HTMLDivElement>(null);
   const pointerRef = useRef<HTMLSpanElement>(null);
   const angleRef = useRef(0);
   const phaseRef = useRef<Phase>({ kind: "idle" });
@@ -272,7 +275,8 @@ export const FortuneWheel = forwardRef<FortuneWheelHandle, FortuneWheelProps>(fu
         ))}
       </div>
 
-      {/* ── Disque : la SEULE partie qui tourne ── */}
+      {/* ── Disque : la SEULE partie qui tourne (son calque entier tourne, sans être redessiné) ── */}
+      <div ref={discRef} className={styles.discLayer}>
       <svg className={styles.discSvg} viewBox="-110 -110 220 220" role="img" aria-label="Roue des retrouvailles : 100 Nkap, ticket bronze, 250 Nkap, énergie 1 h, 5 cauris, livre normal">
         <defs>
           <radialGradient id="fw-shade" cx="50%" cy="50%" r="50%">
@@ -294,7 +298,7 @@ export const FortuneWheel = forwardRef<FortuneWheelHandle, FortuneWheelProps>(fu
           ))}
         </defs>
 
-        <g ref={discRef} className={styles.disc}>
+        <g className={styles.disc}>
           {WHEEL_ORDER.map((catalogIndex, i) => {
             const style = SEGMENT_STYLE[i];
             const [line1, line2] = SEGMENT_LABEL[i];
@@ -311,10 +315,6 @@ export const FortuneWheel = forwardRef<FortuneWheelHandle, FortuneWheelProps>(fu
               </g>
             );
           })}
-          {/* Mise en valeur de la case gagnante */}
-          {winner !== null && (
-            <path d={wedgePath(winner, 91)} className={styles.winGlow} />
-          )}
           {/* Clous : à chaque bord de case et au milieu */}
           {Array.from({ length: WHEEL_ORDER.length * 2 }, (_, i) => {
             const [x, y] = polar(86, i * PEG_STEP + SEGMENT_DEG / 2);
@@ -322,19 +322,31 @@ export const FortuneWheel = forwardRef<FortuneWheelHandle, FortuneWheelProps>(fu
           })}
           <circle r="91" fill="url(#fw-shade)" pointerEvents="none" />
         </g>
-
-        {/* Reflet fixe (ne tourne pas : la lumière vient d'en haut) */}
-        <circle r="91" fill="url(#fw-gloss)" pointerEvents="none" />
-        {/* Moyeu fixe */}
-        <circle r="17" fill="url(#fw-brass)" stroke="#5c3608" strokeWidth="1.5" />
-        <circle r="10" fill="#2a1606" />
-        <circle r="5" fill="url(#fw-brass)" />
         <defs>
           <linearGradient id="fw-brass-disc" x1="0" y1="-1" x2="0" y2="1">
             <stop offset="0%" stopColor="#fff3c4" />
             <stop offset="100%" stopColor="#b9801c" />
           </linearGradient>
         </defs>
+      </svg>
+      </div>
+
+      {/* ── Case gagnante : halo dans son propre calque, tourné comme le disque à l'arrêt. Il pulse
+             (opacité du calque) sans faire redessiner la roue. ── */}
+      {winner !== null && (
+        <div className={styles.winLayer} style={{ transform: `rotate(${angleRef.current}deg)` }} aria-hidden="true">
+          <svg className={styles.discSvg} viewBox="-110 -110 220 220">
+            <path d={wedgePath(winner, 91)} className={styles.winGlow} />
+          </svg>
+        </div>
+      )}
+
+      {/* ── Reflet et moyeu fixes, par-dessus le disque (la lumière vient d'en haut) ── */}
+      <svg className={styles.hubSvg} viewBox="-110 -110 220 220" aria-hidden="true">
+        <circle r="91" fill="url(#fw-gloss)" pointerEvents="none" />
+        <circle r="17" fill="url(#fw-brass)" stroke="#5c3608" strokeWidth="1.5" />
+        <circle r="10" fill="#2a1606" />
+        <circle r="5" fill="url(#fw-brass)" />
       </svg>
 
       {/* ── Aiguille fixe (pivote sur son axe quand un clou la pousse) ── */}

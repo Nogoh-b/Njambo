@@ -6,6 +6,39 @@
   place-items: center;
   padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
   background: radial-gradient(circle at 50% 42%, rgba(7, 29, 23, 0.84), rgba(2, 8, 7, 0.94));
+  animation: backdropIn 180ms ease-out both;
+}
+
+/* Entrée / sortie en CSS (opacité + transform uniquement) : jouées par la carte graphique,
+   elles démarrent dès la 1re image même si le fil principal construit encore le contenu.
+   La courbe d'entrée dépasse légèrement la cible, comme le ressort d'origine. */
+.dialog { animation: modalIn 380ms cubic-bezier(0.2, 1.22, 0.36, 1) both; }
+
+.leaving { animation: backdropOut 170ms ease-in both; pointer-events: none; }
+.leaving .dialog { animation: modalOut 170ms ease-in both; }
+
+.still,
+.still .dialog { animation: none; }
+
+@keyframes backdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes backdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes modalIn {
+  from { opacity: 0; transform: translateY(22px) scale(0.91); }
+  45% { opacity: 1; }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes modalOut {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(12px) scale(0.95); }
 }
 
 .dialog {
@@ -170,6 +203,9 @@
   .openSheen {
     display: none;
   }
+
+  .backdrop,
+  .dialog { animation: none; }
 
   .backdrop {
     backdrop-filter: none;

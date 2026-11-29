@@ -22,7 +22,8 @@
 }
 
 .frame,
-.discSvg {
+.discSvg,
+.hubSvg {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -30,11 +31,16 @@
   overflow: visible;
 }
 
-/* Le disque tourne autour du centre du viewBox (0,0). */
-.disc {
-  transform-origin: 0 0;
-  transform-box: view-box;
+.hubSvg { pointer-events: none; }
+
+/* Calque du disque : c'est LUI qui tourne (rotation sur la carte graphique, sans redessin).
+   Le centre du calque est le centre du viewBox (0,0) du disque. */
+.discLayer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .amount {
@@ -57,13 +63,21 @@
   stroke-width: 0.6;
 }
 
-/* Case gagnante : halo doré qui pulse (opacité uniquement). */
+/* Case gagnante : halo doré qui pulse. Le halo vit dans son propre calque (.winLayer) et c'est
+   l'opacité du calque qui pulse : la roue n'est pas redessinée pendant ce temps. */
 .winGlow {
   fill: rgba(255, 236, 160, 0.34);
   stroke: #fff2b8;
   stroke-width: 2.5;
-  animation: winPulse 0.55s ease-in-out 4 alternate both;
   pointer-events: none;
+}
+
+.winLayer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+  animation: winPulse 0.55s ease-in-out 4 alternate both;
 }
 
 @keyframes winPulse {
@@ -124,13 +138,13 @@
 }
 
 .still .bulb,
-.still .winGlow {
+.still .winLayer {
   animation: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bulb,
-  .winGlow {
+  .winLayer {
     animation: none !important;
   }
 }
