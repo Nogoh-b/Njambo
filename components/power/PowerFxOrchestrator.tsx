@@ -11,12 +11,10 @@
    du script sont rejoués depuis `activation.resolved` (source de vérité
    calculée par le moteur — identique pour tous les clients). */
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { launchStyle, screenLaunchTarget } from "@/components/power/powerLaunch";
 import { PowerChargeLayer, type PowerCharge } from "@/components/power/PowerChargeLayer";
 import { GAME_CONFIG } from "@/config/gameConfig";
-import dynamic from "next/dynamic";
-import { loadPowerParticles } from "@/lib/scenePreload";
 import { PowerCardView } from "@/components/power/PowerCardView";
 import {
   PowerParticleLayer,
@@ -49,12 +47,103 @@ import type {
 } from "@/engine/power/types";
 import type { Card, GameState, PowerCardActivation, PowerCardId } from "@/types/game";
 
-const PowerParticles = dynamic(loadPowerParticles, { ssr: false });
-
 type PowerTone = PowerFxTone;
 /** Couleur du dôme qui éclate au blocage, selon le ton de la carte protectrice. */
 const BLOCK_COLORS: Record<string, string> = { gold: "#f2bb45", teal: "#1de4be", pink: "#ff5b82", cobalt: "#6fa8ff" };
 type ReactionTone = "gold" | "teal" | "pink";
+
+const POWER_BURST_PALETTES: Record<PowerTone, readonly string[]> = {
+  gold: ["#f2bb45", "#fff3cc", "#ff9e2c"],
+  pink: ["#ff5b82", "#ffd2de", "#ff8da8"],
+  teal: ["#1de4be", "#c9fff4", "#38bdf8"],
+  cobalt: ["#6fa8ff", "#d9e8ff", "#38bdf8"],
+};
+
+/** Salve Canvas 2D légère (0 dépendance tsparticles) : éclate au lancement d'un pouvoir puis s'arrête d'elle-même. */
+const PowerBurstCanvas = memo(function PowerBurstCanvas({
+  tone,
+  balanced,
+  zIndex = 261,
+}: {
+  tone: PowerTone;
+  balanced: boolean;
+  zIndex?: number;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || typeof window === "undefined") return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, balanced ? 1.25 : 1.5);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const palette = POWER_BURST_PALETTES[tone] ?? POWER_BURST_PALETTES.gold;
+    const count = balanced ? 24 : 38;
+    const cx = w / 2;
+    const cy = h / 2;
+    const maxR = Math.min(w, h) * 0.42;
+    const particles = Array.from({ length: count }, (_, i) => {
+      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const speed = maxR * (0.55 + Math.random() * 0.95);
+      return {
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        r: 2 + Math.random() * 3.2,
+        color: palette[i % palette.length]!,
+        life: 0.72 + Math.random() * 0.42,
+        age: 0,
+      };
+    });
+
+    let rafId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+      last = now;
+      ctx.clearRect(0, 0, w, h);
+      let alive = 0;
+      for (const p of particles) {
+        p.age += dt;
+        if (p.age >= p.life) continue;
+        alive += 1;
+        const progress = p.age / p.life;
+        const drag = Math.pow(0.24, dt);
+        p.vx *= drag;
+        p.vy *= drag;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt + 28 * dt;
+        const alpha = progress < 0.14 ? progress / 0.14 : Math.max(0, 1 - (progress - 0.14) / 0.86);
+        const radius = p.r * (1 - progress * 0.45);
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      if (alive > 0) rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [balanced, tone]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      style={{ position: "absolute", inset: 0, width: "100%", height: "100%", zIndex, pointerEvents: "none" }}
+    />
+  );
+});
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const afterNextPaint = () =>
@@ -1121,11 +1210,10 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
           }}
         >
           {!deps.liteMotion && (
-            <PowerParticles
-              variant="power"
+            <PowerBurstCanvas
               tone={powerFx.tone}
               zIndex={261}
-              intensity={deps.balancedMotion ? "balanced" : "full"}
+              balanced={deps.balancedMotion}
             />
           )}
         </div>

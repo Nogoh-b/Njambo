@@ -2271,12 +2271,10 @@ html[data-gxe-active] .njb--solid {
   font: inherit;
   text-align: left;
   box-shadow: 0 9px 18px rgba(0, 0, 0, 0.42);
-  will-change: transform, opacity;
   transition:
     transform 240ms cubic-bezier(0.22, 0.88, 0.28, 1),
     opacity 190ms ease,
-    box-shadow 190ms ease,
-    filter 190ms ease;
+    box-shadow 190ms ease;
 }
 
 .nj-playcard-glow {
@@ -2800,7 +2798,6 @@ html[data-gxe-active] .njb--solid {
   background:
     conic-gradient(from 0deg, transparent 0 18deg, rgba(242, 187, 69, 0.42) 18deg 34deg, transparent 34deg 72deg),
     radial-gradient(circle, rgba(242, 187, 69, 0.16), transparent 68%);
-  filter: blur(0.2px);
   animation: activeSeatHalo 2.4s linear infinite;
 }
 
@@ -2885,7 +2882,6 @@ html[data-gxe-active] .njb--solid {
 .nj-recommended-card {
   position: relative;
   z-index: 120 !important;
-  filter: drop-shadow(0 0 14px rgba(16, 183, 166, 0.48));
   animation: recommendedCardPulse 1.05s ease-in-out infinite;
 }
 
@@ -2904,7 +2900,6 @@ html[data-gxe-active] .njb--solid {
 .nj-swapped-card {
   position: relative;
   z-index: 120 !important;
-  filter: drop-shadow(0 0 14px rgba(242, 187, 69, 0.55));
   animation: recommendedCardPulse 1.05s ease-in-out infinite;
 }
 
@@ -2942,7 +2937,6 @@ html[data-gxe-active] .njb--solid {
 .nj-locked-card {
   position: relative;
   z-index: 120 !important;
-  filter: drop-shadow(0 0 14px rgba(216, 60, 104, 0.55)) saturate(0.8);
 }
 
 .nj-locked-card::after {
@@ -2959,7 +2953,6 @@ html[data-gxe-active] .njb--solid {
 .nj-boosted-card {
   position: relative;
   z-index: 120 !important;
-  filter: drop-shadow(0 0 14px rgba(49, 84, 212, 0.6));
   animation: recommendedCardPulse 1.05s ease-in-out infinite;
 }
 

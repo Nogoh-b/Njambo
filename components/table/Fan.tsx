@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { GAME_CONFIG } from "@/config/gameConfig";
 import { MotionCard } from "@/components/cards/MotionCard";
 import type { DealOrigin } from "@/components/cards/PlayCard";
@@ -8,7 +8,7 @@ import { useRegisterZone, type HandHighlightStyle, type ZoneKey } from "@/compon
 import { angleFromDeckToHand, shortestAngleDelta } from "@/components/table/zones/deckAim";
 import { elementCenter, elementScale } from "@/components/table/zones/zonePose";
 import { fanPose, fanRestLift } from "@/engine/anim/v2/pose";
-import type { PanInfo } from "motion/react";
+import type { MotionProps, PanInfo } from "motion/react";
 import type { Card } from "@/types/game";
 import styles from "./Fan.module.css";
 
@@ -69,6 +69,118 @@ const HIGHLIGHT_CLASS: Record<HandHighlightStyle, string> = {
   locked: "nj-locked-card",
   boosted: "nj-boosted-card",
 };
+
+const TAP_ONLY_ANIM: MotionProps = { whileTap: { scale: 1.04 } };
+
+interface FanCardProps {
+  card: Card;
+  index: number;
+  w: number;
+  faceUp: boolean;
+  selectable: boolean;
+  playable: boolean;
+  draggable: boolean;
+  cardClassName?: string;
+  rot: number;
+  lift: number;
+  dim: boolean;
+  isCollapsed: boolean;
+  isHidden: boolean;
+  shiftX: number;
+  reflowTransition?: string;
+  dealDelay: number | null;
+  dealDuration: number;
+  dealOrigin: DealOrigin | null;
+  onPick?: (cardIdx: number) => void;
+  onCardClick: (cardIdx: number) => void;
+  onDragActive?: (active: boolean) => void;
+  getDropRect?: () => DOMRect | null;
+}
+
+const FanCard = memo(function FanCard({
+  card,
+  index,
+  w,
+  faceUp,
+  selectable,
+  playable,
+  draggable,
+  cardClassName,
+  rot,
+  lift,
+  dim,
+  isCollapsed,
+  isHidden,
+  shiftX,
+  reflowTransition,
+  dealDelay,
+  dealDuration,
+  dealOrigin,
+  onPick,
+  onCardClick,
+  onDragActive,
+  getDropRect,
+}: FanCardProps) {
+  const handleTap = useCallback(() => {
+    if (selectable && onPick) onPick(index);
+    else if (playable) onCardClick(index);
+  }, [index, onCardClick, onPick, playable, selectable]);
+
+  const cardStyle = useMemo<CSSProperties>(
+    () => ({
+      marginLeft: index === 0 ? 0 : -(w * 0.5),
+      translate: shiftX !== 0 ? `${shiftX}px 0` : undefined,
+      visibility: isHidden ? "hidden" : "visible",
+      pointerEvents: isCollapsed ? "none" : undefined,
+      transition: reflowTransition,
+      ...(!faceUp ? { "--opp-idx": index } : {}),
+    } as CSSProperties),
+    [faceUp, index, isCollapsed, isHidden, reflowTransition, shiftX, w],
+  );
+
+  const anim = useMemo<MotionProps | undefined>(() => {
+    if (draggable) {
+      return {
+        drag: true,
+        dragSnapToOrigin: true,
+        dragElastic: 0.45,
+        whileHover: { y: -w * 0.16, scale: 1.05 },
+        whileTap: { scale: 1.04 },
+        whileDrag: { scale: 1.14, zIndex: 200 },
+        onDragStart: () => onDragActive?.(true),
+        onDragEnd: (_e: unknown, info: PanInfo) => {
+          onDragActive?.(false);
+          const r = getDropRect?.();
+          const swipedUp = info.offset.y < -62;
+          if (swipedUp || (r && pointInside(info.point, r))) {
+            onCardClick(index);
+          }
+        },
+      };
+    }
+    return playable ? TAP_ONLY_ANIM : undefined;
+  }, [draggable, getDropRect, index, onCardClick, onDragActive, playable, w]);
+
+  return (
+    <MotionCard
+      className={cardClassName}
+      academyCard={faceUp ? card.id : undefined}
+      card={card}
+      hidden={!faceUp}
+      w={w}
+      rot={rot}
+      lift={lift}
+      dim={dim}
+      glow={playable}
+      onClick={selectable || playable ? handleTap : undefined}
+      dealDelay={dealDelay}
+      dealDuration={dealDuration}
+      dealOrigin={dealOrigin}
+      style={cardStyle}
+      anim={anim}
+    />
+  );
+});
 
 interface HandHighlight {
   style: HandHighlightStyle;
@@ -332,18 +444,11 @@ export const Fan = memo(function Fan({
     >
       {cards.map((card, ci) => {
         const selectable = selection ? selection.filter(card, ci) : false;
-        const playable = selection ? selectable : faceUp && legal?.includes(ci);
-        const draggable = !selection && !!playable && motionOn && !dealing;
+        const playable = selection ? selectable : Boolean(faceUp && legal?.includes(ci));
+        const draggable = !selection && playable && motionOn && !dealing;
         const highlighted =
           highlight != null &&
           (highlight.cardIdx === ci || (highlight.cardIds?.includes(card.id) ?? false));
-        const handleTap = selection
-          ? selectable
-            ? () => selection.onPick(ci)
-            : undefined
-          : playable
-            ? () => onCardClick(ci)
-            : undefined;
         const isCollapsed = collapsed.ids.has(card.id);
         const slotIdx = isCollapsed ? Math.min(visibleCursor, Math.max(0, visibleCount - 1)) : visibleCursor++;
         const shiftX = isCollapsed ? 0 : ((slotIdx - ci) - (totalSlots - cards.length) / 2) * (w * 0.5);
@@ -360,53 +465,33 @@ export const Fan = memo(function Fan({
           highlighted ? HIGHLIGHT_CLASS[highlight.style] : "",
           oppCardClass ?? "",
         ].filter(Boolean).join(" ") || undefined;
+        const isHidden = isCollapsed || hiddenIndexes.has(ci) || tempHidden.has(card.id);
+        const reflowTransition = !dealing && isReflowing ? `translate ${reflowDurationMs}ms cubic-bezier(.22,1,.36,1)` : undefined;
         return (
-          <MotionCard
+          <FanCard
             key={card.id}
-            className={cardClassName}
-            academyCard={faceUp ? card.id : undefined}
             card={card}
-            hidden={!faceUp}
+            index={ci}
             w={w}
+            faceUp={faceUp}
+            selectable={selectable}
+            playable={playable}
+            draggable={draggable}
+            cardClassName={cardClassName}
             rot={(slotIdx - c) * 8}
             lift={playable ? -w * 0.24 : Math.pow(Math.abs(slotIdx - c), 1.5) * 4}
             dim={(faceUp && ((selection != null && !selectable) || (selection == null && legal != null && !playable))) || (dimKeep != null && !dimKeep.has(card.id))}
-            glow={!!playable}
-            onClick={handleTap}
+            isCollapsed={isCollapsed}
+            isHidden={isHidden}
+            shiftX={shiftX}
+            reflowTransition={reflowTransition}
             dealDelay={dealing ? dealOffsetMs + (dealLaunchMs?.[ci] ?? (ci * playerCount + seatIdx) * (dealStepMs ?? dealPerCardMs)) : null}
             dealDuration={dealFlightMs}
             dealOrigin={dealing ? (dealOrigins?.[ci] ?? null) : null}
-            style={{
-              marginLeft: ci === 0 ? 0 : -(w * 0.5),
-              translate: shiftX !== 0 ? `${shiftX}px 0` : undefined,
-              visibility: isCollapsed || hiddenIndexes.has(ci) || tempHidden.has(card.id) ? "hidden" : "visible",
-              pointerEvents: isCollapsed ? "none" : undefined,
-              transition: !dealing && isReflowing ? `translate ${reflowDurationMs}ms cubic-bezier(.22,1,.36,1)` : undefined,
-              ...(!faceUp ? { "--opp-idx": ci } : {}),
-            } as CSSProperties}
-            anim={
-              draggable
-                ? {
-                    drag: true,
-                    dragSnapToOrigin: true,
-                    dragElastic: 0.45,
-                    whileHover: { y: -w * 0.16, scale: 1.05 },
-                    whileTap: { scale: 1.04 },
-                    whileDrag: { scale: 1.14, zIndex: 200 },
-                    onDragStart: () => onDragActive?.(true),
-                    onDragEnd: (_e: unknown, info: PanInfo) => {
-                      onDragActive?.(false);
-                      const r = getDropRect?.();
-                      const swipedUp = info.offset.y < -62;
-                      if (swipedUp || (r && pointInside(info.point, r))) {
-                        onCardClick(ci);
-                      }
-                    },
-                  }
-                : playable
-                  ? { whileTap: { scale: 1.04 } }
-                  : undefined
-            }
+            onPick={selection?.onPick}
+            onCardClick={onCardClick}
+            onDragActive={onDragActive}
+            getDropRect={getDropRect}
           />
         );
       })}

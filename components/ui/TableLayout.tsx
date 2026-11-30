@@ -2,6 +2,7 @@
 
 import {
   forwardRef,
+  memo,
   type ButtonHTMLAttributes,
   type CSSProperties,
   type HTMLAttributes,
@@ -136,7 +137,7 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
   );
 });
 
-export function TableSurface({
+export const TableSurface = memo(function TableSurface({
   inset,
   ceremony = false,
   finalTrick = false,
@@ -205,17 +206,17 @@ export function TableSurface({
       </div>
     </div>
   );
-}
+});
 
-export function TableStatusBar({ children, ariaLabel = "État de la manche" }: TableStatusBarProps) {
+export const TableStatusBar = memo(function TableStatusBar({ children, ariaLabel = "État de la manche" }: TableStatusBarProps) {
   return (
     <header className={styles.statusBar} aria-label={ariaLabel}>
       {children}
     </header>
   );
-}
+});
 
-export function TableStatusMessage({ children, urgent = false }: TableStatusMessageProps) {
+export const TableStatusMessage = memo(function TableStatusMessage({ children, urgent = false }: TableStatusMessageProps) {
   return (
     <div
       className={styles.statusMessage}
@@ -226,18 +227,18 @@ export function TableStatusMessage({ children, urgent = false }: TableStatusMess
       {children}
     </div>
   );
-}
+});
 
 /** Une seule sortie vocale pour les moments transitoires, même si les effets sont coupés. */
-export function TableLiveRegion({ message }: TableLiveRegionProps) {
+export const TableLiveRegion = memo(function TableLiveRegion({ message }: TableLiveRegionProps) {
   return (
     <p className={styles.liveRegion} role="status" aria-live="polite" aria-atomic="true">
       {message}
     </p>
   );
-}
+});
 
-export function TableMenuButton({ label, className, children, ...props }: TableMenuButtonProps) {
+export const TableMenuButton = memo(function TableMenuButton({ label, className, children, ...props }: TableMenuButtonProps) {
   return (
     <button
       {...props}
@@ -249,9 +250,9 @@ export function TableMenuButton({ label, className, children, ...props }: TableM
       {children}
     </button>
   );
-}
+});
 
-export function TableTurnStatus({ children, bottomOffset, motionEnabled }: TableTurnStatusProps) {
+export const TableTurnStatus = memo(function TableTurnStatus({ children, bottomOffset, motionEnabled }: TableTurnStatusProps) {
   return (
     <div
       className={cx(styles.turnStatus, "nj-turn-prompt", motionEnabled && styles.turnStatusMotion)}
@@ -263,9 +264,9 @@ export function TableTurnStatus({ children, bottomOffset, motionEnabled }: Table
       {children}
     </div>
   );
-}
+});
 
-export function TablePowerTray({
+export const TablePowerTray = memo(function TablePowerTray({
   children,
   ariaLabel = "Cartes pouvoir",
   bottomOffset,
@@ -284,4 +285,4 @@ export function TablePowerTray({
       {children}
     </div>
   );
-}
+});

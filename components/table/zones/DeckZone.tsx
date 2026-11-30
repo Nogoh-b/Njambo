@@ -60,6 +60,8 @@ export class DeckMotionStore {
 
   getSnapshot = () => this.snapshot;
 
+  getStage = () => this.snapshot.stage;
+
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

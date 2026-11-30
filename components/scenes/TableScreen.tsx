@@ -208,10 +208,9 @@ interface ReactionBubble {
   emoji: string;
 }
 
-/** Chorégraphie de tour : montée en surbrillance avant de jouer, puis sortie
- *  complète de surbrillance avant de passer le tour au joueur suivant. */
-const TURN_SPOTLIGHT_IN_MS = 400;
-const TURN_SPOTLIGHT_OUT_MS = 420;
+/** Chorégraphie de tour : pause courte de sortie avant de passer la main au joueur suivant
+ *  (les cartes du joueur répondent immédiatement au clic sans fenêtre morte). */
+const TURN_SPOTLIGHT_OUT_MS = 200;
 
 interface TurnSpotlight {
   seatIdx: number | null;
@@ -460,21 +459,103 @@ class HypeStore {
   }
 }
 
+interface TableOverlaySnapshot {
+  banner: string;
+  tableReaction: TableReaction | null;
+  goldFlash: boolean;
+  tableAnnouncement: string;
+  powerTintColor: string | null;
+}
+
+/** Store externe pour les overlays transitoires (bannière, réaction de tour, flash or,
+ *  teinte d'ambiance, région live) : évite 4 à 6 re-rendus complets de TableScreen à chaque pli. */
+class TableOverlayStore {
+  private snapshot: TableOverlaySnapshot = {
+    banner: "",
+    tableReaction: null,
+    goldFlash: false,
+    tableAnnouncement: "",
+    powerTintColor: null,
+  };
+  private readonly listeners = new Set<() => void>();
+
+  getSnapshot = () => this.snapshot;
+  getBanner = () => this.snapshot.banner;
+  getTableReaction = () => this.snapshot.tableReaction;
+  getGoldFlash = () => this.snapshot.goldFlash;
+  getTableAnnouncement = () => this.snapshot.tableAnnouncement;
+  getPowerTintColor = () => this.snapshot.powerTintColor;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  private emit(next: TableOverlaySnapshot) {
+    this.snapshot = next;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  setBanner = (banner: string) => {
+    if (this.snapshot.banner === banner) return;
+    this.emit({ ...this.snapshot, banner });
+  };
+
+  setTableReaction = (tableReaction: TableReaction | null) => {
+    if (this.snapshot.tableReaction === tableReaction) return;
+    this.emit({ ...this.snapshot, tableReaction });
+  };
+
+  setGoldFlash = (goldFlash: boolean) => {
+    if (this.snapshot.goldFlash === goldFlash) return;
+    this.emit({ ...this.snapshot, goldFlash });
+  };
+
+  setTableAnnouncement = (tableAnnouncement: string) => {
+    if (this.snapshot.tableAnnouncement === tableAnnouncement) return;
+    this.emit({ ...this.snapshot, tableAnnouncement });
+  };
+
+  setPowerTintColor = (powerTintColor: string | null) => {
+    if (this.snapshot.powerTintColor === powerTintColor) return;
+    this.emit({ ...this.snapshot, powerTintColor });
+  };
+
+  clearVisuals = () => {
+    if (
+      !this.snapshot.banner
+      && !this.snapshot.tableReaction
+      && !this.snapshot.goldFlash
+      && !this.snapshot.powerTintColor
+    ) {
+      return;
+    }
+    this.emit({
+      ...this.snapshot,
+      banner: "",
+      tableReaction: null,
+      goldFlash: false,
+      powerTintColor: null,
+    });
+  };
+}
+
 const TableBanner = memo(function TableBanner({
   deckStore,
-  banner,
+  overlayStore,
   isGameEnded,
   portrait,
   motionEnabled,
 }: {
   deckStore: DeckMotionStore;
-  banner: string;
+  overlayStore: TableOverlayStore;
   isGameEnded: boolean;
   portrait: boolean;
   motionEnabled: boolean;
 }) {
-  const deckMotion = useSyncExternalStore(deckStore.subscribe, deckStore.getSnapshot, deckStore.getSnapshot);
-  const text = banner || (deckMotion.stage === "shuffling" ? "Mélange des cartes…" : "");
+  const deckStage = useSyncExternalStore(deckStore.subscribe, deckStore.getStage, deckStore.getStage);
+  const banner = useSyncExternalStore(overlayStore.subscribe, overlayStore.getBanner, overlayStore.getBanner);
+  const text = banner || (deckStage === "shuffling" ? "Mélange des cartes…" : "");
   if (isGameEnded || !text) return null;
   return (
     <div
@@ -493,6 +574,65 @@ const TableBanner = memo(function TableBanner({
       <Chip strong style={{ fontSize: 13, padding: "8px 18px" }}>
         {text}
       </Chip>
+    </div>
+  );
+});
+
+const TableGoldFlashHost = memo(function TableGoldFlashHost({
+  overlayStore,
+  enabled,
+}: {
+  overlayStore: TableOverlayStore;
+  enabled: boolean;
+}) {
+  const goldFlash = useSyncExternalStore(overlayStore.subscribe, overlayStore.getGoldFlash, overlayStore.getGoldFlash);
+  if (!enabled || !goldFlash) return null;
+  return (
+    <div
+      className="gold-flash-overlay"
+      style={{
+        position: "absolute",
+        inset: 0,
+        borderRadius: "inherit",
+      }}
+    />
+  );
+});
+
+const TableLiveRegionHost = memo(function TableLiveRegionHost({
+  overlayStore,
+}: {
+  overlayStore: TableOverlayStore;
+}) {
+  const message = useSyncExternalStore(
+    overlayStore.subscribe,
+    overlayStore.getTableAnnouncement,
+    overlayStore.getTableAnnouncement,
+  );
+  return <TableLiveRegion message={message} />;
+});
+
+const TableReactionHost = memo(function TableReactionHost({
+  overlayStore,
+  enabled,
+}: {
+  overlayStore: TableOverlayStore;
+  enabled: boolean;
+}) {
+  const tableReaction = useSyncExternalStore(
+    overlayStore.subscribe,
+    overlayStore.getTableReaction,
+    overlayStore.getTableReaction,
+  );
+  if (!enabled || !tableReaction) return null;
+  return (
+    <div
+      key={tableReaction.key}
+      className={`nj-table-reaction nj-table-reaction-${tableReaction.tone}`}
+      aria-hidden="true"
+    >
+      <span>{tableReaction.label}</span>
+      {tableReaction.detail && <small>{tableReaction.detail}</small>}
     </div>
   );
 });
@@ -537,10 +677,10 @@ const TableFxCanvasHost = memo(function TableFxCanvasHost({
 
 const TableAmbianceHost = memo(function TableAmbianceHost({
   hypeStore,
+  overlayStore,
   showParallax,
   showMood,
   mood,
-  powerTintColor,
   showChipStack,
   pot,
   trickNo,
@@ -552,10 +692,10 @@ const TableAmbianceHost = memo(function TableAmbianceHost({
   onRafale,
 }: {
   hypeStore: HypeStore;
+  overlayStore: TableOverlayStore;
   showParallax: boolean;
   showMood: boolean;
   mood: TableMood;
-  powerTintColor: string | null;
   showChipStack: boolean;
   pot: number;
   trickNo: number;
@@ -567,6 +707,11 @@ const TableAmbianceHost = memo(function TableAmbianceHost({
   onRafale: () => void;
 }) {
   const hype = useSyncExternalStore(hypeStore.subscribe, hypeStore.getSnapshot, hypeStore.getSnapshot);
+  const powerTintColor = useSyncExternalStore(
+    overlayStore.subscribe,
+    overlayStore.getPowerTintColor,
+    overlayStore.getPowerTintColor,
+  );
   return (
     <TableAmbiance
       showParallax={showParallax}
@@ -827,11 +972,14 @@ export function TableScreen({
   const setReactionBubbles = transientStore.setReactionBubbles;
   const [roundIntro, setRoundIntro] = useState(false);
   const [momentOverlay, setMomentOverlay] = useState<MomentOverlay | null>(null);
-  const [tableReaction, setTableReaction] = useState<TableReaction | null>(null);
-  const [tableAnnouncement, setTableAnnouncement] = useState("");
-  const [goldFlash, setGoldFlash] = useState(false);
+  const overlayStoreRef = useRef<TableOverlayStore | null>(null);
+  if (!overlayStoreRef.current) overlayStoreRef.current = new TableOverlayStore();
+  const overlayStore = overlayStoreRef.current;
+  const setTableReaction = overlayStore.setTableReaction;
+  const setTableAnnouncement = overlayStore.setTableAnnouncement;
+  const setGoldFlash = overlayStore.setGoldFlash;
+  const setBanner = overlayStore.setBanner;
   const [screenEffect] = useState<"win" | "lose" | null>(null);
-  const [banner, setBanner] = useState("");
   const [powerChoiceConfirm, setPowerChoiceConfirm] = useState<PowerChoiceState | null>(null);
   /* Confirmation avant de quitter une partie EN COURS (abandon + retour menu). */
   const [confirmQuit, setConfirmQuit] = useState(false);
@@ -981,12 +1129,14 @@ export function TableScreen({
   const premiumFxAllowed = motionLevel === "full";
   const trickComplete = n > 0 && trickPlays.length >= n;
   const isYourTurn = !isGameEnded && phase === "turns" && !trickComplete && turnIdx === 0;
+  const isYourTurnRef = useRef(isYourTurn);
+  isYourTurnRef.current = isYourTurn;
   const spotlightSeatIdx =
     !isGameEnded && (spotlight.phase === "entering" || spotlight.phase === "ready")
       ? spotlight.seatIdx
       : null;
   const isYourTurnReady =
-    isYourTurn && (!motionEnabled || (spotlight.seatIdx === 0 && spotlight.phase === "ready"));
+    isYourTurn && (!motionEnabled || spotlightSeatIdx === 0);
   const isYourTurnReadyRef = useRef(isYourTurnReady);
   isYourTurnReadyRef.current = isYourTurnReady;
   /** À ton tour, une carte Pouvoir dont la condition n'est pas remplie est grisée, avec sa raison (ex. Cri du Chef hors lancement). */
@@ -1069,25 +1219,22 @@ export function TableScreen({
     setSpotlight({ seatIdx: null, phase: "exiting" });
     spotlightTimerRef.current = setTimeout(() => {
       spotlightTimerRef.current = null;
-      setSpotlight((cur) => (cur.phase === "exiting" ? { seatIdx: null, phase: "idle" } : cur));
+      setSpotlight((cur) => {
+        if (cur.phase !== "exiting") return cur;
+        const gs = gameStateRef.current;
+        const count = gs?.players.length ?? 0;
+        const done = count > 0 && (gs?.trickPlays.length ?? 0) >= count;
+        if (!pausedRef.current && gs?.phase === "turns" && !done && !animatingRef.current && gs.turnIdx >= 0 && gs.turnIdx < count) {
+          return { seatIdx: gs.turnIdx, phase: "ready" };
+        }
+        return { seatIdx: null, phase: "idle" };
+      });
     }, TURN_SPOTLIGHT_OUT_MS);
   }, [clearSpotlightTimer]);
 
   const beginSpotlightEnter = useCallback((seatIdx: number) => {
     clearSpotlightTimer();
-    if (!animationsOnRef.current) {
-      setSpotlight({ seatIdx, phase: "ready" });
-      return;
-    }
-    setSpotlight({ seatIdx, phase: "entering" });
-    spotlightTimerRef.current = setTimeout(() => {
-      spotlightTimerRef.current = null;
-      setSpotlight((cur) =>
-        cur.seatIdx === seatIdx && cur.phase === "entering"
-          ? { seatIdx, phase: "ready" }
-          : cur,
-      );
-    }, TURN_SPOTLIGHT_IN_MS);
+    setSpotlight((cur) => (cur.seatIdx === seatIdx && cur.phase === "ready" ? cur : { seatIdx, phase: "ready" }));
   }, [clearSpotlightTimer]);
 
   const beginSpotlightExitRef = useRef(beginSpotlightExit);
@@ -1253,8 +1400,8 @@ export function TableScreen({
   const handleUpdateBalance = useCallback(() => {}, []);
 
   const handleBanner = useCallback((text: string) => {
-    setBanner(text);
-  }, []);
+    overlayStore.setBanner(text);
+  }, [overlayStore]);
 
   /* Précharge GSAP dès que les animations sont actives (client-only). */
   useEffect(() => {
@@ -1378,28 +1525,43 @@ export function TableScreen({
     duration = MOMENT_DEFAULT_MS,
   ) => {
     if (pausedRef.current) return;
-    setTableAnnouncement(formatGameAnnouncement(moment.title, moment.subtitle));
+    overlayStore.setTableAnnouncement(formatGameAnnouncement(moment.title, moment.subtitle));
     if (!animationsOnRef.current) return;
     momentOverlayQueueRef.current.push({ moment, duration });
     if (!momentOverlayActiveRef.current) playNextMomentOverlay();
-  }, [playNextMomentOverlay]);
+  }, [overlayStore, playNextMomentOverlay]);
 
+  const moodStatesEnabledRef = useRef(false);
   const showTableReaction = useCallback((label: string, tone: ReactionTone = "gold", detail?: string) => {
     if (pausedRef.current) return;
-    setTableAnnouncement(formatGameAnnouncement(label, detail));
+    overlayStore.setTableAnnouncement(formatGameAnnouncement(label, detail));
     if (!animationsOnRef.current) return;
     if (reactionTimerRef.current) clearTimeout(reactionTimerRef.current);
-    setTableReaction({
+    overlayStore.setTableReaction({
       key: `${label}-${Date.now()}`,
       label,
       detail,
       tone,
     });
     reactionTimerRef.current = setTimeout(() => {
-      setTableReaction(null);
+      overlayStore.setTableReaction(null);
       reactionTimerRef.current = null;
     }, TABLE_REACTION_MS);
-  }, []);
+    if (moodStatesEnabledRef.current) {
+      const tint =
+        tone === "teal"
+          ? "rgba(29, 228, 190, 0.3)"
+          : tone === "pink"
+            ? "rgba(255, 71, 114, 0.3)"
+            : "rgba(255, 207, 64, 0.28)";
+      overlayStore.setPowerTintColor(tint);
+      if (powerTintTimerRef.current) clearTimeout(powerTintTimerRef.current);
+      powerTintTimerRef.current = setTimeout(() => {
+        overlayStore.setPowerTintColor(null);
+        powerTintTimerRef.current = null;
+      }, 1100);
+    }
+  }, [overlayStore]);
 
   /* ----- Moments du jeu pilotés par l'atelier d'animations (phase G4) -----
      Un moment sans modèle attribué garde l'animation actuelle du jeu. */
@@ -1933,9 +2095,7 @@ export function TableScreen({
     clearAurasRef.current();
     setRoundIntro(false);
     setMomentOverlay(null);
-    setTableReaction(null);
-    setBanner("");
-    setGoldFlash(false);
+    overlayStore.clearVisuals();
     setConfirmQuit(false);
     setPreviewPowerCard(null);
     setTargetingCard(null);
@@ -1945,7 +2105,7 @@ export function TableScreen({
     setPowerChoiceConfirm(null);
     clearSpotlightTimer();
     setSpotlight({ seatIdx: null, phase: "idle" });
-  }, [clearDealSequenceTimers, clearSpotlightTimer, deckMotionStore, isGameEnded, transientStore]);
+  }, [clearDealSequenceTimers, clearSpotlightTimer, deckMotionStore, isGameEnded, overlayStore, transientStore]);
 
   /* Chorégraphie stricte de surbrillance de tour :
      1. Entrée en surbrillance (agrandissement de l'arche + sortie des cartes) AVANT de jouer.
@@ -2198,11 +2358,11 @@ export function TableScreen({
         animationEndsAtRef.current = Date.now() + flightMs;
         const dropRot = landing?.rotate ?? 0;
         const flightKey = `${card.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        handZone?.setHiddenCard(cardIdx);
-        // Resserre et réaligne les cartes restantes PENDANT le vol (avant le retrait du focus),
-        // pour éviter tout décalage tardif au moment où l'éventail adverse rétrécit.
-        if (!playV2) {
-          handZone?.collapseCards?.([cardIdx], Math.min(200, Math.round(flightMs * 0.6)));
+        // Resserre et masque en 1 seul rendu quand la main supporte `collapseCards` (sinon repli `setHiddenCard`).
+        if (!playV2 && handZone?.collapseCards) {
+          handZone.collapseCards([cardIdx], Math.min(200, Math.round(flightMs * 0.6)));
+        } else {
+          handZone?.setHiddenCard(cardIdx);
         }
         if (playV2) {
           void runMomentV2Ref.current({ ...playV2, motion: { ...playV2.motion, durationMs: flightMs } }, [
@@ -2556,7 +2716,7 @@ export function TableScreen({
 
   /* ----- Jouer une carte (clic humain) ----- */
   const handleCardClick = useCallback((cardIdx: number) => {
-    if (pausedRef.current || !syncRef.current || animatingRef.current || !isYourTurnReadyRef.current) return;
+    if (pausedRef.current || !syncRef.current || animatingRef.current || !isYourTurnRef.current) return;
     playGameSound("card_select");
     syncRef.current.playCard(cardIdx);
   }, []);
@@ -2718,7 +2878,7 @@ export function TableScreen({
   const hypeStoreRef = useRef<HypeStore | null>(null);
   if (!hypeStoreRef.current) hypeStoreRef.current = new HypeStore();
   const hypeStore = hypeStoreRef.current;
-  const [powerTintColor, setPowerTintColor] = useState<string | null>(null);
+  moodStatesEnabledRef.current = tableExp.moodStates;
   const parryPromptIdRef = useRef<string | null>(null);
   const riposteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const comboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2734,27 +2894,20 @@ export function TableScreen({
     hypeStore.configure(tableExp.hypeMeter, tableExpConfig.hype.decayPerSec);
   }, [hypeStore, tableExp.hypeMeter, tableExpConfig.hype.decayPerSec]);
 
-  useEffect(() => () => hypeStore.destroy(), [hypeStore]);
+  useEffect(() => () => {
+    hypeStore.destroy();
+    if (powerTintTimerRef.current) {
+      clearTimeout(powerTintTimerRef.current);
+      powerTintTimerRef.current = null;
+    }
+  }, [hypeStore]);
 
-  // Montée de Hype à chaque pli / carte jouée & teinte ambiante de pouvoir (moodStates)
+  // Montée de Hype à chaque pli / carte jouée (moodStates powerTint piloté sans re-rendu dans showTableReaction).
   useEffect(() => {
     if (trickPlays.length > 0 && tableExp.hypeMeter) {
       hypeStore.bump(8);
     }
   }, [hypeStore, trickPlays.length, tableExp.hypeMeter]);
-
-  useEffect(() => {
-    if (!tableExp.moodStates || !tableReaction) return;
-    const tint =
-      tableReaction.tone === "teal"
-        ? "rgba(29, 228, 190, 0.3)"
-        : tableReaction.tone === "pink"
-          ? "rgba(255, 71, 114, 0.3)"
-          : "rgba(255, 207, 64, 0.28)";
-    setPowerTintColor(tint);
-    if (powerTintTimerRef.current) clearTimeout(powerTintTimerRef.current);
-    powerTintTimerRef.current = setTimeout(() => setPowerTintColor(null), 1100);
-  }, [tableExp.moodStates, tableReaction]);
 
   // Parallaxe 2.5D GPU via variables CSS sur tableRootRef (rect mis en cache + throttle rAF, 0 reflow)
   useEffect(() => {
@@ -2909,7 +3062,7 @@ export function TableScreen({
       }
       gxeSfxRef.current.play(TICK_SOUND);
     }
-  }, [zoneRegistry, liteMotion, tableExp.riposte, triggerTableMicroShake]);
+  }, [zoneRegistry, liteMotion, setTableAnnouncement, tableExp.riposte, triggerTableMicroShake]);
 
   const pushReactionBubble = useCallback((uiIdx: number, emoji: string) => {
     const key = `${uiIdx}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -3010,7 +3163,7 @@ export function TableScreen({
         charged: true,
       });
     }
-  }, [isOnline, roomId, myUid, seatCenterPoint, targetUidFor, launchTableEmote, bumpEmoteCombo]);
+  }, [isOnline, roomId, myUid, seatCenterPoint, setTableAnnouncement, targetUidFor, launchTableEmote, bumpEmoteCombo]);
 
   useEffect(() => {
     if (!isOnline || !roomId || !myUid || !roomPlayers?.length) return;
@@ -3240,17 +3393,8 @@ export function TableScreen({
             {ledSuit}
           </span>
         )}
-        {/* Gold Flash sur le feutre quand un joueur domine */}
-        {goldFlash && motionEnabled && !liteMotion && (
-          <div
-            className="gold-flash-overlay"
-            style={{
-              position: "absolute",
-              inset: 0,
-              borderRadius: "inherit",
-            }}
-          />
-        )}
+        {/* Gold Flash sur le feutre quand un joueur domine (0 re-rendu TableScreen) */}
+        <TableGoldFlashHost overlayStore={overlayStore} enabled={motionEnabled && !liteMotion} />
       </TableSurface>
 
       {/* ═══ TOP HUD ULTRA-ÉPURÉ : ? · CAPSULE UNIFIÉE (5 TOURS · POT · TENDANCE) · MENU ═══ */}
@@ -3332,7 +3476,7 @@ export function TableScreen({
           </TableStatusMessage>
         )}
       </TableStatusBar>
-      <TableLiveRegion message={tableAnnouncement} />
+      <TableLiveRegionHost overlayStore={overlayStore} />
       {gameState.series && gameState.series.total > 1 && <div className={styles.seriesScore} role="status" aria-live="polite">
         <strong>Manche {gameState.series.round} / {gameState.series.total}</strong>
         <span>{players.map((player, index) => `${player.isYou ? "Toi" : player.name} : ${gameState.series!.scores[index] ?? 0}`).join(" · ")}</span>
@@ -3356,10 +3500,10 @@ export function TableScreen({
         portrait={portrait}
       />
 
-      {/* Bannière discrète (abonnée à deckMotionStore sans re-rendre TableScreen) */}
+      {/* Bannière discrète (abonnée à deckMotionStore + overlayStore sans re-rendre TableScreen) */}
       <TableBanner
         deckStore={deckMotionStore}
-        banner={banner}
+        overlayStore={overlayStore}
         isGameEnded={isGameEnded}
         portrait={portrait}
         motionEnabled={motionEnabled}
@@ -3596,16 +3740,7 @@ export function TableScreen({
           d'activation) — rendus et séquencés par l'orchestrateur générique. */}
       {!isGameEnded && orchestrator.element}
 
-      {!isGameEnded && motionEnabled && !liteMotion && tableReaction && (
-        <div
-          key={tableReaction.key}
-          className={`nj-table-reaction nj-table-reaction-${tableReaction.tone}`}
-          aria-hidden="true"
-        >
-          <span>{tableReaction.label}</span>
-          {tableReaction.detail && <small>{tableReaction.detail}</small>}
-        </div>
-      )}
+      <TableReactionHost overlayStore={overlayStore} enabled={!isGameEnded && motionEnabled && !liteMotion} />
 
       {powerChoiceConfirm && <PowerChoiceBar state={powerChoiceConfirm} registry={zoneRegistry} />}
 
@@ -3668,10 +3803,10 @@ export function TableScreen({
       {!isGameEnded && showTableAmbiance && (
         <TableAmbianceHost
           hypeStore={hypeStore}
+          overlayStore={overlayStore}
           showParallax={tableExp.parallax25D && !liteMotion}
           showMood={tableExp.moodStates}
           mood={tableMood}
-          powerTintColor={powerTintColor}
           showChipStack={tableExp.chipStack}
           pot={displayedPot}
           trickNo={trickNo}

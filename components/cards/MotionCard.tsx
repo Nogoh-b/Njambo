@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, type CSSProperties } from "react";
+import { forwardRef, memo, type CSSProperties } from "react";
 import { motion, type MotionProps } from "motion/react";
 import { PlayCard, type DealOrigin, type PlayCardProps } from "@/components/cards/PlayCard";
 
@@ -31,7 +31,7 @@ interface MotionCardProps {
   academyCard?: string;
 }
 
-export const MotionCard = forwardRef<HTMLDivElement, MotionCardProps>(function MotionCard(
+export const MotionCard = memo(forwardRef<HTMLDivElement, MotionCardProps>(function MotionCard(
   { card, hidden, w, rot, lift, dim, glow, onClick, dealDelay, dealDuration, dealOrigin, anim, className, style, academyCard },
   ref,
 ) {
@@ -62,4 +62,4 @@ export const MotionCard = forwardRef<HTMLDivElement, MotionCardProps>(function M
       {playCard}
     </motion.div>
   );
-});
+}));

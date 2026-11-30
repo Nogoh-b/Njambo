@@ -414,7 +414,13 @@
   );
 }
 
-/* Compact : halo mesuré pour rester lisible sur la table */
+/* Compact : halo mesuré et pas de blur/orbitBeam/drop-shadow GPU sur les micro-vignettes 36–48 px */
+.compact .orbitBeam {
+  display: none;
+}
+.compact .borderSvg {
+  filter: none;
+}
 .compact.customBorder {
   box-shadow:
     0 8px 16px rgba(0, 0, 0, 0.62),

@@ -68,6 +68,8 @@ interface Flight {
   /** Pose finale dessinée (le sprite sera retiré à l'image suivante). */
   finalShown: boolean;
   glowActive: boolean;
+  singleFace: boolean;
+  promoted: boolean;
   spriteId: string;
 }
 
@@ -262,13 +264,19 @@ function emitSpark(ctx: ChoreoContext, at: Point, seed: number, color: string) {
 /* ─────────────── Lecture ─────────────── */
 
 function applyFrame(flight: Flight, frame: CardFrame, width: number, sink: boolean, color: string) {
+  if (!flight.promoted) {
+    flight.promoted = true;
+    flight.root.style.willChange = "transform, opacity";
+  }
   const height = width * CARD_RATIO;
   const lift = frame.lift * width * LIFT_RATIO;
   const scale = frame.scale;
   flight.root.style.transform = `translate3d(${(frame.x - width / 2).toFixed(2)}px, ${(frame.y - height / 2 - lift).toFixed(2)}px, 0) rotate(${frame.rotate.toFixed(2)}deg) scale(${(scale * frame.scaleX).toFixed(4)}, ${(scale * frame.scaleY).toFixed(4)})`;
   const hidden = frame.phase === "waiting" || (frame.phase === "landed" && sink);
   flight.root.style.opacity = hidden ? "0" : Math.max(0, Math.min(1, frame.opacity)).toFixed(3);
-  flight.flipper.style.transform = `rotateY(${frame.flip.toFixed(1)}deg)`;
+  if (!flight.singleFace) {
+    flight.flipper.style.transform = `rotateY(${frame.flip.toFixed(1)}deg)`;
+  }
   const glowActive = frame.glow > 0.15;
   if (glowActive !== flight.glowActive) {
     flight.glowActive = glowActive;
@@ -315,11 +323,11 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
   const spriteSpecs = ids.map((cardId, k) => {
     const card = cardId.startsWith("ghost_") && !run.cards ? null : ctx.visibleCard(cardId, k, cards);
     const spriteId = `${run.id}_${k}_${Math.random().toString(36).slice(2, 7)}`;
-    return { id: spriteId, card, width, cardId, k };
+    return { id: spriteId, card, width, singleFace: !card, cardId, k };
   });
   const spawned = ctx.layer.spawnCards
-    ? await ctx.layer.spawnCards(spriteSpecs.map(({ id, card, width: w }) => ({ id, card, width: w })))
-    : await Promise.all(spriteSpecs.map(({ id, card, width: w }) => ctx.layer.spawnCard({ id, card, width: w })));
+    ? await ctx.layer.spawnCards(spriteSpecs.map(({ id, card, width: w, singleFace }) => ({ id, card, width: w, singleFace })))
+    : await Promise.all(spriteSpecs.map(({ id, card, width: w, singleFace }) => ctx.layer.spawnCard({ id, card, width: w, singleFace })));
   spawned.forEach((nodes, idx) => {
     if (!nodes) return;
     const spec = spriteSpecs[idx]!;
@@ -328,7 +336,7 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
       k: spec.k, cardId: spec.cardId, card: spec.card, fromUi: fromUis[spec.k], toUi: toUis[spec.k], fromIdx: fromIdx[spec.k], toIdx: toIdx[spec.k],
       startMs: schedule[spec.k].startMs, endMs: schedule[spec.k].endMs,
       root: nodes.root, flipper: nodes.flipper, faces: Array.from(nodes.flipper.children) as HTMLElement[],
-      frozenFrom: null, lastTo: null, history: [], emittedSparks: 0, departed: false, landed: false, released: false, finalShown: false, glowActive: false, spriteId: spec.id,
+      frozenFrom: null, lastTo: null, history: [], emittedSparks: 0, departed: false, landed: false, released: false, finalShown: false, glowActive: false, singleFace: spec.singleFace, promoted: false, spriteId: spec.id,
     });
   });
   flights.sort((a, b) => a.k - b.k);
@@ -373,6 +381,7 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
       return { flight, local, frame: sampleFlight(motif, { from: fromSlot, to: toSlot }, local) };
     });
 
+    const deferBatchRemove = flights.length > 1;
     const toRemove: string[] = [];
     for (const { flight, local, frame } of frames) {
       if (!frame) continue;
@@ -395,7 +404,12 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
       if (run.release === "landing" && !flight.released && local >= settledAt) {
         if (flight.finalShown) {
           flight.released = true;
-          toRemove.push(flight.spriteId);
+          flight.root.style.willChange = "auto";
+          if (deferBatchRemove) {
+            flight.root.style.display = "none";
+          } else {
+            toRemove.push(flight.spriteId);
+          }
           continue;
         }
         flight.finalShown = true;
@@ -461,7 +475,9 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
   ghostNodes.forEach((nodes) => nodes.forEach(({ node }) => node.remove()));
   // Sur place : la vraie carte réapparaît, le sprite n'a plus lieu d'être.
   if (run.release === "end" || run.release === "landing" || (inPlace && (motif.from.zone === "hand" || motif.from.zone === "deposit"))) {
-    const remaining = flights.filter((f) => !f.released).map((f) => f.spriteId);
+    const remaining = flights.length > 1
+      ? flights.map((f) => f.spriteId)
+      : flights.filter((f) => !f.released).map((f) => f.spriteId);
     if (remaining.length > 0) {
       if (ctx.layer.removeCards) ctx.layer.removeCards(remaining);
       else remaining.forEach((id) => ctx.layer.removeCard(id));

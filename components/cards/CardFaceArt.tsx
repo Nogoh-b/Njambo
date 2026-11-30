@@ -237,7 +237,7 @@ export const CardFaceArt = memo(function CardFaceArt({
       height="100%"
       aria-hidden="true"
       focusable="false"
-      style={{ display: "block", position: "absolute", inset: 0 }}
+      style={{ display: "block", position: "absolute", inset: 0, contain: "strict" }}
     >
       {face === "acajou_ivoire" && (
         <>

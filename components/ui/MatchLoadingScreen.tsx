@@ -17,7 +17,7 @@ import type { BotDifficulty, GameMode, PowerCardId } from "@/types/game";
 import styles from "./MatchLoadingScreen.module.css";
 import { powerCardImage, sysAsset } from "@/lib/assetPack";
 import { playGameSound } from "@/lib/audio/audioCatalogStore";
-import { SCENE_IMPORTS, loadPowerParticles } from "@/lib/scenePreload";
+import { SCENE_IMPORTS } from "@/lib/scenePreload";
 
 const MODE_META: Record<GameMode, { label: string; tone: "gold" | "teal" | "palm" | "pink"; icon: NjamboIconName; title: string }> = {
   bot: {
@@ -176,7 +176,6 @@ const CHUNK_LOADERS: Array<() => Promise<unknown>> = [
   SCENE_IMPORTS.TableScreen,
   SCENE_IMPORTS.ResultScreen,
   () => loadGsap(),
-  loadPowerParticles,
 ];
 
 export function MatchLoadingScreen({

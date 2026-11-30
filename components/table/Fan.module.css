@@ -50,32 +50,10 @@
     0 0 18px rgba(255, 91, 127, 0.62);
 }
 
-/* Reflet lumineux diagonal qui balaie les dos de cartes adverses actifs (100 % GPU) */
-.oppCardActive :global(.nj-playcard)::after {
-  content: "";
-  position: absolute;
-  inset: -35%;
-  width: 58%;
-  background: linear-gradient(
-    114deg,
-    rgba(255, 255, 255, 0) 18%,
-    rgba(255, 248, 214, 0.42) 48%,
-    rgba(255, 255, 255, 0) 78%
-  );
-  transform: translateX(-180%) rotate(10deg);
-  pointer-events: none;
-  animation: njOppFoilSweep 2.4s ease-in-out calc(var(--opp-idx, 0) * 180ms) infinite;
-}
-
 /* Respect du mode sans animation / accessibilité */
-.oppStatic,
-.oppStatic :global(.nj-playcard)::after {
+.oppStatic {
   animation: none !important;
   will-change: auto;
-}
-
-.oppStatic :global(.nj-playcard)::after {
-  display: none;
 }
 
 @keyframes njOppThinkWave {
@@ -91,20 +69,8 @@
   }
 }
 
-@keyframes njOppFoilSweep {
-  0%,
-  36% {
-    transform: translateX(-180%) rotate(10deg);
-  }
-  76%,
-  100% {
-    transform: translateX(320%) rotate(10deg);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .oppCardActive,
-  .oppCardActive :global(.nj-playcard)::after {
+  .oppCardActive {
     animation: none !important;
     will-change: auto;
   }

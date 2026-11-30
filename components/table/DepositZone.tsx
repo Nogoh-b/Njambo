@@ -134,11 +134,35 @@ export const DepositZone = memo(forwardRef<HTMLDivElement, DepositZoneProps>(fun
 
       {deposit.map((c, i) => {
         const top = i === deposit.length - 1;
+        const buried = !selection && i < deposit.length - 2;
         const selectable = selection ? selection.filter(c, i) : false;
         const toss = tossOf(c);
         const dropRot = toss.dropRot;
         const showCrown = top && isDominant;
         const cardRadius = Math.max(8, w * 0.14);
+        if (buried) {
+          // Cartes enterrées sous 2+ plis : simple tranche légère (0 SVG / 0 PlayCard monté).
+          return (
+            <div
+              key={c.id + i}
+              ref={(el) => {
+                cardRefs.current[i] = el;
+              }}
+              style={{
+                position: "absolute",
+                width: w,
+                height: h,
+                borderRadius: cardRadius,
+                background: "#efe4cc",
+                border: "1px solid rgba(27, 16, 16, 0.24)",
+                transform: `translate3d(${toss.dx}px, ${toss.dy}px, 0) rotate(${dropRot}deg)`,
+                opacity: hiddenIds.has(c.id) ? 0 : 1,
+                pointerEvents: "none",
+                zIndex: 1,
+              }}
+            />
+          );
+        }
         return (
           // Conteneur = positionnement figé (translate/rotate du « jeté »).
           <div

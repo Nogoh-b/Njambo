@@ -59,6 +59,8 @@ interface Flight {
   move: AnimV2Move;
   delayMs: number;
   spriteId: string;
+  singleFace: boolean;
+  promoted: boolean;
   root: HTMLElement;
   flipper: HTMLElement;
   from: ZonePose;
@@ -106,11 +108,17 @@ function zoneEffect(ctx: ChoreoContext, _ref: ZoneRef, effect: AnimV2Effect, at:
 }
 
 function applyFrame(flight: Flight, frame: AnimV2Frame, width: number, hidden: boolean) {
+  if (!flight.promoted) {
+    flight.promoted = true;
+    flight.root.style.willChange = "transform, opacity";
+  }
   const height = width * CARD_RATIO;
   const scale = (frame.width / width) * frame.pop;
   flight.root.style.transform = `translate3d(${(frame.x - width / 2).toFixed(2)}px, ${(frame.y - height / 2).toFixed(2)}px, 0) rotate(${frame.rotate.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
   flight.root.style.opacity = hidden ? "0" : "1";
-  flight.flipper.style.transform = `rotateY(${frame.flip.toFixed(1)}deg)`;
+  if (!flight.singleFace) {
+    flight.flipper.style.transform = `rotateY(${frame.flip.toFixed(1)}deg)`;
+  }
 }
 
 /** Joue un modèle V2 ; se résout à la fin du vol, de la réorganisation et des effets. */
@@ -134,10 +142,11 @@ export async function playAnimV2(ctx: ChoreoContext, run: AnimV2Run): Promise<vo
   // Taille du sprite : la plus grande des deux cartes (on réduit, on n'agrandit jamais une petite carte).
   const width = clamp(Math.max(...planned.flatMap((item) => [item.from.width, item.to.width])) || 62, 40, 96);
 
-  const spriteSpecs = planned.map(({ move, k }) => ({
+  const spriteSpecs = planned.map(({ move, k, from, to }) => ({
     id: `${run.id}_${k}_${Math.random().toString(36).slice(2, 7)}`,
     card: move.card,
     width,
+    singleFace: !move.card || Math.abs(from.face - to.face) <= 1,
   }));
   const spawned = ctx.layer.spawnCards
     ? await ctx.layer.spawnCards(spriteSpecs)
@@ -147,12 +156,15 @@ export async function playAnimV2(ctx: ChoreoContext, run: AnimV2Run): Promise<vo
   spawned.forEach((nodes, idx) => {
     if (!nodes) return;
     const item = planned[idx]!;
+    const spec = spriteSpecs[idx]!;
     nodes.root.style.opacity = "0";
     flights.push({
       k: item.k,
       move: item.move,
       delayMs: item.delayMs,
-      spriteId: spriteSpecs[idx]!.id,
+      spriteId: spec.id,
+      singleFace: spec.singleFace,
+      promoted: false,
       root: nodes.root,
       flipper: nodes.flipper,
       from: item.from,
@@ -227,13 +239,21 @@ export async function playAnimV2(ctx: ChoreoContext, run: AnimV2Run): Promise<vo
       for (const { ref, flight } of entering.values()) zoneEffect(ctx, ref, model.effects.onEnter, flight.to);
     }
 
+    // Pour les vols groupés (ex. donne de 20 cartes), on masque en DOM à l'atterrissage
+    // et on démonte en 1 seul appel en fin de boucle (évite 20 re-rendus React de ChoreoLayer).
+    const deferBatchRemove = flights.length > 1;
     const toRemove: string[] = [];
     for (const { flight, frame } of frames) {
       if (flight.released || !frame) continue;
       // Release à l'atterrissage : la pose finale est dessinée une image, puis la carte volante est retirée.
       if (flight.landed && run.release === "landing") {
         flight.released = true;
-        toRemove.push(flight.spriteId);
+        flight.root.style.willChange = "auto";
+        if (deferBatchRemove) {
+          flight.root.style.display = "none";
+        } else {
+          toRemove.push(flight.spriteId);
+        }
         continue;
       }
       if (frame.phase === "landed" && !flight.landed) {
@@ -250,7 +270,9 @@ export async function playAnimV2(ctx: ChoreoContext, run: AnimV2Run): Promise<vo
     if (elapsed >= totalRunMs) break;
   }
   if (run.release === "end" || run.release === "landing") {
-    const remaining = flights.filter((f) => !f.released).map((f) => f.spriteId);
+    const remaining = flights.length > 1
+      ? flights.map((f) => f.spriteId)
+      : flights.filter((f) => !f.released).map((f) => f.spriteId);
     if (remaining.length > 0) {
       if (ctx.layer.removeCards) ctx.layer.removeCards(remaining);
       else remaining.forEach((id) => ctx.layer.removeCard(id));
