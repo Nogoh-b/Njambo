@@ -68,9 +68,12 @@ le serveur, l'Académie et le bac à sable de l'admin.
 
 ## Illustrations
 
-Les illustrations sont **provisoires**. Elles sont dessinées par `scripts/draw-power-art-wave2.py`
-(Python et Pillow) dans le style des packs. On peut les remplacer carte par carte dans l'admin (onglet
-Identité → visuel), ou pack par pack dans Admin → Packs de cartes.
+Les 18 cartes ont chacune une illustration propre dans les dix packs intégrés. Les visuels ont été
+générés avec ImageGen à partir des illustrations de la première vague de chaque pack. Le jeu charge
+les fichiers WebP de 720, 256 ou 128 px de large, en carré ou en portrait selon le pack.
+
+Le script `scripts/draw-power-art-wave2.py` a servi aux maquettes initiales. Les illustrations peuvent
+être personnalisées dans l’onglet **Identité → Visuel** d’une carte ou via **Admin → Packs de cartes**.
 
 ## Mise en production
 

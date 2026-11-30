@@ -1,11 +1,12 @@
 const STATIC_CACHE = "njambo-static-v2";
 const NOTIFICATION_ICON = "/assets/njambo/card-back.webp";
 const IMAGE_CACHE = "njambo-images-v3";
+const POWER_IMAGE_CACHE = "njambo-power-images-v1";
 const AUDIO_CACHE = "njambo-audio-v1";
 const PAGE_CACHE = "njambo-pages-v2";
 // Images et sons uploadés depuis l'admin (VPS, /uploads/<uuid>.<ext> : noms immuables).
 const UPLOAD_CACHE = "njambo-uploads-v1";
-const CACHES = [STATIC_CACHE, IMAGE_CACHE, AUDIO_CACHE, PAGE_CACHE, UPLOAD_CACHE];
+const CACHES = [STATIC_CACHE, IMAGE_CACHE, POWER_IMAGE_CACHE, AUDIO_CACHE, PAGE_CACHE, UPLOAD_CACHE];
 const SHELL = ["/", "/manifest.webmanifest"];
 
 async function trim(cacheName, maxEntries) {
@@ -74,13 +75,16 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (/\.(?:webp|avif|png|jpe?g|svg)$/i.test(url.pathname)) {
-    event.respondWith(caches.open(IMAGE_CACHE).then(async (cache) => {
+    const powerImage = url.pathname.startsWith("/assets/power-cards/");
+    const cacheName = powerImage ? POWER_IMAGE_CACHE : IMAGE_CACHE;
+    event.respondWith(caches.open(cacheName).then(async (cache) => {
       const cached = await cache.match(event.request);
       if (cached) return cached;
-      const response = await fetch(event.request);
+      // Une nouvelle version des visuels Pouvoir doit aussi écarter l’ancienne réponse du cache HTTP.
+      const response = await fetch(event.request, powerImage ? { cache: "reload" } : undefined);
       if (response.ok) {
         await cache.put(event.request, response.clone());
-        void trim(IMAGE_CACHE, 320);
+        void trim(cacheName, 320);
       }
       return response;
     }));
