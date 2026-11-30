@@ -5,6 +5,12 @@
    contexts/AuthContext.tsx) en portant la validation de firestore.rules. */
 
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
+import {
+  TABLE_EXPERIENCE_DOC,
+  isAllowedReactionEmoji,
+  normalizeTableExperienceConfig,
+  type ReactionKind,
+} from "../../domain/tableExperience";
 import { asObject, db, optionalString, requireUid, requiredString, runIdempotent } from "./core";
 import type { DocumentData } from "./firestoreTypes";
 
@@ -245,16 +251,144 @@ export async function markConversationReadHandler(request: CallableRequest<unkno
   return { read: true };
 }
 
-/* ── Réactions en salle ── */
+/* ── Réactions & lancers d'émojis en salle (liste blanche + anti-spam O(1)) ── */
+
+const VALID_REACTION_KINDS = new Set<ReactionKind>(["bubble", "throw", "riposte", "parry", "rafale"]);
 
 export async function sendReactionHandler(request: CallableRequest<unknown>) {
   const uid = requireUid(request);
   const data = asObject(request.data);
   const roomId = requiredString(data, "roomId", 96);
-  const emoji = requiredString(data, "emoji", 8);
-  const roomSnap = await db.doc(`rooms/${roomId}`).get();
+  const emoji = requiredString(data, "emoji", 12);
+  if (!isAllowedReactionEmoji(emoji)) {
+    throw new HttpsError("invalid-argument", "INVALID_REACTION_EMOJI");
+  }
+
+  const rawKind = optionalString(data, "kind", 16) ?? "bubble";
+  const kind: ReactionKind = VALID_REACTION_KINDS.has(rawKind as ReactionKind)
+    ? (rawKind as ReactionKind)
+    : "bubble";
+  const targetUid = optionalString(data, "targetUid", 128);
+  const charged = data.charged === true;
+  const ricochet = data.ricochet === true;
+
+  const [roomSnap, expSnap, limitSnap] = await Promise.all([
+    db.doc(`rooms/${roomId}`).get(),
+    db.doc(`runtime_config/${TABLE_EXPERIENCE_DOC}`).get(),
+    db.doc(`rooms/${roomId}/reaction_limits/${uid}`).get(),
+  ]);
   const memberUids = (roomSnap.get("playerUids") ?? []) as string[];
-  if (!roomSnap.exists || !memberUids.includes(uid)) throw new HttpsError("permission-denied", "NOT_A_ROOM_MEMBER");
-  await db.collection(`rooms/${roomId}/reactions`).doc().set({ fromUid: uid, emoji, createdAt: Date.now() });
+  if (!roomSnap.exists || !memberUids.includes(uid)) {
+    throw new HttpsError("permission-denied", "NOT_A_ROOM_MEMBER");
+  }
+  if (targetUid && targetUid !== "pot" && !memberUids.includes(targetUid)) {
+    throw new HttpsError("invalid-argument", "INVALID_REACTION_TARGET");
+  }
+
+  const expConfig = normalizeTableExperienceConfig(expSnap.exists ? expSnap.data() : undefined);
+  const now = Date.now();
+  const limitData = limitSnap.exists ? (limitSnap.data() as Record<string, unknown>) : {};
+  const lastAt = typeof limitData.lastAt === "number" ? limitData.lastAt : 0;
+  const windowStart = typeof limitData.windowStart === "number" ? limitData.windowStart : 0;
+  const prevCount = typeof limitData.count === "number" ? limitData.count : 0;
+
+  if (now - lastAt < expConfig.emotes.cooldownMs) {
+    throw new HttpsError("resource-exhausted", "REACTION_COOLDOWN");
+  }
+  const inSameWindow = now - windowStart < 60_000;
+  const nextCount = inSameWindow ? prevCount + 1 : 1;
+  if (nextCount > expConfig.emotes.maxPerMinute) {
+    throw new HttpsError("resource-exhausted", "REACTION_RATE_LIMIT");
+  }
+
+  await Promise.all([
+    db.doc(`rooms/${roomId}/reaction_limits/${uid}`).set({
+      lastAt: now,
+      windowStart: inSameWindow ? windowStart : now,
+      count: nextCount,
+    }),
+    db.collection(`rooms/${roomId}/reactions`).doc().set({
+      fromUid: uid,
+      emoji,
+      kind,
+      ...(targetUid ? { targetUid } : {}),
+      ...(charged ? { charged: true } : {}),
+      ...(ricochet ? { ricochet: true } : {}),
+      createdAt: now,
+    }),
+  ]);
+  return { sent: true };
+}
+
+/* ── Chat de table en partie (phrases rapides + texte libre optionnel + anti-spam) ── */
+
+const CHAT_MAX_PER_MINUTE = 25;
+
+function sanitizeChatText(raw: string): string {
+  return raw.replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export async function sendTableChatHandler(request: CallableRequest<unknown>) {
+  const uid = requireUid(request);
+  const data = asObject(request.data);
+  const roomId = requiredString(data, "roomId", 96);
+  const text = sanitizeChatText(requiredString(data, "text", 160));
+  const quick = data.quick === true;
+
+  const [roomSnap, expSnap, limitSnap] = await Promise.all([
+    db.doc(`rooms/${roomId}`).get(),
+    db.doc(`runtime_config/${TABLE_EXPERIENCE_DOC}`).get(),
+    db.doc(`rooms/${roomId}/chat_limits/${uid}`).get(),
+  ]);
+
+  const memberUids = (roomSnap.get("playerUids") ?? []) as string[];
+  if (!roomSnap.exists || !memberUids.includes(uid)) {
+    throw new HttpsError("permission-denied", "NOT_A_ROOM_MEMBER");
+  }
+
+  const expConfig = normalizeTableExperienceConfig(expSnap.exists ? expSnap.data() : undefined);
+  if (!expConfig.masterEnabled || !expConfig.features.tableChat.enabled) {
+    throw new HttpsError("failed-precondition", "TABLE_CHAT_DISABLED");
+  }
+  if (text.length === 0 || text.length > expConfig.chat.maxLength) {
+    throw new HttpsError("invalid-argument", "INVALID_CHAT_LENGTH");
+  }
+  if (!expConfig.chat.allowFreeText && !expConfig.chat.quickPhrases.includes(text)) {
+    throw new HttpsError("permission-denied", "QUICK_CHAT_ONLY");
+  }
+
+  const now = Date.now();
+  const limitData = limitSnap.exists ? (limitSnap.data() as Record<string, unknown>) : {};
+  const lastAt = typeof limitData.lastAt === "number" ? limitData.lastAt : 0;
+  const windowStart = typeof limitData.windowStart === "number" ? limitData.windowStart : 0;
+  const prevCount = typeof limitData.count === "number" ? limitData.count : 0;
+
+  if (now - lastAt < expConfig.chat.cooldownMs) {
+    throw new HttpsError("resource-exhausted", "CHAT_COOLDOWN");
+  }
+  const inSameWindow = now - windowStart < 60_000;
+  const nextCount = inSameWindow ? prevCount + 1 : 1;
+  if (nextCount > CHAT_MAX_PER_MINUTE) {
+    throw new HttpsError("resource-exhausted", "CHAT_RATE_LIMIT");
+  }
+
+  const rawPlayers = (roomSnap.get("players") ?? []) as Array<{ uid?: string; name?: string }>;
+  const sender = rawPlayers.find((p) => p?.uid === uid);
+  const fromName = typeof sender?.name === "string" && sender.name.trim() ? sender.name.trim().slice(0, 32) : "Joueur";
+
+  await Promise.all([
+    db.doc(`rooms/${roomId}/chat_limits/${uid}`).set({
+      lastAt: now,
+      windowStart: inSameWindow ? windowStart : now,
+      count: nextCount,
+    }),
+    db.collection(`rooms/${roomId}/chat`).doc().set({
+      fromUid: uid,
+      fromName,
+      text,
+      quick: quick || !expConfig.chat.allowFreeText,
+      createdAt: now,
+    }),
+  ]);
   return { sent: true };
 }

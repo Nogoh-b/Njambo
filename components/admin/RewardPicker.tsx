@@ -18,7 +18,16 @@ const TYPE_LABELS: Record<Reward["type"], string> = {
   cosmetic: "Cosmétique",
 };
 
-const COSMETIC_TYPE_LABELS: Record<string, string> = { card_back: "Dos de carte", avatar_frame: "Cadre", badge: "Badge", title: "Titre", anim_style: "Style d'animation", hand_arc: "Arche de main" };
+const COSMETIC_TYPE_LABELS: Record<string, string> = {
+  card_back: "Dos de carte",
+  avatar_frame: "Cadre",
+  badge: "Badge",
+  title: "Titre",
+  anim_style: "Style d'animation",
+  hand_arc: "Arche de main",
+  table_skin: "Plateau de table",
+  emote_pack: "Pack d'émojis",
+};
 
 function defaultReward(type: Reward["type"]): Reward {
   switch (type) {

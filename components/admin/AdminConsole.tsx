@@ -24,6 +24,7 @@ import { SeasonsAdmin } from "./SeasonsAdmin";
 import { CosmeticsAdmin } from "./CosmeticsAdmin";
 import { NotificationsAdmin } from "./NotificationsAdmin";
 import { GameplayAdmin } from "./GameplayAdmin";
+import { TableExperienceAdmin } from "./TableExperienceAdmin";
 import { ChangelogAdmin } from "./ChangelogAdmin";
 import type { ChangelogAdminSection } from "@/domain";
 import { LIFECYCLE_LABELS, LifecycleBadge, formatDateTime } from "./adminUi";
@@ -85,6 +86,7 @@ export function AdminSectionContent({ section }: { section: Exclude<AdminSection
     case "notifications": return <EventSection section={section} />;
     case "changelog": return <ChangelogAdmin onOpenSection={openSection} />;
     case "gameplay": return <GameplayAdmin />;
+    case "tableExperience": return <TableExperienceAdmin />;
     case "seasons": return <SeasonsAdmin />;
     case "cosmetics": return <CosmeticsAdmin />;
     case "powers": return <PowerCardsAdmin onOpenSection={openSection} />;

@@ -43,6 +43,7 @@ function cosmeticFrom(raw: unknown): CosmeticDefinition {
   if (typeof source.imageUrl === "string" && source.imageUrl) cosmetic.imageUrl = source.imageUrl;
   // Réglages bruts : validateCosmetic refuse un réglage hors liste blanche avant l'enregistrement.
   if (source.style !== undefined && source.style !== null) cosmetic.style = source.style as CosmeticDefinition["style"];
+  if (Array.isArray(source.emotes)) cosmetic.emotes = source.emotes.map((entry) => String(entry));
   return cosmetic;
 }
 
@@ -62,6 +63,7 @@ export async function listCosmeticsHandler(request: CallableRequest<unknown>) {
 const DEFAULT_SLOT_TYPE = {
   cardBack: "card_back",
   handArc: "hand_arc",
+  tableSkin: "table_skin",
 } as const;
 
 export async function saveCosmeticDefaultsHandler(request: CallableRequest<unknown>) {
@@ -72,7 +74,7 @@ export async function saveCosmeticDefaultsHandler(request: CallableRequest<unkno
   return runIdempotent(uid, "saveCosmeticDefaults", data.idempotencyKey, async (transaction, now) => {
     const next: DefaultCosmeticsConfig = {};
 
-    for (const slot of ["cardBack", "handArc"] as const) {
+    for (const slot of ["cardBack", "handArc", "tableSkin"] as const) {
       const entry = rawDefaults[slot];
       if (!entry || typeof entry !== "object") continue;
       const obj = entry as Record<string, unknown>;
@@ -108,6 +110,7 @@ export async function saveCosmeticDefaultsHandler(request: CallableRequest<unkno
       action: "cosmetic_defaults_update",
       cardBackId: next.cardBack?.cosmeticId ?? null,
       handArcId: next.handArc?.cosmeticId ?? null,
+      tableSkinId: next.tableSkin?.cosmeticId ?? null,
       createdAt: now,
     });
     return { defaults: next };
@@ -166,7 +169,14 @@ export async function saveCosmeticHandler(request: CallableRequest<unknown>) {
     transaction.set(ref, { ...cosmetic, createdAt: existing.get("createdAt") ?? now, updatedAt: now, updatedBy: uid }, { merge: false });
     if (defaultsSnap.exists && isValidCosmeticImageUrl(cosmetic.imageUrl)) {
       const currentDefaults = readDefaultCosmetics(defaultsSnap.data());
-      const slot = cosmetic.type === "card_back" ? "cardBack" : cosmetic.type === "hand_arc" ? "handArc" : null;
+      const slot =
+        cosmetic.type === "card_back"
+          ? "cardBack"
+          : cosmetic.type === "hand_arc"
+            ? "handArc"
+            : cosmetic.type === "table_skin"
+              ? "tableSkin"
+              : null;
       if (slot && currentDefaults[slot]?.cosmeticId === cosmetic.id) {
         transaction.set(defaultsRef, {
           ...currentDefaults,

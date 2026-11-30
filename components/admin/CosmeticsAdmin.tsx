@@ -10,9 +10,12 @@ import {
   BUILTIN_CARD_BACKS,
   BUILTIN_HAND_ARCS,
   BUILTIN_TABLE_COSMETICS,
+  BUILTIN_TABLE_SKINS,
+  DEFAULT_TABLE_SKIN_ASSET,
   type BuiltinTableCosmeticAsset,
 } from "@/config/tableCosmeticAssets";
 import {
+  ALLOWED_REACTION_EMOJIS,
   COSMETIC_RARITIES,
   COSMETIC_TYPES,
   isValidCosmeticImageUrl,
@@ -30,6 +33,8 @@ import styles from "./AdminConsole.module.css";
 const TYPE_LABELS: Record<CosmeticDefinition["type"], string> = {
   card_back: "Dos de carte",
   hand_arc: "Arche de main",
+  table_skin: "Plateau de table",
+  emote_pack: "Pack d’émojis",
   avatar_frame: "Cadre d’avatar",
   badge: "Badge",
   title: "Titre",
@@ -93,6 +98,7 @@ export function CosmeticsAdmin() {
   const [savedDefaults, setSavedDefaults] = useState<DefaultCosmeticsConfig>({});
   const [cardBackDraft, setCardBackDraft] = useState<DefaultSlotDraft>(() => slotDraftFrom(undefined, BUILTIN_CARD_BACKS));
   const [handArcDraft, setHandArcDraft] = useState<DefaultSlotDraft>(() => slotDraftFrom(undefined, BUILTIN_HAND_ARCS));
+  const [tableSkinDraft, setTableSkinDraft] = useState<DefaultSlotDraft>(() => slotDraftFrom(undefined, BUILTIN_TABLE_SKINS));
   const [defaultsDirty, setDefaultsDirty] = useState(false);
   const [savingDefaults, setSavingDefaults] = useState(false);
   const [importingBuiltins, setImportingBuiltins] = useState(false);
@@ -109,6 +115,7 @@ export function CosmeticsAdmin() {
       setSavedDefaults(nextDefaults);
       setCardBackDraft(slotDraftFrom(nextDefaults.cardBack, BUILTIN_CARD_BACKS));
       setHandArcDraft(slotDraftFrom(nextDefaults.handArc, BUILTIN_HAND_ARCS));
+      setTableSkinDraft(slotDraftFrom(nextDefaults.tableSkin, BUILTIN_TABLE_SKINS));
       setDefaultsDirty(false);
     } catch (cause) {
       setNotice({ kind: "error", text: adminErrorText(cause) });
@@ -122,6 +129,10 @@ export function CosmeticsAdmin() {
   );
   const handArcOptions = useMemo(
     () => (items ?? []).filter((item) => item.type === "hand_arc" && Boolean(item.imageUrl)),
+    [items],
+  );
+  const tableSkinOptions = useMemo(
+    () => (items ?? []).filter((item) => item.type === "table_skin" && Boolean(item.imageUrl)),
     [items],
   );
 
@@ -178,7 +189,8 @@ export function CosmeticsAdmin() {
 
   const cardBackPreviewUrl = previewUrlFor(cardBackDraft, cardBackOptions, BUILTIN_CARD_BACKS, DEFAULT_CARD_BACK_ASSET);
   const handArcPreviewUrl = previewUrlFor(handArcDraft, handArcOptions, BUILTIN_HAND_ARCS, DEFAULT_HAND_ARC_ASSET);
-  const defaultsValid = isSlotDraftValid(cardBackDraft) && isSlotDraftValid(handArcDraft);
+  const tableSkinPreviewUrl = previewUrlFor(tableSkinDraft, tableSkinOptions, BUILTIN_TABLE_SKINS, DEFAULT_TABLE_SKIN_ASSET);
+  const defaultsValid = isSlotDraftValid(cardBackDraft) && isSlotDraftValid(handArcDraft) && isSlotDraftValid(tableSkinDraft);
 
   const saveDefaults = async () => {
     setSavingDefaults(true);
@@ -187,10 +199,12 @@ export function CosmeticsAdmin() {
       const response = await adminApi.saveCosmeticDefaults({
         cardBack: serializeDefaultSlot(cardBackDraft),
         handArc: serializeDefaultSlot(handArcDraft),
+        tableSkin: serializeDefaultSlot(tableSkinDraft),
       });
       setSavedDefaults(response.defaults);
       setCardBackDraft(slotDraftFrom(response.defaults.cardBack, BUILTIN_CARD_BACKS));
       setHandArcDraft(slotDraftFrom(response.defaults.handArc, BUILTIN_HAND_ARCS));
+      setTableSkinDraft(slotDraftFrom(response.defaults.tableSkin, BUILTIN_TABLE_SKINS));
       setDefaultsDirty(false);
       setNotice({ kind: "ok", text: "Visuels par défaut de la table enregistrés (actifs en temps réel pour tous les joueurs)." });
     } catch (cause) {
@@ -229,7 +243,9 @@ export function CosmeticsAdmin() {
       ? BUILTIN_CARD_BACKS
       : editing?.cosmetic.type === "hand_arc"
         ? BUILTIN_HAND_ARCS
-        : null;
+        : editing?.cosmetic.type === "table_skin"
+          ? BUILTIN_TABLE_SKINS
+          : null;
 
   return (
     <div>
@@ -421,9 +437,88 @@ export function CosmeticsAdmin() {
               </>
             )}
           </div>
+
+          {/* Plateau de table par défaut (actif quand `skinTextures` est activé dans Expérience de table) */}
+          <div className={styles.full} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 10, background: "#1b140d", border: "1px solid #352719" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={tableSkinPreviewUrl}
+                alt="Aperçu plateau de table par défaut"
+                style={{ width: 118, height: 74, objectFit: "cover", borderRadius: 10, background: "#072219", border: "1px solid rgba(255,212,92,0.45)", flexShrink: 0 }}
+              />
+              <label className={styles.field} style={{ flex: "1 1 240px" }}>
+                <span>Plateau de table par défaut (utilisé quand « Plateaux texturés » est actif)</span>
+                <select
+                  aria-label="Plateau de table par défaut"
+                  value={selectValueFor(tableSkinDraft)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDefaultsDirty(true);
+                    if (val === "core") setTableSkinDraft({ mode: "core", cosmeticId: "", imageUrl: "", name: "" });
+                    else if (val === "custom") setTableSkinDraft({ mode: "custom", cosmeticId: "", imageUrl: savedDefaults.tableSkin?.imageUrl ?? "", name: savedDefaults.tableSkin?.name ?? "" });
+                    else if (val.startsWith("bi:")) {
+                      const id = val.slice(3);
+                      const picked = BUILTIN_TABLE_SKINS.find((asset) => asset.id === id);
+                      if (picked) setTableSkinDraft({ mode: "builtin", cosmeticId: picked.id, imageUrl: picked.imageUrl, name: picked.name });
+                    } else if (val.startsWith("cat:")) {
+                      const id = val.slice(4);
+                      const picked = tableSkinOptions.find((item) => item.id === id);
+                      setTableSkinDraft({ mode: "catalog", cosmeticId: id, imageUrl: picked?.imageUrl ?? "", name: picked?.name ?? "" });
+                    }
+                  }}
+                >
+                  <option value="core">Défaut intégré — Salon Royal Sculpté (WebP)</option>
+                  <optgroup label="Plateaux intégrés (4 styles)">
+                    {BUILTIN_TABLE_SKINS.filter((asset) => !asset.isCoreDefault).map((asset) => (
+                      <option key={asset.id} value={`bi:${asset.id}`}>
+                        {asset.name} ({asset.mood === "lumineux" ? "Lumineux" : "Sobre"})
+                      </option>
+                    ))}
+                  </optgroup>
+                  {tableSkinOptions.length > 0 && (
+                    <optgroup label="Catalogue cosmétiques">
+                      {tableSkinOptions.map((item) => (
+                        <option key={item.id} value={`cat:${item.id}`}>
+                          Catalogue — {item.name}{item.published ? "" : " (inactif)"}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <option value="custom">Plateau personnalisé (upload direct)</option>
+                </select>
+              </label>
+            </div>
+            {tableSkinDraft.mode === "custom" && (
+              <>
+                <ImageField
+                  kind="cosmetic"
+                  label="Image du plateau (WebP/PNG/SVG ovale)"
+                  value={tableSkinDraft.imageUrl}
+                  error={tableSkinDraft.imageUrl && !isValidCosmeticImageUrl(tableSkinDraft.imageUrl.trim()) ? "URL ou chemin d'image invalide." : undefined}
+                  onChange={(imageUrl) => {
+                    setDefaultsDirty(true);
+                    setTableSkinDraft((cur) => ({ ...cur, imageUrl: imageUrl ?? "" }));
+                  }}
+                />
+                <label className={styles.field}>
+                  <span>Nom affiché (facultatif)</span>
+                  <input
+                    value={tableSkinDraft.name}
+                    maxLength={40}
+                    placeholder="Ex. Plateau Noël Mboa"
+                    onChange={(e) => {
+                      setDefaultsDirty(true);
+                      setTableSkinDraft((cur) => ({ ...cur, name: e.target.value }));
+                    }}
+                  />
+                </label>
+              </>
+            )}
+          </div>
         </div>
         <div className={styles.row} style={{ marginTop: 12 }}>
-          <span className={styles.hint}>11 dos de cartes et 11 arches intégrés disponibles immédiatement — ou importe-les au catalogue pour les attribuer aux joueurs.</span>
+          <span className={styles.hint}>11 dos de cartes, 11 arches et 5 plateaux intégrés disponibles immédiatement — ou importe-les au catalogue pour les attribuer aux joueurs.</span>
           <span className={styles.spacer} />
           <button
             type="button"
@@ -447,7 +542,11 @@ export function CosmeticsAdmin() {
             <label className={styles.field}><span>Type</span>
               <select value={editing.cosmetic.type} disabled={!editing.isNew} onChange={(e) => {
                 const type = e.target.value as CosmeticDefinition["type"];
-                patch({ type, style: type === "anim_style" ? editing.cosmetic.style ?? { trail: "light", tone: "gold" } : undefined });
+                patch({
+                  type,
+                  style: type === "anim_style" ? editing.cosmetic.style ?? { trail: "light", tone: "gold" } : undefined,
+                  emotes: type === "emote_pack" ? editing.cosmetic.emotes ?? ["🌶️", "🍅", "🥁", "🔥", "😂", "👑"] : undefined,
+                });
               }}>
                 {COSMETIC_TYPES.map((type) => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
               </select>
@@ -471,9 +570,40 @@ export function CosmeticsAdmin() {
               <AnimStyleEditor style={editing.cosmetic.style ?? {}} errorFor={err} onChange={(style) => patch({ style })} />
             </>
           )}
+          {editing.cosmetic.type === "emote_pack" && (
+            <>
+              <h3>Émojis du pack (3 à 8 sélectionnés : {(editing.cosmetic.emotes ?? []).join(" ") || "aucun"})</h3>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                {ALLOWED_REACTION_EMOJIS.map((em) => {
+                  const selectedList = editing.cosmetic.emotes ?? [];
+                  const active = selectedList.includes(em);
+                  return (
+                    <button
+                      key={em}
+                      type="button"
+                      className={styles.chip}
+                      aria-pressed={active}
+                      style={{ fontSize: 18, padding: "4px 10px" }}
+                      onClick={() => {
+                        const next = active
+                          ? selectedList.filter((item) => item !== em)
+                          : selectedList.length < 8
+                            ? [...selectedList, em]
+                            : selectedList;
+                        patch({ emotes: next });
+                      }}
+                    >
+                      {em}
+                    </button>
+                  );
+                })}
+              </div>
+              {err("emotes") && <span className={styles.fieldError}>{err("emotes")}</span>}
+            </>
+          )}
           {editing.cosmetic.type !== "title" && (
             <>
-              <h3>Image{editing.cosmetic.type === "anim_style" ? " (facultatif)" : ""}</h3>
+              <h3>Image{editing.cosmetic.type === "anim_style" || editing.cosmetic.type === "emote_pack" ? " (facultatif)" : ""}</h3>
               {editorBuiltinGallery && (
                 <div style={{ marginBottom: 10 }}>
                   <span className={styles.hint} style={{ display: "block", marginBottom: 6 }}>
@@ -506,9 +636,9 @@ export function CosmeticsAdmin() {
                             src={asset.imageUrl}
                             alt={asset.name}
                             style={{
-                              width: asset.type === "card_back" ? 36 : 74,
-                              height: asset.type === "card_back" ? 52 : 30,
-                              objectFit: "contain",
+                              width: asset.type === "card_back" ? 36 : asset.type === "table_skin" ? 76 : 74,
+                              height: asset.type === "card_back" ? 52 : asset.type === "table_skin" ? 48 : 30,
+                              objectFit: asset.type === "table_skin" ? "cover" : "contain",
                               display: "block",
                               borderRadius: 4,
                             }}
@@ -530,7 +660,11 @@ export function CosmeticsAdmin() {
                         ? "Vignette de la collection (carré)"
                         : editing.cosmetic.type === "hand_arc"
                           ? "Arche circulaire (PNG/WebP transparent, 520×190)"
-                          : "Badge (carré)"
+                          : editing.cosmetic.type === "table_skin"
+                            ? "Plateau de table (WebP/PNG/SVG ovale)"
+                            : editing.cosmetic.type === "emote_pack"
+                              ? "Vignette du pack d’émojis (facultatif)"
+                              : "Badge (carré)"
                 }
                 value={editing.cosmetic.imageUrl}
                 error={err("imageUrl")}
@@ -559,13 +693,14 @@ export function CosmeticsAdmin() {
             {visible.map((item) => {
               const isDefault =
                 (item.type === "card_back" && savedDefaults.cardBack?.cosmeticId === item.id) ||
-                (item.type === "hand_arc" && savedDefaults.handArc?.cosmeticId === item.id);
+                (item.type === "hand_arc" && savedDefaults.handArc?.cosmeticId === item.id) ||
+                (item.type === "table_skin" && savedDefaults.tableSkin?.cosmeticId === item.id);
               return (
                 <button key={item.id} type="button" onClick={() => setEditing({ cosmetic: item, isNew: false })} style={{ padding: 10, textAlign: "left", background: "#21180f", border: isDefault ? "1px solid #f2bb45" : "1px solid #3a2b1b", color: "inherit" }}>
                   {item.imageUrl
                     // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={item.imageUrl} alt="" style={{ aspectRatio: item.type === "card_back" ? "5 / 7" : item.type === "hand_arc" ? "520 / 190" : "1", objectFit: "contain", background: "#0c0906", borderRadius: 8 }} />
-                    : <div style={{ display: "grid", placeItems: "center", aspectRatio: "1", background: "#0c0906", borderRadius: 8, fontWeight: 900, color: RARITY_COLORS[item.rarity], padding: 8, textAlign: "center" }}>« {item.name} »</div>}
+                    ? <img src={item.imageUrl} alt="" style={{ aspectRatio: item.type === "card_back" ? "5 / 7" : item.type === "hand_arc" ? "520 / 190" : item.type === "table_skin" ? "16 / 10" : "1", objectFit: item.type === "table_skin" ? "cover" : "contain", background: "#0c0906", borderRadius: 8 }} />
+                    : <div style={{ display: "grid", placeItems: "center", aspectRatio: "1", background: "#0c0906", borderRadius: 8, fontWeight: 900, color: RARITY_COLORS[item.rarity], padding: 8, textAlign: "center", fontSize: item.type === "emote_pack" ? 20 : undefined }}>{item.type === "emote_pack" ? (item.emotes ?? []).join(" ") : `« ${item.name} »`}</div>}
                   <strong style={{ display: "block", marginTop: 6 }}>{item.name}</strong>
                   <span className={styles.hint}>
                     {TYPE_LABELS[item.type]} · <span style={{ color: RARITY_COLORS[item.rarity] }}>{RARITY_LABELS[item.rarity]}</span>

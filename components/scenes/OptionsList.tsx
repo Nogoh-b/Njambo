@@ -32,7 +32,7 @@ function useOptionsModel() {
     navigateTo, musicOn, setMusicOn, sfxOn, setSfxOn,
     musicVolume, setMusicVolume, sfxVolume, setSfxVolume,
   } = useGame();
-  const { animationsOn, setAnimationsOn, motionQuality, setMotionQuality } = useSettings();
+  const { animationsOn, setAnimationsOn, motionQuality, setMotionQuality, tableSocialOn, setTableSocialOn } = useSettings();
   const cardParticlesOn = usePlayerCardParticlesEnabled();
   const alerts = useEventAlerts();
   const [language, setLanguage] = useState("Français");
@@ -40,6 +40,7 @@ function useOptionsModel() {
   return {
     navigateTo, musicOn, setMusicOn, sfxOn, setSfxOn, musicVolume, setMusicVolume,
     sfxVolume, setSfxVolume, animationsOn, setAnimationsOn,
+    tableSocialOn, setTableSocialOn,
     cardParticlesOn, setCardParticlesOn: setPlayerCardParticlesEnabled,
     motionQuality, setMotionQuality, alerts, language, setLanguage, qualityHint,
   };
@@ -130,6 +131,7 @@ export function OptionsList() {
         <Row icon="sound" tone="gold" label="Effets sonores" caption="Cartes, pouvoirs, pièces et victoires" on={m.sfxOn} onToggle={() => { const next = !m.sfxOn; m.setSfxOn(next); if (next) setTimeout(() => sfx.play(UI_CLICK_SOUND), 40); }} />
         <VolumeSlider label="Volume effets" value={m.sfxVolume} disabled={!m.sfxOn} onChange={m.setSfxVolume} onCommit={() => sfx.play(UI_CLICK_SOUND)} />
         <Row icon="notification" tone="gold" label="Alertes d’événements" caption={m.alerts.caption} on={m.alerts.on} disabled={m.alerts.guest} onToggle={() => m.alerts.setOn(!m.alerts.on)} />
+        <Row icon="message" tone="teal" label="Chat & émojis à la table" caption="Bulles, phrases rapides et lancers d’émojis en partie" on={m.tableSocialOn} onToggle={() => m.setTableSocialOn(!m.tableSocialOn)} />
       </section>
 
       <section className={styles.group} aria-label="Animations">

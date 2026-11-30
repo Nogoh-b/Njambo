@@ -39,8 +39,13 @@ describe("profil d'animation", () => {
     expect(normalizeStoredSettings({ animationsOn: false, motionQuality: "quality" })).toEqual({
       animationsOn: false,
       motionQuality: "quality",
+      tableSocialOn: true,
     });
-    expect(normalizeStoredSettings({ motionQuality: "inconnu" })).toEqual({ animationsOn: true, motionQuality: "auto" });
+    expect(normalizeStoredSettings({ motionQuality: "inconnu", tableSocialOn: false })).toEqual({
+      animationsOn: true,
+      motionQuality: "auto",
+      tableSocialOn: false,
+    });
   });
 });
 

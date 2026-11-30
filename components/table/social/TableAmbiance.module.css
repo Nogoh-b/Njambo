@@ -1,0 +1,149 @@
+/* Ambiance de table Phase 6 — 100 % composité GPU (transform & opacity uniquement). */
+
+/* Halo de lampe parallaxe (Itération 6 — piloté par --nj-px / --nj-py sans re-render) */
+.parallaxLight {
+  position: absolute;
+  inset: -14%;
+  z-index: 4;
+  pointer-events: none;
+  background: radial-gradient(circle 280px at 50% 42%, rgba(255, 234, 168, 0.14), transparent 70%);
+  transform: translate3d(calc(var(--nj-px, 0) * 24px), calc(var(--nj-py, 0) * 24px), 0);
+  transition: transform 150ms ease-out;
+}
+
+/* Calques d'humeur de table (Calme → Tension → Ngata / Overdrive / Teinte pouvoir) */
+.moodLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 360ms ease;
+}
+
+.moodTension {
+  opacity: 1;
+  background: radial-gradient(ellipse 80% 78% at 50% 50%, transparent 50%, rgba(255, 166, 48, 0.14) 88%, rgba(255, 207, 64, 0.18) 100%);
+}
+
+.moodNgata {
+  opacity: 1;
+  background: radial-gradient(ellipse 76% 74% at 50% 50%, transparent 44%, rgba(255, 71, 114, 0.22) 84%, rgba(255, 207, 64, 0.3) 100%);
+}
+
+.moodOverdrive {
+  opacity: 1;
+  background: radial-gradient(ellipse 80% 78% at 50% 50%, transparent 46%, rgba(255, 112, 36, 0.24) 84%, rgba(255, 214, 96, 0.34) 100%);
+}
+
+.powerTint {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.powerTintOn {
+  opacity: 1;
+}
+
+/* Thermomètre de Hype compact sous la capsule haute (Itération 9) */
+.hypeBar {
+  position: absolute;
+  top: calc(52px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 186, 68, 0.48);
+  background: rgba(8, 19, 16, 0.88);
+  color: #fff3cc;
+  font-size: 10.5px;
+  font-weight: 850;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+.hypeBarOverdrive {
+  border-color: #ff9b40;
+  background: rgba(44, 16, 10, 0.92);
+  color: #ffe88a;
+}
+
+.hypeTrack {
+  width: 72px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.hypeFill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #1de4be, #ffcf40, #ff4772);
+  transition: width 220ms ease;
+}
+
+/* Bouton RAFALE ×3 débloqué en Overdrive (Itération 9) */
+.rafaleBtn {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(var(--nj-rafale-bottom, 174px) + env(safe-area-inset-bottom));
+  z-index: 62;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #fff5c0;
+  background: linear-gradient(135deg, #ff6b2b, #ffcf40);
+  color: #210d03;
+  font-size: 12px;
+  font-weight: 950;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.58);
+  animation: rafalePop 240ms cubic-bezier(0.2, 1.35, 0.35, 1) both;
+}
+
+.rafaleBtn:active {
+  transform: scale(0.95);
+}
+
+@keyframes rafalePop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Pile physique de jetons Nkap près du centre du tapis (Itération 6) */
+.chipStack {
+  position: absolute;
+  left: 50%;
+  top: var(--nj-chip-top, 48%);
+  transform: translate(calc(-50% - 46px), -50%);
+  z-index: 9;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  pointer-events: none;
+}
+
+.chipDisc {
+  width: 20px;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #a85e08, #ffe884 48%, #b86c08);
+  border: 0.8px solid #fff7cc;
+  margin-top: -2px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}

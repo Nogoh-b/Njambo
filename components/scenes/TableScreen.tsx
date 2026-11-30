@@ -20,10 +20,24 @@ import type { AnimStyle } from "@/engine/anim/style";
 import { useMotifCatalogRevision } from "@/hooks/useMotifCatalog";
 import { useDefaultCosmetics } from "@/hooks/useDefaultCosmetics";
 import { useMyCosmetics } from "@/hooks/useMyCosmetics";
+import { useResolvedTableFeatures } from "@/hooks/useTableExperience";
+import { getEmotesForPack } from "@/domain/tableExperience";
 import { PowerTargetPicker } from "@/components/power/PowerTargetPicker";
 import { PowerChoiceBar, type PowerChoiceState } from "@/components/power/PowerChoiceBar";
 import { Avatar, type OpponentPowerSlot } from "@/components/table/Avatar";
 import { DepositZone } from "@/components/table/DepositZone";
+import { TableFxCanvas, type TableFxCanvasHandle } from "@/components/table/fx/TableFxCanvas";
+import type { FxImpactEvent, FxPoint, FxTarget } from "@/components/table/fx/fxEngine";
+import {
+  EmoteLauncher,
+  type EmoteTargetOption,
+  type EmoteThrowOptions,
+  type ParryPrompt,
+  type RipostePrompt,
+} from "@/components/table/social/EmoteLauncher";
+import { TableChat, type TableChatLogItem, type TableSpeechBubble } from "@/components/table/social/TableChat";
+import chatStyles from "@/components/table/social/TableChat.module.css";
+import { TableAmbiance, type TableMood } from "@/components/table/social/TableAmbiance";
 import { Fan } from "@/components/table/Fan";
 import { FlyingCard } from "@/components/table/FlyingCard";
 import { PLAYER_HAND_ARC_ASPECT, PlayerHandArc } from "@/components/table/PlayerHandArc";
@@ -64,6 +78,7 @@ import { T } from "@/config/theme";
 import styles from "./TableScreen.module.css";
 import { useInventory } from "@/contexts/EconomyContext";
 import { useGame } from "@/contexts/GameContext";
+import { useSettings } from "@/contexts/SettingsContext";
 import { BOTS, NKAP } from "@/data/mock";
 import { selectInHand } from "@/engine/power/selectors";
 import { visibleConditionError } from "@/engine/power/conditions";
@@ -89,6 +104,7 @@ import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import { loadGsap, requestMotionProbe, useGsapTimeline, useMotionProfile, type MotionLevel } from "@/lib/motion";
 import { markPerformance } from "@/lib/performanceMetrics";
 import { REACTION_EMOJIS, listenReactions, sendReaction } from "@/lib/reactions";
+import { listenTableChat, sendTableChat } from "@/lib/tableChat";
 import { AcademyGameSync } from "@/sync/AcademyGameSync";
 import { AuthoritativeGameSync } from "@/sync/AuthoritativeGameSync";
 import { LocalGameSync } from "@/sync/LocalGameSync";
@@ -1254,7 +1270,7 @@ export function TableScreen({
   /* Style d'animation de chaque joueur (phase G5) : le mien (essayé, reçu avec la partie, ou équipé),
      celui des autres reçu avec la partie. Il colore ses propres mouvements, sans en changer le rythme. */
   const myCosmetics = useMyCosmetics();
-  const { defaultHandArcUrl } = useDefaultCosmetics();
+  const { defaultHandArcUrl, defaultTableSkinUrl } = useDefaultCosmetics();
   const animStyleOf = (ui: number): AnimStyle | null => {
     const player = playersRef.current[ui];
     if (!player) return null;
@@ -2488,11 +2504,210 @@ export function TableScreen({
     else handleUsePower(cardId);
   };
 
-  /* ----- Réactions émoji (online/friends uniquement) ----- */
+  /* ----- Réactions émoji, chat & expérience de table (Phases 2–3, piloté par admin) ----- */
   const isOnline = gameMode !== "bot";
   const myUid = authUid;
+  const { tableSocialOn } = useSettings();
+  const [focusMuted, setFocusMuted] = useState(false);
+  const { config: tableExpConfig, features: tableExp } = useResolvedTableFeatures({
+    mode: gameMode,
+    uid: myUid || null,
+    motionLevel: motion.mode,
+    playerSocialEnabled: tableSocialOn && !focusMuted,
+  });
+  const fxCanvasRef = useRef<TableFxCanvasHandle | null>(null);
   const reactionShownRef = useRef<Set<string>>(new Set());
   const reactionCleanupRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const chatShownRef = useRef<Set<string>>(new Set());
+  const chatBubbleTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const [chatMessages, setChatMessages] = useState<TableChatLogItem[]>([]);
+  const [chatBubbles, setChatBubbles] = useState<TableSpeechBubble[]>([]);
+  const [emoteCombo, setEmoteCombo] = useState(0);
+  const [ripostePrompt, setRipostePrompt] = useState<RipostePrompt | null>(null);
+  const [parryPrompt, setParryPrompt] = useState<ParryPrompt | null>(null);
+  const [hype, setHype] = useState(0);
+  const [powerTintColor, setPowerTintColor] = useState<string | null>(null);
+  const parryPromptIdRef = useRef<string | null>(null);
+  const riposteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const comboTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const powerTintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafaleTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const bumpHype = useCallback((delta: number) => {
+    if (!tableExp.hypeMeter) return;
+    setHype((prev) => Math.max(0, Math.min(100, prev + delta)));
+  }, [tableExp.hypeMeter]);
+
+  // Refroidissement progressif du Thermomètre de Hype (actif uniquement si hypeMeter allumé et hype > 0)
+  const hasHype = hype > 0;
+  useEffect(() => {
+    if (!tableExp.hypeMeter || tableExpConfig.hype.decayPerSec <= 0 || !hasHype) return;
+    const decay = tableExpConfig.hype.decayPerSec;
+    const id = setInterval(() => {
+      setHype((prev) => Math.max(0, prev - decay));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [tableExp.hypeMeter, tableExpConfig.hype.decayPerSec, hasHype]);
+
+  // Montée de Hype à chaque pli / carte jouée & teinte ambiante de pouvoir (moodStates)
+  useEffect(() => {
+    if (trickPlays.length > 0 && tableExp.hypeMeter) {
+      setHype((prev) => Math.min(100, prev + 8));
+    }
+  }, [trickPlays.length, tableExp.hypeMeter]);
+
+  useEffect(() => {
+    if (!tableExp.moodStates || !tableReaction) return;
+    const tint =
+      tableReaction.tone === "teal"
+        ? "rgba(29, 228, 190, 0.3)"
+        : tableReaction.tone === "pink"
+          ? "rgba(255, 71, 114, 0.3)"
+          : "rgba(255, 207, 64, 0.28)";
+    setPowerTintColor(tint);
+    if (powerTintTimerRef.current) clearTimeout(powerTintTimerRef.current);
+    powerTintTimerRef.current = setTimeout(() => setPowerTintColor(null), 1100);
+  }, [tableExp.moodStates, tableReaction]);
+
+  // Parallaxe 2.5D GPU via variables CSS sur tableRootRef (0 re-render React)
+  useEffect(() => {
+    const root = tableRootRef.current;
+    if (!root || !tableExp.parallax25D || liteMotion) return;
+    const onMove = (e: PointerEvent) => {
+      const rect = root.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+      root.style.setProperty("--nj-px", nx.toFixed(2));
+      root.style.setProperty("--nj-py", ny.toFixed(2));
+    };
+    root.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      root.removeEventListener("pointermove", onMove);
+      root.style.removeProperty("--nj-px");
+      root.style.removeProperty("--nj-py");
+    };
+  }, [tableExp.parallax25D, liteMotion]);
+
+  const seatCenterPoint = useCallback((target: FxTarget): FxPoint | null => {
+    const rect =
+      target === "pot"
+        ? zoneRegistry.pot()?.getRect() ?? zoneRegistry.deck()?.getRect() ?? null
+        : zoneRegistry.timer(target)?.getRect() ?? zoneRegistry.deposit(target)?.getRect() ?? null;
+    if (!rect) return null;
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }, [zoneRegistry]);
+
+  const targetUidFor = useCallback((target: FxTarget): string | undefined => {
+    if (target === "pot") return "pot";
+    if (!roomPlayers?.length || !myUid) return undefined;
+    const uids = roomPlayers.map((p) => p.uid);
+    const myIdx = uids.indexOf(myUid);
+    if (myIdx < 0) return undefined;
+    return uids[(myIdx + target) % uids.length];
+  }, [roomPlayers, myUid]);
+
+  const bumpEmoteCombo = useCallback(() => {
+    if (!tableExp.riposte) return;
+    setEmoteCombo((c) => c + 1);
+    if (comboTimerRef.current) clearTimeout(comboTimerRef.current);
+    comboTimerRef.current = setTimeout(() => setEmoteCombo(0), 4200);
+  }, [tableExp.riposte]);
+
+  const triggerTableMicroShake = useCallback(() => {
+    const root = tableRootRef.current;
+    if (!root || liteMotion || typeof root.animate !== "function") return;
+    root.animate(
+      [
+        { transform: "translate3d(0,0,0)" },
+        { transform: "translate3d(-4px,2px,0)" },
+        { transform: "translate3d(4px,-2px,0)" },
+        { transform: "translate3d(-2px,1px,0)" },
+        { transform: "translate3d(0,0,0)" },
+      ],
+      { duration: 240, easing: "cubic-bezier(0.36, 0.07, 0.19, 0.97)" },
+    );
+  }, [liteMotion]);
+
+  const launchTableEmote = useCallback((
+    fromSeat: number,
+    toTarget: FxTarget,
+    emoji: string,
+    opts?: EmoteThrowOptions & { fast?: boolean },
+  ) => {
+    const from = seatCenterPoint(fromSeat);
+    const to = seatCenterPoint(toTarget);
+    if (!from || !to || !fxCanvasRef.current) return false;
+    const ricochetPoint = opts?.ricochet && typeof window !== "undefined"
+      ? { x: to.x > window.innerWidth / 2 ? window.innerWidth * 0.08 : window.innerWidth * 0.92, y: (from.y + to.y) * 0.45 }
+      : null;
+    const incomingToSelf = fromSeat !== 0 && toTarget === 0;
+    const proj = fxCanvasRef.current.launch({
+      fromSeat,
+      toTarget,
+      from,
+      to,
+      emoji,
+      charged: opts?.charged,
+      fast: opts?.fast,
+      curveBias: opts?.curveBias,
+      ricochetPoint,
+      durationMs: incomingToSelf && tableExp.parry && !liteMotion ? 920 : undefined,
+    });
+    if (proj && incomingToSelf && tableExp.parry) {
+      parryPromptIdRef.current = proj.id;
+      setParryPrompt({ projectileId: proj.id, fromSeat, emoji });
+    }
+    gxeSfxRef.current.play(CARD_SOUND);
+    return true;
+  }, [seatCenterPoint, tableExp.parry, liteMotion]);
+
+  const handleFxImpact = useCallback((event: FxImpactEvent) => {
+    if (parryPromptIdRef.current && event.projectile.id === parryPromptIdRef.current) {
+      parryPromptIdRef.current = null;
+      setParryPrompt(null);
+    }
+
+    if (event.kind === "bounce") {
+      gxeSfxRef.current.play(TICK_SOUND);
+      return;
+    }
+
+    if (event.kind === "collision") {
+      gxeSfxRef.current.playChime(DOMINANCE_SOUND);
+      triggerTableMicroShake();
+      setTableAnnouncement("Collision d’émojis en plein vol !");
+      return;
+    }
+
+    if (event.kind === "impact") {
+      if (event.projectile.charged) triggerTableMicroShake();
+      if (event.projectile.toTarget === "pot") {
+        zoneRegistry.pot()?.flash(event.projectile.charged ? `${event.projectile.emoji} ×2` : event.projectile.emoji);
+      } else {
+        const targetEl = zoneRegistry.timer(event.projectile.toTarget)?.getElement?.();
+        if (targetEl && !liteMotion && typeof targetEl.animate === "function") {
+          const amp = event.projectile.charged ? 8 : 5;
+          targetEl.animate(
+            [
+              { transform: "translate3d(0,0,0) scale(1)" },
+              { transform: `translate3d(${-amp}px,2px,0) scale(${event.projectile.charged ? 1.16 : 1.1})` },
+              { transform: `translate3d(${amp}px,-2px,0) scale(0.95)` },
+              { transform: "translate3d(0,0,0) scale(1)" },
+            ],
+            { duration: event.projectile.charged ? 340 : 280, easing: "cubic-bezier(0.36, 0.07, 0.19, 0.97)" },
+          );
+        }
+        if (event.projectile.toTarget === 0 && event.projectile.fromSeat !== 0 && tableExp.riposte) {
+          const attackerName = playersRef.current[event.projectile.fromSeat]?.name ?? "Adversaire";
+          setRipostePrompt({ fromSeat: event.projectile.fromSeat, fromName: attackerName, emoji: event.projectile.emoji });
+          if (riposteTimerRef.current) clearTimeout(riposteTimerRef.current);
+          riposteTimerRef.current = setTimeout(() => setRipostePrompt(null), 2600);
+        }
+      }
+      gxeSfxRef.current.play(TICK_SOUND);
+    }
+  }, [zoneRegistry, liteMotion, tableExp.riposte, triggerTableMicroShake]);
 
   const pushReactionBubble = useCallback((uiIdx: number, emoji: string) => {
     const key = `${uiIdx}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -2504,10 +2719,87 @@ export function TableScreen({
   }, [setReactionBubbles]);
 
   const handleSendReaction = useCallback((emoji: string) => {
-    if (!isOnline || !roomId || !myUid) return;
-    void sendReaction(roomId, myUid, emoji);
+    if (isOnline && roomId && myUid) {
+      void sendReaction(roomId, myUid, emoji, { kind: "bubble" });
+    }
     pushReactionBubble(0, emoji); // ma propre bulle, sur mon siège (idx 0)
   }, [isOnline, roomId, myUid, pushReactionBubble]);
+
+  const handleThrowEmote = useCallback((emoji: string, target: FxTarget, options?: EmoteThrowOptions) => {
+    const launched = launchTableEmote(0, target, emoji, options);
+    if (!launched) pushReactionBubble(0, emoji);
+    else {
+      bumpEmoteCombo();
+      bumpHype(options?.charged ? 20 : 12);
+    }
+    if (isOnline && roomId && myUid) {
+      void sendReaction(roomId, myUid, emoji, {
+        kind: "throw",
+        targetUid: targetUidFor(target),
+        charged: options?.charged,
+        ricochet: options?.ricochet,
+      });
+    }
+  }, [isOnline, roomId, myUid, targetUidFor, launchTableEmote, pushReactionBubble, bumpEmoteCombo, bumpHype]);
+
+  const activeEmotePack = useMemo(
+    () =>
+      myCosmetics.emotePack?.emotes && myCosmetics.emotePack.emotes.length >= 3
+        ? myCosmetics.emotePack.emotes
+        : getEmotesForPack(tableExpConfig.emotes.defaultPackId),
+    [myCosmetics.emotePack?.emotes, tableExpConfig.emotes.defaultPackId],
+  );
+
+  const handleRafale = useCallback(() => {
+    const targets = playersRef.current
+      .map((p, seatIdx) => ({ seatIdx, isYou: p.isYou }))
+      .filter((entry) => !entry.isYou)
+      .map((entry) => entry.seatIdx);
+    if (targets.length === 0) return;
+    const emoji = activeEmotePack[0] ?? "🔥";
+    const shots = [targets[0], targets[1 % targets.length], targets[2 % targets.length]];
+    shots.forEach((seatIdx, idx) => {
+      const t = setTimeout(() => {
+        launchTableEmote(0, seatIdx, emoji, { fast: true });
+      }, idx * 95);
+      rafaleTimersRef.current.push(t);
+    });
+    setHype((prev) => Math.max(0, prev - 45));
+    gxeSfxRef.current.playChime(DOMINANCE_SOUND);
+    if (isOnline && roomId && myUid) {
+      void sendReaction(roomId, myUid, emoji, { kind: "rafale" });
+    }
+  }, [activeEmotePack, launchTableEmote, isOnline, roomId, myUid]);
+
+  const handleRiposte = useCallback((prompt: RipostePrompt) => {
+    setRipostePrompt(null);
+    if (riposteTimerRef.current) clearTimeout(riposteTimerRef.current);
+    launchTableEmote(0, prompt.fromSeat, "⚡", { fast: true });
+    bumpEmoteCombo();
+    if (isOnline && roomId && myUid) {
+      void sendReaction(roomId, myUid, "⚡", { kind: "riposte", targetUid: targetUidFor(prompt.fromSeat) });
+    }
+  }, [isOnline, roomId, myUid, targetUidFor, launchTableEmote, bumpEmoteCombo]);
+
+  const handleParry = useCallback((prompt: ParryPrompt) => {
+    parryPromptIdRef.current = null;
+    setParryPrompt(null);
+    const attackerPt = seatCenterPoint(prompt.fromSeat);
+    const parried = attackerPt ? fxCanvasRef.current?.parry(prompt.projectileId, attackerPt) : null;
+    if (!parried) {
+      launchTableEmote(0, prompt.fromSeat, prompt.emoji, { charged: true, fast: true });
+    }
+    gxeSfxRef.current.playChime(DOMINANCE_SOUND);
+    bumpEmoteCombo();
+    setTableAnnouncement("Parade réussie ! Projectile renvoyé.");
+    if (isOnline && roomId && myUid) {
+      void sendReaction(roomId, myUid, prompt.emoji, {
+        kind: "parry",
+        targetUid: targetUidFor(prompt.fromSeat),
+        charged: true,
+      });
+    }
+  }, [isOnline, roomId, myUid, seatCenterPoint, targetUidFor, launchTableEmote, bumpEmoteCombo]);
 
   useEffect(() => {
     if (!isOnline || !roomId || !myUid || !roomPlayers?.length) return;
@@ -2520,26 +2812,131 @@ export function TableScreen({
       items.forEach((r) => {
         if (shown.has(r.id)) return;
         shown.add(r.id);
-        if (r.fromUid === myUid) return; // ma bulle est déjà affichée localement
+        if (r.fromUid === myUid) return; // ma réaction est déjà jouée localement
         const serverIdx = uids.indexOf(r.fromUid);
         if (serverIdx < 0 || myIdx < 0) return;
         setTableAnnouncement(formatGameAnnouncement(`${roomPlayers[serverIdx]?.name ?? "Un joueur"} réagit`, r.emoji));
         // même rotation que FirestoreGameSync.toUiIdx : mon siège = 0
         const uiIdx = (serverIdx - myIdx + count) % count;
+        if (tableExp.emoteThrow && r.kind === "rafale") {
+          const targets = Array.from({ length: count }, (_, idx) => idx).filter((idx) => idx !== uiIdx);
+          [0, 1, 2].forEach((step) => {
+            const toSeat = targets[step % Math.max(1, targets.length)] ?? 0;
+            const t = setTimeout(() => {
+              launchTableEmote(uiIdx, toSeat, r.emoji, { fast: true });
+            }, step * 95);
+            rafaleTimersRef.current.push(t);
+          });
+          return;
+        }
+        const isTargetedKind = r.kind === "throw" || r.kind === "riposte" || r.kind === "parry";
+        if (tableExp.emoteThrow && isTargetedKind && r.targetUid) {
+          const toTarget: FxTarget =
+            r.targetUid === "pot"
+              ? "pot"
+              : (() => {
+                  const targetServerIdx = uids.indexOf(r.targetUid);
+                  return targetServerIdx >= 0 ? (targetServerIdx - myIdx + count) % count : 0;
+                })();
+          if (
+            launchTableEmote(uiIdx, toTarget, r.emoji, {
+              charged: r.charged,
+              ricochet: r.ricochet,
+              fast: r.kind === "riposte" || r.kind === "parry",
+            })
+          ) {
+            return;
+          }
+        }
         pushReactionBubble(uiIdx, r.emoji);
       });
     });
     return () => unsub();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOnline, roomId, myUid, roomPlayersKey, pushReactionBubble]);
+  }, [isOnline, roomId, myUid, roomPlayersKey, pushReactionBubble, launchTableEmote, tableExp.emoteThrow]);
+
+  const emoteTargets = useMemo<EmoteTargetOption[]>(
+    () =>
+      players
+        .map((player, seatIdx) => ({ seatIdx, name: player.name, isYou: player.isYou, edge: seatEdge(seatIdx) }))
+        .filter((entry) => !entry.isYou)
+        .map(({ seatIdx, name, edge }) => ({ seatIdx, name, edge })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [players, n],
+  );
 
   useEffect(() => {
     const timers = reactionCleanupRef.current;
-    return () => { timers.forEach((t) => clearTimeout(t)); };
+    const chatTimers = chatBubbleTimersRef.current;
+    const rafaleTimers = rafaleTimersRef.current;
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+      chatTimers.forEach((t) => clearTimeout(t));
+      rafaleTimers.forEach((t) => clearTimeout(t));
+      if (riposteTimerRef.current) clearTimeout(riposteTimerRef.current);
+      if (comboTimerRef.current) clearTimeout(comboTimerRef.current);
+      if (powerTintTimerRef.current) clearTimeout(powerTintTimerRef.current);
+    };
   }, []);
+
+  const pushChatMessage = useCallback((seatIdx: number, fromName: string, text: string, mine: boolean) => {
+    const key = `chat-${seatIdx}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setChatMessages((prev) => [...prev.slice(-19), { key, seatIdx, fromName, text, mine }]);
+    setChatBubbles((prev) => [...prev.slice(-2), { key, seatIdx, fromName, text, likes: 0 }]);
+    const timer = setTimeout(() => {
+      setChatBubbles((prev) => prev.filter((b) => b.key !== key));
+    }, 3200);
+    chatBubbleTimersRef.current.push(timer);
+  }, []);
+
+  const handleSendTableChat = useCallback((text: string, quick: boolean) => {
+    const myName = you?.name ?? profile.name ?? "Toi";
+    pushChatMessage(0, myName, text, true);
+    bumpHype(10);
+    gxeSfxRef.current.play(TICK_SOUND);
+    if (isOnline && roomId && myUid) {
+      void sendTableChat(roomId, text, quick);
+    }
+  }, [isOnline, roomId, myUid, you?.name, profile.name, pushChatMessage, bumpHype]);
+
+  const handleLikeBubble = useCallback((key: string) => {
+    setChatBubbles((prev) => prev.map((b) => (b.key === key ? { ...b, likes: b.likes + 1 } : b)));
+    bumpHype(15);
+    gxeSfxRef.current.play(TICK_SOUND);
+  }, [bumpHype]);
+
+  useEffect(() => {
+    if (!isOnline || !roomId || !myUid || !roomPlayers?.length || !tableExp.tableChat) return;
+    const uids = roomPlayers.map((p) => p.uid);
+    const myIdx = uids.indexOf(myUid);
+    const count = uids.length;
+    const since = Date.now();
+    const shown = chatShownRef.current;
+    const unsub = listenTableChat(roomId, since, (items) => {
+      items.forEach((msg) => {
+        if (shown.has(msg.id)) return;
+        shown.add(msg.id);
+        if (msg.fromUid === myUid) return;
+        const serverIdx = uids.indexOf(msg.fromUid);
+        if (serverIdx < 0 || myIdx < 0) return;
+        const uiIdx = (serverIdx - myIdx + count) % count;
+        const speakerName = msg.fromName || roomPlayers[serverIdx]?.name || "Joueur";
+        pushChatMessage(uiIdx, speakerName, msg.text, false);
+        setTableAnnouncement(formatGameAnnouncement(`${speakerName} dit`, msg.text));
+      });
+    });
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline, roomId, myUid, roomPlayersKey, tableExp.tableChat, pushChatMessage]);
 
   /* ═══════════════ RENDU TABLE — SALON ROYAL ÉPURÉ ═══════════════ */
   const isFinalTrick = trickNo >= cfg.cardsPerPlayer;
+  const tableMood: TableMood = isFinalTrick ? "ngata" : trickNo >= 3 ? "tension" : "calm";
+  const isHypeOverdrive = tableExp.hypeMeter && hype >= tableExpConfig.hype.overdriveAt;
+  const showTableAmbiance = tableExp.parallax25D || tableExp.moodStates || tableExp.chipStack || tableExp.hypeMeter;
+  const needFxCanvas =
+    !isGameEnded &&
+    (tableExp.emoteThrow || tableExp.potTarget || tableExp.signatureFx || tableExp.hypeMeter || tableExp.moodStates);
   const activeTurnEdge = spotlightSeatIdx !== null && players[spotlightSeatIdx] ? seatEdge(spotlightSeatIdx) : null;
   const suitIsRed = ledInfo?.color === "#c1292e";
   const hasPowersOnTable = equippedPowers.length > 0 && players.length > 0 && !roundIntro;
@@ -2572,13 +2969,28 @@ export function TableScreen({
       screenEffect={motionEnabled ? screenEffect : null}
       turnEdge={activeTurnEdge}
       finalTrick={isFinalTrick}
+      fastGpu={tableExp.skinTextures}
+      ngataZoom={tableExp.ngataZoom}
     >
-      {/* Table Ovale 3D sculptée en acajou, laiton & feutre émeraude */}
+      {/* Table Ovale 3D sculptée en acajou, laiton & feutre émeraude (ou plateau cosmétique/WebP si skinTextures actif) */}
       <TableSurface
         inset={tableInset}
         ceremony={motionEnabled && premiumFxAllowed && roundIntro}
         finalTrick={isFinalTrick}
+        textured={tableExp.skinTextures}
+        portrait={portrait}
+        skinImageUrl={myCosmetics.tableSkin?.imageUrl ?? defaultTableSkinUrl}
+        parallax25D={tableExp.parallax25D && !liteMotion}
       >
+        {/* Filigrane géant de la tendance au centre (Mode Focus / Arène Esport) */}
+        {tableExp.focusMode && ledSuit && (
+          <span
+            className={`${chatStyles.suitWatermark}${suitIsRed ? ` ${chatStyles.suitWatermarkRed}` : ""}`}
+            aria-hidden="true"
+          >
+            {ledSuit}
+          </span>
+        )}
         {/* Gold Flash sur le feutre quand un joueur domine */}
         {goldFlash && motionEnabled && !liteMotion && (
           <div
@@ -3025,8 +3437,93 @@ export function TableScreen({
         reactionPosition={(uiIdx) => depositPos(seatEdge(uiIdx))}
       />
 
-      {/* Bulle d'émojis rétractable — parties en ligne / entre amis */}
-      {isOnline && (
+      {/* Calque Canvas FX unique 60 fps (monté uniquement si une fonction FX/ambiance est active) */}
+      {needFxCanvas && (
+        <TableFxCanvas
+          ref={fxCanvasRef}
+          lite={liteMotion}
+          enableCollisions={tableExp.midAirCollision}
+          enableDecals={tableExp.feltDecals}
+          enableSignatureFx={tableExp.signatureFx}
+          enableEmbers={!liteMotion && ((tableExp.moodStates && isFinalTrick) || isHypeOverdrive)}
+          onImpact={handleFxImpact}
+        />
+      )}
+
+      {/* Ambiance Phase 6 : parallaxe, humeurs de table, pile de jetons Nkap, Hype + Rafale ×3 */}
+      {!isGameEnded && showTableAmbiance && (
+        <TableAmbiance
+          showParallax={tableExp.parallax25D && !liteMotion}
+          showMood={tableExp.moodStates}
+          mood={tableMood}
+          powerTintColor={powerTintColor}
+          showChipStack={tableExp.chipStack}
+          pot={displayedPot}
+          trickNo={trickNo}
+          centerTop={tableCenterTop}
+          showHype={tableExp.hypeMeter}
+          hype={hype}
+          overdriveAt={tableExpConfig.hype.overdriveAt}
+          canRafale={tableExp.emoteThrow && emoteTargets.length > 0}
+          rafaleBottom={portrait ? cockpitBottom + 96 : 74}
+          onRafale={handleRafale}
+        />
+      )}
+
+      {/* Bouton Mode Focus / Sourdine 1 clic (Itération 4 — coupe chat & émojis pour la manche) */}
+      {!isGameEnded && tableExp.focusMode && (
+        <button
+          data-nj-skin="none"
+          type="button"
+          className={`${chatStyles.focusBtn}${focusMuted ? ` ${chatStyles.focusBtnMuted}` : ""}`}
+          aria-pressed={focusMuted}
+          aria-label={focusMuted ? "Réactiver le chat et les émojis" : "Mode Focus : couper le chat et les émojis"}
+          title={focusMuted ? "Réactiver le chat et les émojis" : "Mode Focus (couper le social)"}
+          onClick={() => setFocusMuted((v) => !v)}
+        >
+          {focusMuted ? "🔇" : "🔊"}
+        </button>
+      )}
+
+      {/* Chat de table sécurisé (Phase 3 — phrases rapides + texte libre si activé en admin) */}
+      {!isGameEnded && tableExp.tableChat && (
+        <TableChat
+          messages={chatMessages}
+          bubbles={chatBubbles}
+          quickPhrases={tableExpConfig.chat.quickPhrases}
+          allowFreeText={tableExpConfig.chat.allowFreeText}
+          maxLength={tableExpConfig.chat.maxLength}
+          cooldownMs={tableExpConfig.chat.cooldownMs}
+          showTicker={tableExp.chatTicker}
+          allowLikes={tableExp.bubbleLikes}
+          bottomOffset={portrait ? cockpitBottom + 44 : 18}
+          leftOffsetPx={tableExp.emoteThrow && emoteTargets.length > 0 ? 46 : 0}
+          seatPosition={(uiIdx) => depositPos(seatEdge(uiIdx))}
+          onSend={handleSendTableChat}
+          onLikeBubble={handleLikeBubble}
+        />
+      )}
+
+      {/* Lanceur d'émojis ciblé (Phases 2 & 5) ou bulle rétractable classique en repli */}
+      {!isGameEnded && tableExp.emoteThrow && emoteTargets.length > 0 ? (
+        <EmoteLauncher
+          emotes={activeEmotePack}
+          targets={emoteTargets}
+          allowPotTarget={tableExp.potTarget}
+          allowCharged={tableExp.chargedThrow}
+          allowDrag={tableExp.dragThrow}
+          allowRicochet={tableExp.ricochet}
+          comboCount={tableExp.riposte ? emoteCombo : 0}
+          ripostePrompt={tableExp.riposte ? ripostePrompt : null}
+          parryPrompt={tableExp.parry ? parryPrompt : null}
+          cooldownMs={tableExpConfig.emotes.cooldownMs}
+          bottomOffset={portrait ? cockpitBottom + 44 : 18}
+          onThrow={handleThrowEmote}
+          onSelfBubble={handleSendReaction}
+          onRiposte={handleRiposte}
+          onParry={handleParry}
+        />
+      ) : isOnline && (
         <div className={styles.reactionDock} aria-label="Réactions">
           <button
             data-nj-skin="none"

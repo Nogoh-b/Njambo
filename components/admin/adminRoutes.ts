@@ -5,6 +5,7 @@ export const ADMIN_SECTIONS = {
   changelog: { slug: "nouveautes", label: "Nouveautés" },
   events: { slug: "evenements", label: "Événements" },
   gameplay: { slug: "regles", label: "Règles des parties" },
+  tableExperience: { slug: "experience-table", label: "Expérience de table" },
   seasons: { slug: "saisons", label: "Saisons" },
   cosmetics: { slug: "cosmetiques", label: "Cosmétiques" },
   powers: { slug: "cartes-pouvoir", label: "Cartes de pouvoir" },

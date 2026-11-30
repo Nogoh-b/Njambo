@@ -214,6 +214,11 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      match /chat/{messageId} {
+        allow read: if roomParticipant(roomId);
+        allow write: if false;
+      }
+
       match /game/{legacyGameId} {
         allow read: if roomParticipant(roomId);
         allow write: if false;

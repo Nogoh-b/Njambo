@@ -23,7 +23,7 @@ vi.mock("@/config/theme", () => ({
 
 import { PlayCard } from "../components/cards/PlayCard";
 import { PlayerHandArc } from "../components/table/PlayerHandArc";
-import { BUILTIN_CARD_BACKS, BUILTIN_HAND_ARCS, BUILTIN_TABLE_COSMETICS } from "../config/tableCosmeticAssets";
+import { BUILTIN_CARD_BACKS, BUILTIN_HAND_ARCS, BUILTIN_TABLE_COSMETICS, BUILTIN_TABLE_SKINS } from "../config/tableCosmeticAssets";
 import { COSMETIC_SLOT, readDefaultCosmetics, readPlayerCosmetics, validateCosmetic } from "../domain/cosmetics";
 import { DEFAULT_CARD_BACK_ASSET, DEFAULT_HAND_ARC_ASSET } from "../lib/assets/manifests";
 import {
@@ -219,5 +219,58 @@ describe("contrat TableLayout", () => {
         expect(svg, asset.id).toContain("A 256 256");
       }
     }
+  });
+
+  it("gère les plateaux de table (table_skin) et packs d'émojis (emote_pack) par défaut et équipés", () => {
+    expect(BUILTIN_TABLE_SKINS.length).toBeGreaterThanOrEqual(5);
+    expect(COSMETIC_SLOT.table_skin).toBe("tableSkin");
+    expect(COSMETIC_SLOT.emote_pack).toBe("emotePack");
+
+    expect(
+      validateCosmetic({
+        id: "pack_mboa_test",
+        type: "emote_pack",
+        name: "Pack Mboa",
+        rarity: "epique",
+        published: true,
+        emotes: ["🌶️", "🥁", "🔥", "👑"],
+      }),
+    ).toEqual([]);
+
+    expect(
+      validateCosmetic({
+        id: "pack_invalide",
+        type: "emote_pack",
+        name: "Pack Invalide",
+        rarity: "commun",
+        published: true,
+        emotes: ["🌶️", "hack"],
+      }).some((i) => i.path === "emotes"),
+    ).toBe(true);
+
+    const defaults = readDefaultCosmetics({
+      tableSkin: { cosmeticId: "table_maquis_neon", name: "Maquis Neon", imageUrl: "/assets/njambo/table/skins/maquis-neon.svg" },
+    });
+    expect(defaults.tableSkin?.imageUrl).toBe("/assets/njambo/table/skins/maquis-neon.svg");
+
+    const equipped = readPlayerCosmetics({
+      tableSkin: { id: "table_kribi_nuit", name: "Kribi Nuit", rarity: "rare", imageUrl: "/assets/njambo/table/skins/kribi-nuit.svg" },
+      emotePack: { id: "pack_mboa_test", name: "Pack Mboa", rarity: "epique", emotes: ["🌶️", "🥁", "🔥", "invalid_str"] },
+    });
+    expect(equipped.tableSkin?.imageUrl).toBe("/assets/njambo/table/skins/kribi-nuit.svg");
+    expect(equipped.emotePack?.emotes).toEqual(["🌶️", "🥁", "🔥"]);
+
+    const texturedMarkup = renderToStaticMarkup(
+      <TableSurface inset="5%" textured skinImageUrl="/assets/njambo/table/skins/maquis-neon.svg" parallax25D />,
+    );
+    expect(texturedMarkup).toContain('data-table-skin="textured"');
+    expect(texturedMarkup).toContain('data-parallax-25d="true"');
+    expect(texturedMarkup).toContain('src="/assets/njambo/table/skins/maquis-neon.svg"');
+
+    const zoomMarkup = renderToStaticMarkup(
+      <TableLayout motionMode="full" finalTrick ngataZoom fastGpu><span>Ngata</span></TableLayout>,
+    );
+    expect(zoomMarkup).toContain('data-ngata-zoom="true"');
+    expect(zoomMarkup).toContain('data-fast-gpu="true"');
   });
 });

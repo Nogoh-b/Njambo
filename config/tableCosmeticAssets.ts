@@ -12,7 +12,7 @@ export type CosmeticMood = "lumineux" | "sobre";
 export interface BuiltinTableCosmeticAsset {
   /** Identifiant prêt pour le catalogue cosmétique (a-z, 0-9, _). */
   id: string;
-  type: "card_back" | "hand_arc";
+  type: "card_back" | "hand_arc" | "table_skin";
   name: string;
   description: string;
   rarity: CosmeticRarity;
@@ -237,7 +237,59 @@ export const BUILTIN_HAND_ARCS: readonly BuiltinTableCosmeticAsset[] = [
   },
 ];
 
+export const DEFAULT_TABLE_SKIN_ASSET = "/assets/njambo/table-oval.webp";
+
+export const BUILTIN_TABLE_SKINS: readonly BuiltinTableCosmeticAsset[] = [
+  {
+    id: "table_salon_royal",
+    type: "table_skin",
+    name: "Salon Royal Sculpté",
+    description: "Bois acajou sculpté, frise géométrique embossée, attaches laiton et velours émeraude.",
+    rarity: "commun",
+    mood: "sobre",
+    imageUrl: DEFAULT_TABLE_SKIN_ASSET,
+    isCoreDefault: true,
+  },
+  {
+    id: "table_maquis_neon",
+    type: "table_skin",
+    name: "Maquis Nocturne Neon-Mboa",
+    description: "Tapis bleu nuit Ndop, filet turquoise électrique, anneaux tambour et reflets ambre.",
+    rarity: "epique",
+    mood: "lumineux",
+    imageUrl: "/assets/njambo/table/skins/maquis-neon.svg",
+  },
+  {
+    id: "table_chefferie_solaire",
+    type: "table_skin",
+    name: "Cour de Chefferie Solaire",
+    description: "Bois chaud doré, tapis vert forêt solaire et rosace géométrique rayonnante.",
+    rarity: "legendaire",
+    mood: "lumineux",
+    imageUrl: "/assets/njambo/table/skins/chefferie-solaire.svg",
+  },
+  {
+    id: "table_kribi_nuit",
+    type: "table_skin",
+    name: "Plage Kribi Nuit",
+    description: "Bois flotté ambré, lagon profond nocturne et halo turquoise apaisant.",
+    rarity: "rare",
+    mood: "lumineux",
+    imageUrl: "/assets/njambo/table/skins/kribi-nuit.svg",
+  },
+  {
+    id: "table_esport_carbone",
+    type: "table_skin",
+    name: "Arène Esport Carbone",
+    description: "Feutre sombre mat haute lisibilité, repères tactiques fins et cadre or brossé.",
+    rarity: "epique",
+    mood: "sobre",
+    imageUrl: "/assets/njambo/table/skins/esport-carbone.svg",
+  },
+];
+
 export const BUILTIN_TABLE_COSMETICS: readonly BuiltinTableCosmeticAsset[] = [
   ...BUILTIN_CARD_BACKS,
   ...BUILTIN_HAND_ARCS,
+  ...BUILTIN_TABLE_SKINS,
 ];

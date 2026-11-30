@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="ecBg" cx="50%" cy="50%" r="64%">
+      <stop offset="0%" stop-color="#174139"/>
+      <stop offset="58%" stop-color="#0d2623"/>
+      <stop offset="100%" stop-color="#061211"/>
+    </radialGradient>
+    <linearGradient id="ecFrame" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#303b3d"/>
+      <stop offset="50%" stop-color="#181f21"/>
+      <stop offset="100%" stop-color="#0b0f10"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="760" fill="url(#ecFrame)"/>
+  <rect x="26" y="26" width="1148" height="708" rx="354" fill="url(#ecBg)" stroke="#ffcf40" stroke-width="4" stroke-opacity="0.78"/>
+  <rect x="46" y="46" width="1108" height="668" rx="334" fill="none" stroke="#1de4be" stroke-width="1.5" stroke-opacity="0.34"/>
+  <line x1="160" y1="380" x2="1040" y2="380" stroke="#1de4be" stroke-width="1" stroke-dasharray="8 8" stroke-opacity="0.16"/>
+  <line x1="600" y1="110" x2="600" y2="650" stroke="#1de4be" stroke-width="1" stroke-dasharray="8 8" stroke-opacity="0.16"/>
+  <circle cx="600" cy="380" r="165" fill="none" stroke="#ffcf40" stroke-width="1.5" stroke-opacity="0.22"/>
+</svg>

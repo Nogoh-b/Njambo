@@ -13,3 +13,4 @@ export * from "./minigames";
 export * from "./assetPacks";
 export * from "./powerBorders";
 export * from "./audioCatalog";
+export * from "./tableExperience";

@@ -1,0 +1,336 @@
+/* Chat de table discret — zéro chevauchement avec la main et les cartes pouvoir. */
+
+.dock {
+  position: absolute;
+  left: calc(max(10px, env(safe-area-inset-left)) + var(--nj-chat-dock-left-offset, 0px));
+  bottom: calc(var(--nj-chat-dock-bottom, 128px) + env(safe-area-inset-bottom));
+  z-index: 54;
+}
+
+.toggleBtn {
+  position: relative;
+  height: 38px;
+  min-width: 38px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 214, 96, 0.48);
+  background: rgba(8, 20, 16, 0.92);
+  color: #fff8ea;
+  font-size: 13px;
+  font-weight: 850;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.48);
+  transition: transform 110ms ease, border-color 140ms ease;
+}
+
+.toggleBtn:hover {
+  border-color: #ffe573;
+  transform: scale(1.04);
+}
+
+.toggleBtn:active {
+  transform: scale(0.95);
+}
+
+.unreadBadge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff4772;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 950;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.drawer {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left));
+  bottom: calc(var(--nj-chat-dock-bottom, 128px) + 46px + env(safe-area-inset-bottom));
+  z-index: 62;
+  width: min(calc(100vw - 20px), 336px);
+  border-radius: 18px;
+  border: 1.5px solid rgba(255, 214, 96, 0.54);
+  background: rgba(8, 19, 16, 0.97);
+  color: #fff8ea;
+  padding: 10px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.68);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drawerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.drawerHead strong {
+  color: #ffe573;
+  font-family: var(--font-display), sans-serif;
+  font-weight: 900;
+}
+
+.closeBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 214, 96, 0.34);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff8ea;
+  font-size: 15px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.history {
+  max-height: 112px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  padding-right: 2px;
+}
+
+.emptyLog {
+  color: rgba(255, 248, 234, 0.52);
+  font-size: 11px;
+  text-align: center;
+  padding: 6px 0;
+}
+
+.msgRow {
+  align-self: flex-start;
+  max-width: 88%;
+  padding: 5px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.msgRowMine {
+  align-self: flex-end;
+  background: rgba(255, 207, 64, 0.2);
+  border: 1px solid rgba(255, 214, 96, 0.38);
+}
+
+.msgAuthor {
+  font-weight: 850;
+  color: #ffe573;
+  margin-right: 4px;
+}
+
+.quickRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.quickBtn {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 214, 96, 0.32);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff6dc;
+  font-size: 11px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: transform 100ms ease, background 120ms ease, border-color 120ms ease;
+}
+
+.quickBtn:hover:not(:disabled),
+.quickBtn:active:not(:disabled) {
+  background: rgba(255, 207, 64, 0.24);
+  border-color: #ffe573;
+  transform: scale(1.03);
+}
+
+.quickBtn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.inputForm {
+  display: flex;
+  gap: 6px;
+}
+
+.textInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 214, 96, 0.36);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff8ea;
+  font-size: 12px;
+  outline: none;
+}
+
+.textInput:focus {
+  border-color: #ffe573;
+}
+
+.sendBtn {
+  padding: 7px 12px;
+  border-radius: 11px;
+  border: 0;
+  background: linear-gradient(180deg, #ffe573, #eb9a10);
+  color: #241203;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.sendBtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Bulles de parole flottantes ancrées près du siège */
+.speechBubble {
+  position: absolute;
+  z-index: 56;
+  max-width: 168px;
+  padding: 5px 10px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(255, 214, 96, 0.68);
+  background: rgba(10, 24, 19, 0.96);
+  color: #fff8ea;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.52);
+  transform: translate(-50%, -125%);
+  animation: chatBubblePop 240ms cubic-bezier(0.2, 1.25, 0.35, 1) both;
+  word-break: break-word;
+}
+
+.speechBubbleClickable {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.speechBubblePassive {
+  pointer-events: none;
+}
+
+.likePill {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 207, 64, 0.26);
+  color: #ffe573;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+@keyframes chatBubblePop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -105%) scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -125%) scale(1);
+  }
+}
+
+/* Flux ticker translucide (Itération 2 — ne bloque jamais les clics sur les cartes) */
+.ticker {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: calc(var(--nj-chat-dock-bottom, 128px) + 48px + env(safe-area-inset-bottom));
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.tickerLine {
+  max-width: min(84vw, 310px);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(10, 22, 34, 0.78);
+  border: 1px solid rgba(29, 228, 190, 0.42);
+  color: #e6fffa;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tickerLine strong {
+  color: #78ffdf;
+  margin-right: 4px;
+}
+
+/* Bouton Mode Focus / Sourdine 1 clic (Itération 4) */
+.focusBtn {
+  position: absolute;
+  left: max(10px, env(safe-area-inset-left));
+  top: calc(54px + env(safe-area-inset-top));
+  z-index: 54;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 214, 96, 0.38);
+  background: rgba(10, 22, 18, 0.88);
+  color: #fff6dc;
+  font-size: 16px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.44);
+  transition: transform 110ms ease, border-color 140ms ease;
+}
+
+.focusBtnMuted {
+  border-color: rgba(255, 71, 114, 0.64);
+  background: rgba(46, 12, 24, 0.9);
+}
+
+.focusBtn:active {
+  transform: scale(0.93);
+}
+
+/* Filigrane géant de la tendance au centre du feutre (Mode Focus / Arène Esport) */
+.suitWatermark {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  transform: translate(-50%, -50%);
+  font-family: Georgia, serif;
+  font-size: clamp(110px, 28vmin, 190px);
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+  user-select: none;
+  z-index: 1;
+}
+
+.suitWatermarkRed {
+  color: rgba(255, 98, 121, 0.12);
+}

@@ -99,7 +99,7 @@ export function authorizeTarget(auth: AuthInfo, target: SubscribeTarget): AuthzD
     }
     case "rooms": {
       if (segments.length <= 2) return { kind: "allow" }; // lecture des salles : signedIn
-      if (segments.length === 3 && ["reactions", "game", "takeoverRequests"].includes(third)) {
+      if (segments.length === 3 && ["reactions", "chat", "game", "takeoverRequests"].includes(third)) {
         // roomParticipant vérifié au subscribe (lecture du doc parent) par le serveur.
         return { kind: "allow" };
       }
@@ -155,7 +155,7 @@ export function parentCheckFor(auth: AuthInfo, target: SubscribeTarget): ParentC
       predicate: (data) => Array.isArray(data.participants) && data.participants.includes(uid),
     };
   }
-  if (segments[0] === "rooms" && segments.length === 3 && ["reactions", "game", "takeoverRequests"].includes(segments[2])) {
+  if (segments[0] === "rooms" && segments.length === 3 && ["reactions", "chat", "game", "takeoverRequests"].includes(segments[2])) {
     return {
       path: `rooms/${segments[1]}`,
       predicate: (data) => Array.isArray(data.playerUids) && data.playerUids.includes(uid),

@@ -21,6 +21,10 @@ interface TableLayoutProps {
   screenEffect?: TableScreenEffect;
   turnEdge?: TableSeatEdge | null;
   finalTrick?: boolean;
+  /** Mode GPU léger (supprime blur/drop-shadow lourds sur mobile quand skinTextures est actif). */
+  fastGpu?: boolean;
+  /** Micro-zoom caméra 1,032× au 5e pli Ngata (`ngataZoom`). */
+  ngataZoom?: boolean;
   className?: string;
 }
 
@@ -28,6 +32,12 @@ interface TableSurfaceProps extends HTMLAttributes<HTMLDivElement> {
   inset: string;
   ceremony?: boolean;
   finalTrick?: boolean;
+  /** Active le plateau texturé WebP sculpté (`skinTextures`) au lieu de l'ovale CSS. */
+  textured?: boolean;
+  portrait?: boolean;
+  skinImageUrl?: string | null;
+  /** Inclinaison 2.5D GPU douce (`parallax25D`). */
+  parallax25D?: boolean;
 }
 
 interface TableStatusBarProps {
@@ -77,6 +87,8 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
     screenEffect = null,
     turnEdge = null,
     finalTrick = false,
+    fastGpu = false,
+    ngataZoom = false,
     className,
   },
   ref,
@@ -89,6 +101,8 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
         activeFx && "nj-table-active-fx",
         paused && "nj-table-paused",
         finalTrick && styles.finalTrickScene,
+        fastGpu && styles.fastGpu,
+        finalTrick && ngataZoom && styles.ngataZoomActive,
         className,
       )}
       aria-label="Table de jeu"
@@ -97,6 +111,8 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
       data-motion-level={motionMode}
       data-screen-effect={screenEffect ?? undefined}
       data-turn-edge={turnEdge ?? undefined}
+      data-fast-gpu={fastGpu ? "true" : undefined}
+      data-ngata-zoom={finalTrick && ngataZoom ? "true" : undefined}
     >
       {/* Filigrane discret des 4 enseignes dans les angles de la salle */}
       <div className={styles.roomWatermarks} aria-hidden="true">
@@ -124,18 +140,51 @@ export function TableSurface({
   inset,
   ceremony = false,
   finalTrick = false,
+  textured = false,
+  portrait = false,
+  skinImageUrl,
+  parallax25D = false,
   className,
   style,
   children,
   ...props
 }: TableSurfaceProps) {
+  if (textured) {
+    const resolvedSrc =
+      skinImageUrl?.trim() || (portrait ? "/assets/njambo/table-portrait.webp" : "/assets/njambo/table-oval.webp");
+    return (
+      <div
+        {...props}
+        data-table-skin="textured"
+        data-parallax-25d={parallax25D ? "true" : undefined}
+        className={cx(
+          styles.surfaceTextured,
+          ceremony && "nj-table-image-ceremony",
+          finalTrick && styles.surfaceTexturedFinal,
+          parallax25D && styles.surfaceParallax25D,
+          className,
+        )}
+        style={{ ...style, inset }}
+        aria-hidden="true"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- texture WebP sculptée pré-cuite 60 fps */}
+        <img src={resolvedSrc} alt="" decoding="async" draggable={false} className={styles.surfaceTextureImg} />
+        <span className={styles.surfaceTextureRim} />
+        {finalTrick && <span className={styles.surfaceTextureNgata} />}
+        {children}
+      </div>
+    );
+  }
+
   return (
     <div
       {...props}
+      data-parallax-25d={parallax25D ? "true" : undefined}
       className={cx(
         styles.surface,
         ceremony && "nj-table-image-ceremony",
         finalTrick && styles.surfaceFinal,
+        parallax25D && styles.surfaceParallax25D,
         className,
       )}
       style={{ ...style, inset }}

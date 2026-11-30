@@ -9,12 +9,38 @@
    mouvements de son propriétaire à ses couleurs. */
 
 import { readAnimStyle, validateAnimStyle, type AnimStyle } from "../engine/anim/style";
+import { isAllowedReactionEmoji } from "./tableExperience";
 
-export type CosmeticType = "card_back" | "avatar_frame" | "badge" | "title" | "anim_style" | "hand_arc";
+export type CosmeticType =
+  | "card_back"
+  | "avatar_frame"
+  | "badge"
+  | "title"
+  | "anim_style"
+  | "hand_arc"
+  | "table_skin"
+  | "emote_pack";
 export type CosmeticRarity = "commun" | "rare" | "epique" | "legendaire";
-export type CosmeticSlot = "cardBack" | "avatarFrame" | "badge" | "title" | "animStyle" | "handArc";
+export type CosmeticSlot =
+  | "cardBack"
+  | "avatarFrame"
+  | "badge"
+  | "title"
+  | "animStyle"
+  | "handArc"
+  | "tableSkin"
+  | "emotePack";
 
-export const COSMETIC_TYPES: CosmeticType[] = ["card_back", "avatar_frame", "badge", "title", "anim_style", "hand_arc"];
+export const COSMETIC_TYPES: CosmeticType[] = [
+  "card_back",
+  "avatar_frame",
+  "badge",
+  "title",
+  "anim_style",
+  "hand_arc",
+  "table_skin",
+  "emote_pack",
+];
 export const COSMETIC_RARITIES: CosmeticRarity[] = ["commun", "rare", "epique", "legendaire"];
 
 export const COSMETIC_SLOT: Record<CosmeticType, CosmeticSlot> = {
@@ -24,10 +50,12 @@ export const COSMETIC_SLOT: Record<CosmeticType, CosmeticSlot> = {
   title: "title",
   anim_style: "animStyle",
   hand_arc: "handArc",
+  table_skin: "tableSkin",
+  emote_pack: "emotePack",
 };
 
-/** Types sans image obligatoire : le titre est un texte, le style se voit en jeu. */
-const IMAGE_OPTIONAL: CosmeticType[] = ["title", "anim_style"];
+/** Types sans image obligatoire : le titre est un texte, le style et le pack d'émojis se voient en jeu. */
+const IMAGE_OPTIONAL: CosmeticType[] = ["title", "anim_style", "emote_pack"];
 
 /** Doublon gagné : converti en cauris selon la rareté. */
 export const COSMETIC_DUPLICATE_CAURIS: Record<CosmeticRarity, number> = {
@@ -46,6 +74,8 @@ export interface CosmeticDefinition {
   published: boolean;
   /** Réglages d'un style d'animation (type « anim_style » seulement). */
   style?: AnimStyle;
+  /** Liste d'émojis du pack (type « emote_pack » seulement, 3 à 8 émojis autorisés). */
+  emotes?: string[];
 }
 
 /** Copie affichable d'un cosmétique équipé. */
@@ -55,6 +85,7 @@ export interface EquippedCosmetic {
   rarity: CosmeticRarity;
   imageUrl?: string;
   style?: AnimStyle;
+  emotes?: string[];
 }
 
 export type PlayerCosmetics = Partial<Record<CosmeticSlot, EquippedCosmetic>>;
@@ -73,6 +104,7 @@ export interface DefaultCosmeticChoice {
 export interface DefaultCosmeticsConfig {
   cardBack?: DefaultCosmeticChoice;
   handArc?: DefaultCosmeticChoice;
+  tableSkin?: DefaultCosmeticChoice;
 }
 
 export type DefaultCosmeticSlot = keyof DefaultCosmeticsConfig;
@@ -99,6 +131,15 @@ export function validateCosmetic(cosmetic: CosmeticDefinition): Array<{ path: st
   } else if (cosmetic.style !== undefined) {
     issues.push({ path: "style", message: "Seul un style d'animation a des réglages d'animation." });
   }
+  if (cosmetic.type === "emote_pack") {
+    if (!Array.isArray(cosmetic.emotes) || cosmetic.emotes.length < 3 || cosmetic.emotes.length > 8) {
+      issues.push({ path: "emotes", message: "Un pack d'émojis doit contenir entre 3 et 8 émojis." });
+    } else if (!cosmetic.emotes.every(isAllowedReactionEmoji)) {
+      issues.push({ path: "emotes", message: "Un ou plusieurs émojis ne font pas partie de la liste autorisée." });
+    }
+  } else if (cosmetic.emotes !== undefined) {
+    issues.push({ path: "emotes", message: "Seul un pack d'émojis possède une liste d'émojis." });
+  }
   return issues;
 }
 
@@ -107,6 +148,7 @@ export function equippedCopy(cosmetic: CosmeticDefinition): EquippedCosmetic {
     id: cosmetic.id, name: cosmetic.name, rarity: cosmetic.rarity,
     ...(cosmetic.imageUrl ? { imageUrl: cosmetic.imageUrl } : {}),
     ...(cosmetic.type === "anim_style" && cosmetic.style ? { style: cosmetic.style } : {}),
+    ...(cosmetic.type === "emote_pack" && cosmetic.emotes?.length ? { emotes: cosmetic.emotes } : {}),
   };
 }
 
@@ -118,10 +160,15 @@ export function readPlayerCosmetics(raw: unknown): PlayerCosmetics {
     const item = source[slot] as Partial<EquippedCosmetic> | null | undefined;
     if (item && typeof item.id === "string" && typeof item.name === "string") {
       const style = slot === "animStyle" ? readAnimStyle(item.style) : null;
+      const emotes =
+        slot === "emotePack" && Array.isArray(item.emotes)
+          ? item.emotes.filter(isAllowedReactionEmoji).slice(0, 8)
+          : undefined;
       out[slot] = {
         id: item.id, name: item.name, rarity: (COSMETIC_RARITIES.includes(item.rarity as CosmeticRarity) ? item.rarity : "commun") as CosmeticRarity,
         ...(typeof item.imageUrl === "string" ? { imageUrl: item.imageUrl } : {}),
         ...(style ? { style } : {}),
+        ...(emotes && emotes.length >= 3 ? { emotes } : {}),
       };
     }
   }
@@ -138,7 +185,7 @@ export function displayCosmetics(cosmetics: PlayerCosmetics): PlayerCosmetics {
 export function readDefaultCosmetics(raw: unknown): DefaultCosmeticsConfig {
   const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const out: DefaultCosmeticsConfig = {};
-  for (const slot of ["cardBack", "handArc"] as const) {
+  for (const slot of ["cardBack", "handArc", "tableSkin"] as const) {
     const entry = source[slot] as Partial<DefaultCosmeticChoice> | null | undefined;
     if (entry && isValidCosmeticImageUrl(entry.imageUrl)) {
       out[slot] = {

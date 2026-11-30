@@ -1,5 +1,6 @@
 import type { CallableRequest } from "firebase-functions/v2/https";
 import { saveGameplayConfigHandler } from "../../functions/src/gameplayCommands";
+import { saveTableExperienceConfigHandler } from "../../functions/src/tableExperienceCommands";
 import { claimAcademyRewardHandler, saveAcademyRewardsHandler } from "../../functions/src/academyCommands";
 import { saveAudioConfigHandler } from "../../functions/src/audioCommands";
 import { deletePowerPackHandler, savePowerPackHandler } from "../../functions/src/powerPackCommands";
@@ -119,6 +120,7 @@ import {
   sendMessageHandler,
   sendReactionHandler,
   sendRoomInviteHandler,
+  sendTableChatHandler,
   setPresenceHandler,
 } from "../../functions/src/socialCommands";
 import {
@@ -135,6 +137,7 @@ type Handler = (request: CallableRequest<unknown>) => Promise<unknown>;
 
 export const commands: Record<string, Handler> = {
   saveGameplayConfig: saveGameplayConfigHandler,
+  saveTableExperienceConfig: saveTableExperienceConfigHandler,
   saveAcademyRewards: saveAcademyRewardsHandler,
   saveAudioConfig: saveAudioConfigHandler,
   // Assistant IA de la console admin (serveur seulement : clés des fournisseurs dans server/.env)
@@ -256,4 +259,5 @@ export const commands: Record<string, Handler> = {
   sendMessage: sendMessageHandler,
   markConversationRead: markConversationReadHandler,
   sendReaction: sendReactionHandler,
+  sendTableChat: sendTableChatHandler,
 };

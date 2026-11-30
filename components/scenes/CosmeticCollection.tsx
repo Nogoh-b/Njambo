@@ -24,6 +24,8 @@ type CollectionSection = "items" | "cosmetics";
 const SLOTS: Array<{ slot: CosmeticSlot; label: string; empty: string }> = [
   { slot: "cardBack", label: "Dos de carte", empty: "Astrolabe (défaut)" },
   { slot: "handArc", label: "Arche", empty: "Soleil (défaut)" },
+  { slot: "tableSkin", label: "Plateau", empty: "Salon Royal (défaut)" },
+  { slot: "emotePack", label: "Émojis", empty: "Pack par défaut" },
   { slot: "avatarFrame", label: "Cadre", empty: "Sans cadre" },
   { slot: "badge", label: "Badge", empty: "Sans badge" },
   { slot: "title", label: "Titre", empty: "Sans titre" },
@@ -33,7 +35,7 @@ const RARITY_LABELS: Record<CosmeticDefinition["rarity"], string> = { commun: "C
 
 export function CosmeticCollection({ onClose }: { onClose?: () => void }) {
   const { inventory } = useEconomy();
-  const { defaults: defaultCosmetics, defaultCardBackUrl, defaultHandArcUrl } = useDefaultCosmetics();
+  const { defaults: defaultCosmetics, defaultCardBackUrl, defaultHandArcUrl, defaultTableSkinUrl } = useDefaultCosmetics();
   const motionProfile = useMotionProfile();
   const [section, setSection] = useState<CollectionSection>("items");
   const [owned, setOwned] = useState<CosmeticDefinition[] | null>(null);
@@ -76,7 +78,9 @@ export function CosmeticCollection({ onClose }: { onClose?: () => void }) {
       ? `${defaultCosmetics.cardBack.name} (défaut)`
       : slot === "handArc" && defaultCosmetics.handArc?.name
         ? `${defaultCosmetics.handArc.name} (défaut)`
-        : SLOTS.find((entry) => entry.slot === slot)?.empty ?? "Aucun";
+        : slot === "tableSkin" && defaultCosmetics.tableSkin?.name
+          ? `${defaultCosmetics.tableSkin.name} (défaut)`
+          : SLOTS.find((entry) => entry.slot === slot)?.empty ?? "Aucun";
 
   return (
     <div className={styles.wrap}>
@@ -147,15 +151,20 @@ export function CosmeticCollection({ onClose }: { onClose?: () => void }) {
                     : slot === "cardBack"
                       // eslint-disable-next-line @next/next/no-img-element -- asset de dos de carte par défaut (intégré ou configuré en admin)
                       ? <img className={`${styles.thumb} ${styles.thumbCard}`} src={defaultCardBackUrl} alt="" />
-                      : <span className={styles.thumb} aria-hidden="true">∅</span>}
+                      : slot === "tableSkin"
+                        // eslint-disable-next-line @next/next/no-img-element -- asset de plateau par défaut
+                        ? <img className={`${styles.thumb} ${styles.thumbArc}`} src={defaultTableSkinUrl ?? "/assets/njambo/table-oval.webp"} alt="" />
+                        : slot === "emotePack"
+                          ? <span className={`${styles.thumb} ${styles.thumbTitle}`} aria-hidden="true">🌶️🔥😂</span>
+                          : <span className={styles.thumb} aria-hidden="true">∅</span>}
                   <strong>{emptyLabel}</strong>
                 </button>
                 {items.map((item) => (
                   <button key={item.id} data-nj-skin="none" type="button" aria-pressed={current === item.id} className={`${styles.item} ${styles[`rarity_${item.rarity}`]}`} disabled={Boolean(busy)} onClick={() => void equip(item.id)}>
                     {item.imageUrl
                       // eslint-disable-next-line @next/next/no-img-element -- cosmétique uploadé depuis l'admin (URL du VPS)
-                      ? <img className={`${styles.thumb} ${item.type === "card_back" ? styles.thumbCard : item.type === "hand_arc" ? styles.thumbArc : ""}`} src={item.imageUrl} alt="" />
-                      : <span className={`${styles.thumb} ${styles.thumbTitle}`}>{item.type === "anim_style" ? "✦" : `« ${item.name} »`}</span>}
+                      ? <img className={`${styles.thumb} ${item.type === "card_back" ? styles.thumbCard : item.type === "hand_arc" || item.type === "table_skin" ? styles.thumbArc : ""}`} src={item.imageUrl} alt="" />
+                      : <span className={`${styles.thumb} ${styles.thumbTitle}`}>{item.type === "anim_style" ? "✦" : item.type === "emote_pack" ? (item.emotes ?? []).slice(0, 6).join(" ") : `« ${item.name} »`}</span>}
                     <strong>{item.name}</strong>
                     <small>{RARITY_LABELS[item.rarity]}{current === item.id ? " · équipé" : ""}</small>
                   </button>

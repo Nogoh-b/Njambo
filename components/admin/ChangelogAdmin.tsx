@@ -25,6 +25,7 @@ const SECTION_LABELS: Record<ChangelogAdminSection, string> = {
   changelog: "Nouveautés",
   events: "Événements",
   gameplay: "Règles des parties",
+  tableExperience: "Expérience de table",
   seasons: "Saisons",
   cosmetics: "Cosmétiques",
   powers: "Cartes de pouvoir",

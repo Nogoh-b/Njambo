@@ -170,7 +170,11 @@ export const adminApi = {
   cancelCampaign: (campaignId: string) => call<{ campaignId: string }>("cancelCampaign", { campaignId }),
   cosmetics: () => call<{ cosmetics: CosmeticDefinition[]; defaults?: DefaultCosmeticsConfig }>("listCosmetics"),
   saveCosmetic: (cosmetic: CosmeticDefinition) => call<{ cosmetic: CosmeticDefinition }>("saveCosmetic", { cosmetic }),
-  saveCosmeticDefaults: (defaults: { cardBack?: { cosmeticId?: string | null; imageUrl?: string | null; name?: string | null } | null; handArc?: { cosmeticId?: string | null; imageUrl?: string | null; name?: string | null } | null }) =>
+  saveCosmeticDefaults: (defaults: {
+    cardBack?: { cosmeticId?: string | null; imageUrl?: string | null; name?: string | null } | null;
+    handArc?: { cosmeticId?: string | null; imageUrl?: string | null; name?: string | null } | null;
+    tableSkin?: { cosmeticId?: string | null; imageUrl?: string | null; name?: string | null } | null;
+  }) =>
     call<{ defaults: DefaultCosmeticsConfig }>("saveCosmeticDefaults", { defaults }),
   saveAssetPack: (pack: string, scope: "system" | "interface" | "powers") => call<{ pack: string; scope: string }>("saveAssetPack", { pack, scope }),
   savePowerBorder: (config: import("@/domain/powerBorders").PowerBorderConfig) =>

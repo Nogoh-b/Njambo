@@ -1,6 +1,7 @@
 import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall } from "firebase-functions/v2/https";
 import { saveGameplayConfigHandler } from "./gameplayCommands";
+import { saveTableExperienceConfigHandler } from "./tableExperienceCommands";
 import { claimAcademyRewardHandler, saveAcademyRewardsHandler } from "./academyCommands";
 import { saveAudioConfigHandler } from "./audioCommands";
 import { deletePowerPackHandler, savePowerPackHandler } from "./powerPackCommands";
@@ -123,6 +124,7 @@ import {
   sendMessageHandler,
   sendReactionHandler,
   sendRoomInviteHandler,
+  sendTableChatHandler,
   setPresenceHandler,
 } from "./socialCommands";
 export { refundCancelledMatch, refundExpiredEventQueues } from "./triggers";
@@ -154,6 +156,7 @@ export const startSkillGame = onCall(callable, startSkillGameHandler);
 export const finishSkillGame = onCall(callable, finishSkillGameHandler);
 export const equipPowerCards = onCall(callable, equipPowerCardsHandler);
 export const saveGameplayConfig = onCall(callable, saveGameplayConfigHandler);
+export const saveTableExperienceConfig = onCall(callable, saveTableExperienceConfigHandler);
 export const saveAcademyRewards = onCall(callable, saveAcademyRewardsHandler);
 export const saveAudioConfig = onCall(callable, saveAudioConfigHandler);
 export const advanceMatchRound = onCall(callable, advanceMatchRoundHandler);
@@ -249,3 +252,4 @@ export const sendRoomInvite = onCall(callable, sendRoomInviteHandler);
 export const sendMessage = onCall(callable, sendMessageHandler);
 export const markConversationRead = onCall(callable, markConversationReadHandler);
 export const sendReaction = onCall(callable, sendReactionHandler);
+export const sendTableChat = onCall(callable, sendTableChatHandler);

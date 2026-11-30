@@ -11,6 +11,7 @@ export type ChangelogAdminSection =
   | "changelog"
   | "events"
   | "gameplay"
+  | "tableExperience"
   | "seasons"
   | "cosmetics"
   | "powers"
@@ -36,6 +37,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   /* ─── NOUVEAUTÉS CÔTÉ ADMIN (RÉGIE DU TER) ─── */
+  {
+    id: "admin-table-experience",
+    side: "admin",
+    date: "2026-11-29",
+    title: "Expérience de table modulaire (10 itérations)",
+    category: "Table & Social",
+    status: "new",
+    summary: "Pilote toutes les refontes visuelles, animations 60 fps, chat de table, lancers d’émojis et cosmétiques de plateau sans redéployer — désactivé par défaut.",
+    highlights: [
+      "Nouvelle section « Expérience de table » avec interrupteur général d’urgence, 10 préréglages d’itérations, déploiement progressif (0–100 %) et liste d’UIDs testeurs.",
+      "Canvas FX unique 60 fps (tir parabolique, Tir Chargé, Glisser-Lancer, Ricochet, Parade en plein vol, Riposte, collisions, traces sur feutre et chorégraphies signatures).",
+      "Chat de table sécurisé (phrases rapides + texte libre optionnel, bulles ancrées, likes, ticker translucide, mode Focus et réglage joueur).",
+      "Cosmétiques `table_skin` (5 plateaux intégrés) et `emote_pack` dans Cosmétiques et Ma collection + humeurs, parallaxe 2.5D, jetons Nkap, Hype Overdrive (Rafale ×3) et zoom Ngata.",
+    ],
+    adminSection: "tableExperience",
+  },
   {
     id: "admin-ai-assistant",
     side: "admin",
