@@ -3,6 +3,7 @@
 
 import type { GameState } from "../../types/game";
 import type { PowerCondition, PowerRunContext } from "./types";
+import { unusedTemporaryPowers } from "./draw";
 
 /** Retourne le message d'erreur (français) de la première condition violée, sinon null. */
 export function checkConditions(
@@ -48,6 +49,10 @@ function checkCondition(condition: PowerCondition, ctx: PowerRunContext): string
         ? "Tu as déjà la tendance en main."
         : null;
     }
+    case "atLeastThreePlayers":
+      return (ctx.activePlayerCount ?? state.players.length) >= 3 ? null : "Ce pouvoir demande au moins trois joueurs.";
+    case "noTemporaryPowers":
+      return unusedTemporaryPowers(state.players[activatedBy]).length === 0 ? null : "Utilise d’abord tes pouvoirs temporaires.";
     case "notLastTrick":
       // Activation à son tour, avant de jouer : une seule carte en main = dernier pli.
       return (state.players[activatedBy]?.hand.length ?? 0) >= 2

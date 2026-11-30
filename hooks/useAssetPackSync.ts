@@ -6,12 +6,14 @@
 
 import { useEffect } from "react";
 import { ASSET_PACK_DOC, POWER_PACKS_DOC, readImportedPowerPacks } from "@/domain/assetPacks";
-import { applyAssetPackDoc, setImportedPacks, useAssetPacks } from "@/lib/assetPack";
+import { SYSTEM_PACKS_DOC, readImportedSystemPacks } from "@/domain/systemAssetPacks";
+import { applyAssetPackDoc, setImportedPacks, setSystemPacks, useAssetPacks } from "@/lib/assetPack";
+import { applyCardFaceDoc } from "@/lib/cardFaceStore";
 import { applyPowerBorderDoc } from "@/lib/powerBorderStore";
 import { db } from "@/lib/firebase";
 import { doc, onSnapshot } from "@/lib/firestoreClient";
 
-export function useAssetPackSync(onPowerPacksReady?: (error?: unknown) => void) {
+export function useAssetPackSync(onPowerPacksReady?: (error?: unknown) => void, onSystemPacksReady?: (error?: unknown) => void) {
   useEffect(() => {
     const stops: Array<() => void> = [];
     try {
@@ -24,19 +26,29 @@ export function useAssetPackSync(onPowerPacksReady?: (error?: unknown) => void) 
         (error) => onPowerPacksReady?.(error),
       ));
       stops.push(onSnapshot(
+        doc(db, "runtime_config", SYSTEM_PACKS_DOC),
+        (snapshot) => {
+          setSystemPacks(readImportedSystemPacks(snapshot.data()));
+          onSystemPacksReady?.();
+        },
+        (error) => onSystemPacksReady?.(error),
+      ));
+      stops.push(onSnapshot(
         doc(db, "runtime_config", ASSET_PACK_DOC),
         (snapshot) => {
           const data = snapshot.exists() ? snapshot.data() : undefined;
           applyAssetPackDoc(data);
           applyPowerBorderDoc(data);
+          applyCardFaceDoc(data);
         },
         () => { /* hors ligne : on garde les derniers packs connus */ },
       ));
     } catch (error) {
       onPowerPacksReady?.(error);
+      onSystemPacksReady?.(error);
     }
     return () => stops.forEach((stop) => stop());
-  }, [onPowerPacksReady]);
+  }, [onPowerPacksReady, onSystemPacksReady]);
   // Re-rendu de la racine quand un pack change : les écrans affichés reprennent les nouveaux packs.
   return useAssetPacks();
 }

@@ -1,5 +1,5 @@
 import { GAME_CONFIG } from "../config/gameConfig";
-import type { Card, GameConfig, InstantWinCore, Player, TrickPlay } from "../types/game";
+import type { Card, GameConfig, InstantWinCore, Player, TrickPlay, TurnDirection } from "../types/game";
 
 /* ═══════════════ FILE: engine/rules.js ═══════════════ */
 export const sumHand = (hand: Card[]): number => hand.reduce((s, c) => s + c.value, 0);
@@ -32,6 +32,20 @@ export function legalCards(hand: Card[], ledSuit: string | null): number[] {
   if (!ledSuit) return hand.map((_, i) => i);
   const inSuit = hand.map((c, i) => (c.suit === ledSuit ? i : -1)).filter((i) => i >= 0);
   return inSuit.length > 0 ? inSuit : hand.map((_, i) => i);
+}
+
+/** Suivant dans le sens de la manche, en ignorant les sièges déjà joués ou écartés. */
+export function nextTrickSeat(
+  from: number,
+  count: number,
+  direction: TurnDirection | undefined,
+  eligible: (seat: number) => boolean,
+): number {
+  for (let step = 1; step < count; step += 1) {
+    const candidate = (from + (direction ?? 1) * step + count) % count;
+    if (eligible(candidate)) return candidate;
+  }
+  return from;
 }
 
 export function trickWinner(plays: TrickPlay[], ledSuit: string): number {

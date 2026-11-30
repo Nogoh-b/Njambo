@@ -3,23 +3,13 @@
 /* Section Joueurs : recherche, soldes, parcours d'événement, gestes de support. */
 
 import { useEffect, useState } from "react";
-import type { CosmeticDefinition } from "@/domain";
+import { COSMETIC_TYPE_LABELS, type CosmeticDefinition } from "@/domain";
 import { adminApi, adminErrorText, loadCosmeticCatalog, type AdminPlayerDetail, type AdminPlayerHit } from "./adminApi";
 import { formatDateTime } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 const RUN_STATUS: Record<string, string> = {
   active: "En cours", matchmaking: "En file PvP", completed: "Grand prix", eliminated: "Éliminé", left: "Quitté", abandoned: "Abandonné",
-};
-const COSMETIC_TYPE_LABELS: Record<CosmeticDefinition["type"], string> = {
-  card_back: "Dos de carte",
-  avatar_frame: "Cadre",
-  badge: "Badge",
-  title: "Titre",
-  anim_style: "Style d'animation",
-  hand_arc: "Arche de main",
-  table_skin: "Plateau de table",
-  emote_pack: "Pack d'émojis",
 };
 
 export function PlayersAdmin() {

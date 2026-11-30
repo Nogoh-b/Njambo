@@ -169,6 +169,93 @@
 
 .hint { margin: 0; font-size: 12.5px; color: #cdbf9f; text-align: center; padding: 8px 4px; }
 .error { margin: 0; font-size: 12.5px; color: #ff9aae; text-align: center; }
+.okNotice {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(242, 187, 69, 0.14);
+  border: 1px solid rgba(255, 214, 96, 0.45);
+  color: #ffe9a8;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.identityCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 15px;
+  background: linear-gradient(155deg, rgba(36, 26, 13, 0.92), rgba(9, 20, 17, 0.94));
+  border: 1px solid rgba(255, 214, 96, 0.38);
+}
+
+.identityHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.identityHead strong {
+  font-size: 13.5px;
+  color: #ffe28a;
+  letter-spacing: 0.02em;
+}
+
+.identityHead span {
+  font-size: 11.5px;
+  color: #cdbf9f;
+}
+
+.identityChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.identityChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 214, 96, 0.45);
+  background: rgba(255, 207, 64, 0.12);
+  color: #fff3cc;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.identityChip:hover {
+  background: rgba(255, 207, 64, 0.22);
+}
+
+.thumbFace {
+  display: grid;
+  place-items: center;
+  padding: 4px 10px;
+  border-radius: 11px;
+  background: radial-gradient(circle, #146a4f, #06271d);
+}
+
+.thumbBorder {
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 58px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(255, 214, 96, 0.65);
+  background: radial-gradient(circle at 50% 30%, rgba(255, 207, 64, 0.28), rgba(14, 10, 6, 0.95));
+  color: #ffe38a;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 4px;
+}
 
 @media (max-width: 460px) {
   .grid {

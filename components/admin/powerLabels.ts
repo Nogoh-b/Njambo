@@ -33,6 +33,8 @@ export const CONDITION_LABELS = {
   ledSuitKnown: "La couleur du pli est connue",
   activatorLacksLedSuit: "Le lanceur n'a pas la couleur demandée",
   notLastTrick: "Avant le dernier pli (issue encore inconnue)",
+  atLeastThreePlayers: "Au moins trois joueurs",
+  noTemporaryPowers: "Aucun pouvoir temporaire restant",
 } as const;
 
 export const SELECTOR_LABELS: Record<CardSelector["kind"], string> = {
@@ -75,6 +77,8 @@ export const OP_LABELS: Record<PowerOp["op"], { label: string; family: string; h
   grantShield: { label: "Bouclier", family: "Défense", help: "Bloque la prochaine attaque choisie (jusqu'à la fin de la manche) ; peut aussi la renvoyer à son lanceur." },
   counterNextPower: { label: "Contre-sort (silence)", family: "Défense", help: "Le prochain pouvoir joué par un adversaire pendant la manche est annulé." },
   echoLastPower: { label: "Rejouer le dernier pouvoir adverse", family: "Tactique", help: "Rejoue à ton profit le dernier pouvoir joué par un adversaire (seule brique de la carte, sans cible)." },
+  drawPowerCards: { label: "Tirer trois pouvoirs", family: "Tactique", help: "Ajoute trois pouvoirs distincts à la main de pouvoirs du lanceur pour la manche en cours." },
+  reverseTurnOrder: { label: "Inverser le sens du jeu", family: "Tactique", help: "Inverse la rotation des joueurs pour la manche en cours." },
   peekDeck: { label: "Lire la pioche", family: "Information", help: "Le lanceur voit les cartes du dessus de la pioche." },
 };
 
@@ -111,6 +115,8 @@ export function defaultOp(kind: PowerOp["op"]): PowerOp {
     case "grantShield": return { op: "grantShield", player: "self", blocks: ["targeted"] };
     case "counterNextPower": return { op: "counterNextPower" };
     case "echoLastPower": return { op: "echoLastPower" };
+    case "reverseTurnOrder": return { op: "reverseTurnOrder" };
+    case "drawPowerCards": return { op: "drawPowerCards", tier: "common" };
     case "peekDeck": return { op: "peekDeck", count: 3, durationMs: 4000 };
   }
 }

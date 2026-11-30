@@ -9,12 +9,14 @@
    segment `__engine` n'est jamais un uid participant, donc les règles authz
    (owner-only) le rendent illisible par tous les clients. */
 
+import { randomInt } from "node:crypto";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import { asObject, db, requireUid, requiredString, runIdempotent, stableId } from "./core";
 import type { DocumentData, DocumentReference, Transaction } from "./firestoreTypes";
 import { GAME_CONFIG } from "../../config/gameConfig";
 import { UNLIMITED_DEADLINE_AT } from "../../domain/gameplayConfig";
-import { getPowerModule } from "../../config/powers";
+import { getPowerModule, listPowerModules } from "../../config/powers";
+import { powerDrawPool } from "../../engine/power/draw";
 import { ensurePowerCatalogFresh } from "./powerCatalog";
 import { canActivatePower } from "../../engine/power/canActivate";
 import { pushPowerHistory, revealedHandsOf, runPowerActivation, type PowerHistoryEntry } from "../../engine/power/activate";
@@ -25,7 +27,7 @@ import { powerAnimationBudgetMs } from "../../engine/power/animBudget";
 import type { PlayRestriction, PowerStateAdapter } from "../../engine/power/adapter";
 import type { PowerChoices, PowerScript } from "../../engine/power/types";
 import type {
-  ActivePowerEffect, Card, GameState, Player, PowerCardActivation, PowerCardId,
+  ActivePowerEffect, Card, GameState, Player, PowerCardActivation, PowerCardId, TurnDirection,
 } from "../../types/game";
 
 
@@ -77,6 +79,7 @@ interface MatchLike {
   status: string;
   participants: Array<{ uid: string; name: string; emoji: string; bot: boolean }>;
   turnIndex: number;
+  turnDirection?: TurnDirection;
   leaderIndex: number;
   trickNumber: number;
   trickPlays: Array<{ uid: string; card: Card }>;
@@ -115,6 +118,7 @@ export function buildEngineGameState(
     trickPlays: (match.trickPlays ?? []).map((play) => ({ playerIdx: seatOf.get(play.uid) ?? -1, card: play.card })),
     leaderIdx: Number(match.leaderIndex),
     turnIdx: Number(match.turnIndex),
+    turnDirection: match.turnDirection,
     pot,
     dominantIdx: null,
     banner: "",
@@ -140,7 +144,7 @@ export function redactActivationForBroadcast(activation: PowerCardActivation): P
   const highlight = rest.resolved.highlight?.reason ? undefined
     : rest.resolved.highlight ? { ...rest.resolved.highlight, cardId: "hidden" } : undefined;
   // Cartes lues dans la pioche (Oracle des Cauris) : pour le lanceur seulement ; les autres savent combien.
-  return clean({ ...rest, resolved: { ...rest.resolved, moves, highlight, peek: undefined } } as PowerCardActivation);
+  return clean({ ...rest, resolved: { ...rest.resolved, moves, highlight, peek: undefined, drawnPowerIds: undefined } } as PowerCardActivation);
 }
 
 /** Version renvoyée au LANCEUR : complète, sauf les cartes qu'il ne doit pas voir (main d'un adversaire vers la
@@ -195,8 +199,11 @@ export async function usePowerCardHandler(request: CallableRequest<unknown>) {
 
     // Équipement figé au lancement, même si l'inventaire change pendant la partie.
     const loadoutSnap = await transaction.get(db.doc(`matches/${matchId}/private/${uid}`));
-    const equipped = (loadoutSnap.get("equippedPowers") ?? []) as string[];
-    if (!devBypass && !equipped.includes(cardId)) throw new HttpsError("failed-precondition", "POWER_NOT_EQUIPPED");
+    const equipped = (loadoutSnap.get("equippedPowers") ?? []) as PowerCardId[];
+    const originalTemporaryPowers = (loadoutSnap.get("temporaryPowers") ?? []) as PowerCardId[];
+    let temporaryPowers = originalTemporaryPowers;
+    const isTemporary = temporaryPowers.includes(cardId);
+    if (!devBypass && !isTemporary && !equipped.includes(cardId)) throw new HttpsError("failed-precondition", "POWER_NOT_EQUIPPED");
 
     const engine = await loadEngineState(transaction, matchId);
     /* Instantané de la partie : une carte modifiée dans l'admin pendant une
@@ -213,6 +220,7 @@ export async function usePowerCardHandler(request: CallableRequest<unknown>) {
       [...((privateSnaps[index].get("hand") ?? []) as Card[])],
     ]));
 
+    let turnDirection = match.turnDirection;
     let pot = Number(match.potNkap ?? 0);
     let effects = [...engine.effects];
     let deck = [...engine.deck];
@@ -225,13 +233,22 @@ export async function usePowerCardHandler(request: CallableRequest<unknown>) {
     if (targetUid && requestedSeat < 0) throw new HttpsError("invalid-argument", "INVALID_TARGET");
     if (targetUid && eliminated.has(targetUid)) throw new HttpsError("failed-precondition", "TARGET_ELIMINATED");
 
-    const buildState = () => buildEngineGameState(match, hands, pot, effects, devBypass ? {} : engine.usedPowers);
+    const buildState = () => {
+      const state = buildEngineGameState({ ...match, turnDirection }, hands, pot, effects, devBypass ? {} : engine.usedPowers);
+      state.players[seat].equippedPowers = equipped;
+      state.players[seat].temporaryPowers = temporaryPowers;
+      return state;
+    };
     const targets = resolveTargets(script.target, {
       activatedBy: seat,
       playerCount: participants.length,
       requested: requestedSeat >= 0 ? requestedSeat : undefined,
     }).filter((targetSeat) => !eliminated.has(participants[targetSeat]?.uid));
-    const ctx = { state: buildState(), activatedBy: seat, targets, deck, maxValue: GAME_CONFIG.ranks.max, choices };
+    const ctx = {
+      state: buildState(), activatedBy: seat, targets, deck, maxValue: GAME_CONFIG.ranks.max, choices,
+      activePlayerCount: participants.filter((participant) => !eliminated.has(participant.uid)).length,
+      drawPool: powerDrawPool(listPowerModules()), randomIndex: randomInt,
+    };
 
     const refusal = canActivatePower(script, ctx);
     if (refusal) throw new HttpsError("failed-precondition", refusal);
@@ -247,6 +264,8 @@ export async function usePowerCardHandler(request: CallableRequest<unknown>) {
         hands.set(participant.uid, hand);
         touchedHands.add(participant.uid);
       },
+      setTurnDirection: (direction) => { turnDirection = direction; },
+      setTemporaryPowers: (targetSeat, cards) => { if (targetSeat === seat) temporaryPowers = cards; },
       addPot: (amount) => { pot += amount; },
       multiplyPot: (factor) => { pot *= factor; },
       pushEffect: (effect) => { effects.push(effect); },
@@ -302,7 +321,7 @@ export async function usePowerCardHandler(request: CallableRequest<unknown>) {
       ...(blockedBy && outcome.blockMode === "reflect" ? { reflectedByCardId: blockedBy.cardId } : {}),
       ...(outcome.echoOfCardId ? { echoOfCardId: outcome.echoOfCardId } : {}),
       bluffedByCardId,
-      consumedCardIds: consumed ? [cardId] : [],
+      consumedCardIds: consumed && !isTemporary ? [cardId] : [],
       resolved: outcome.resolved,
       scriptVersion: 1,
       ...revealed,
@@ -310,12 +329,17 @@ export async function usePowerCardHandler(request: CallableRequest<unknown>) {
 
     if (consumed) {
       engine.usedPowers[uid] = [...(engine.usedPowers[uid] ?? []), cardId];
+      if (isTemporary) temporaryPowers = temporaryPowers.filter((id) => id !== cardId);
     }
     const powerHistory = pushPowerHistory(engine.powerHistory, outcome.historyEntry);
     persistEngineState(transaction, matchId, { ...engine, deck, effects, runtime: runtime.toJSON(), powerHistory }, now);
+    if (originalTemporaryPowers !== temporaryPowers) touchedHands.add(uid);
     for (const touchedUid of touchedHands) {
       const index = participants.findIndex((participant) => participant.uid === touchedUid);
-      transaction.set(privateRefs[index], { uid: touchedUid, hand: hands.get(touchedUid) ?? [], updatedAt: now }, { merge: true });
+      transaction.set(privateRefs[index], {
+        uid: touchedUid, hand: hands.get(touchedUid) ?? [], updatedAt: now,
+        ...(touchedUid === uid && originalTemporaryPowers !== temporaryPowers ? { temporaryPowers } : {}),
+      }, { merge: true });
     }
 
     // Budget d'animation : annonce + mise en scène du script (même calcul que le replay client).
@@ -323,6 +347,7 @@ export async function usePowerCardHandler(request: CallableRequest<unknown>) {
     const animBudgetMs = playedScript.secret ? GAME_CONFIG.anim.powerMax : powerAnimationBudgetMs(playedScript, GAME_CONFIG.anim.powerMax);
     const update: DocumentData = clean({
       potNkap: pot,
+      turnDirection,
       handCounts: Object.fromEntries(participants.map((participant) => [participant.uid, hands.get(participant.uid)?.length ?? 0])),
       // Un tour sans limite (table contre l'IA réglée ainsi) le reste.
       actionDeadlineAt: Number(match.actionDeadlineAt) >= UNLIMITED_DEADLINE_AT ? UNLIMITED_DEADLINE_AT : Number(match.actionDeadlineAt) + animBudgetMs + deadlineDelta,
@@ -339,7 +364,8 @@ export async function usePowerCardHandler(request: CallableRequest<unknown>) {
         matchId,
         match: { ...match, ...update },
         hand: hands.get(uid) ?? [],
-        equippedPowers: (privateSnaps[seat].get("equippedPowers") ?? []) as PowerCardId[],
+        equippedPowers: equipped,
+        temporaryPowers,
       },
       // L'attaquant ne doit pas savoir qu'il a été trompé.
       activation: redactActivationForActivator(clean({ ...activation, bluffedByCardId: undefined })),

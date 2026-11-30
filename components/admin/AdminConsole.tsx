@@ -77,7 +77,7 @@ function ConsoleBody({ children }: { children: ReactNode }) {
   );
 }
 
-export function AdminSectionContent({ section }: { section: Exclude<AdminSection, "packs"> }) {
+export function AdminSectionContent({ section }: { section: Exclude<AdminSection, "packs" | "systemPacks"> }) {
   const router = useRouter();
   const openSection = (key: ChangelogAdminSection) => router.push(adminHref(key));
 

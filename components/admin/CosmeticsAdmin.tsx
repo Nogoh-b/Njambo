@@ -6,40 +6,60 @@
    visuels par défaut de la table. */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   BUILTIN_CARD_BACKS,
   BUILTIN_HAND_ARCS,
-  BUILTIN_TABLE_COSMETICS,
   BUILTIN_TABLE_SKINS,
   DEFAULT_TABLE_SKIN_ASSET,
   type BuiltinTableCosmeticAsset,
 } from "@/config/tableCosmeticAssets";
 import {
   ALLOWED_REACTION_EMOJIS,
+  CARD_FACES,
+  COSMETIC_PACK_SCOPE,
   COSMETIC_RARITIES,
   COSMETIC_TYPES,
+  COSMETIC_TYPE_LABELS,
+  DEFAULT_COSMETIC_IDENTITY_CONFIG,
+  POWER_BORDERS,
+  POWER_BORDER_PARTICLE_LABELS,
+  POWER_BORDER_PARTICLE_MODES,
+  POWER_CARD_TEXT_LAYOUTS,
+  assetPacksForScope,
   isValidCosmeticImageUrl,
+  readCosmeticIdentityConfig,
   validateCosmetic,
+  type AssetPackId,
+  type CardFaceId,
   type CosmeticDefinition,
+  type CosmeticIdentityConfig,
+  type CosmeticType,
   type DefaultCosmeticsConfig,
+  type PowerBorderId,
+  type PowerBorderParticlesMode,
+  type PowerCardTextLayout,
 } from "@/domain";
+import { PlayCard } from "@/components/cards/PlayCard";
+import { applyCosmeticIdentitySnapshot } from "@/hooks/useCosmeticIdentityConfig";
+import { useAssetPackSync } from "@/hooks/useAssetPackSync";
 import { DEFAULT_CARD_BACK_ASSET, DEFAULT_HAND_ARC_ASSET } from "@/lib/assets/manifests";
+import {
+  COSMETIC_IDENTITY_GROUPS,
+  buildAllImportableCosmetics,
+  cosmeticIdentitySummary,
+  cosmeticPreviewUrl,
+} from "@/lib/cosmeticVisuals";
 import { adminApi, adminErrorText, loadCosmeticCatalog } from "./adminApi";
+import { adminHref } from "./adminRoutes";
 import { AssetPackPanel } from "./AssetPackPanel";
+import { CardFacePanel } from "./CardFacePanel";
 import { AnimStyleEditor } from "./anim/AnimStyleEditor";
 import { ImageField } from "./ImageField";
 import styles from "./AdminConsole.module.css";
 
-const TYPE_LABELS: Record<CosmeticDefinition["type"], string> = {
-  card_back: "Dos de carte",
-  hand_arc: "Arche de main",
-  table_skin: "Plateau de table",
-  emote_pack: "Pack d’émojis",
-  avatar_frame: "Cadre d’avatar",
-  badge: "Badge",
-  title: "Titre",
-  anim_style: "Style d’animation",
-};
+const TYPE_LABELS: Record<CosmeticDefinition["type"], string> = COSMETIC_TYPE_LABELS;
+const SAMPLE_PREVIEW_CARD = { id: "preview-10H", rank: "10", value: 10, suit: "♥", color: "#c1292e" } as const;
 const RARITY_LABELS: Record<CosmeticDefinition["rarity"], string> = { commun: "Commun", rare: "Rare", epique: "Épique", legendaire: "Légendaire" };
 const RARITY_COLORS: Record<CosmeticDefinition["rarity"], string> = { commun: "#c9b48f", rare: "#7ab8ff", epique: "#c18cff", legendaire: "#f2bb45" };
 const EMPTY: CosmeticDefinition = { id: "", type: "avatar_frame", name: "", rarity: "rare", published: false };
@@ -94,8 +114,12 @@ function selectValueFor(draft: DefaultSlotDraft): string {
 }
 
 export function CosmeticsAdmin() {
+  const assetPacksRev = useAssetPackSync();
   const [items, setItems] = useState<CosmeticDefinition[] | null>(null);
   const [savedDefaults, setSavedDefaults] = useState<DefaultCosmeticsConfig>({});
+  const [identityDraft, setIdentityDraft] = useState<CosmeticIdentityConfig>(DEFAULT_COSMETIC_IDENTITY_CONFIG);
+  const [identityDirty, setIdentityDirty] = useState(false);
+  const [savingIdentity, setSavingIdentity] = useState(false);
   const [cardBackDraft, setCardBackDraft] = useState<DefaultSlotDraft>(() => slotDraftFrom(undefined, BUILTIN_CARD_BACKS));
   const [handArcDraft, setHandArcDraft] = useState<DefaultSlotDraft>(() => slotDraftFrom(undefined, BUILTIN_HAND_ARCS));
   const [tableSkinDraft, setTableSkinDraft] = useState<DefaultSlotDraft>(() => slotDraftFrom(undefined, BUILTIN_TABLE_SKINS));
@@ -117,6 +141,12 @@ export function CosmeticsAdmin() {
       setHandArcDraft(slotDraftFrom(nextDefaults.handArc, BUILTIN_HAND_ARCS));
       setTableSkinDraft(slotDraftFrom(nextDefaults.tableSkin, BUILTIN_TABLE_SKINS));
       setDefaultsDirty(false);
+      if (response.identityConfig) {
+        const nextIdentity = readCosmeticIdentityConfig(response.identityConfig);
+        setIdentityDraft(nextIdentity);
+        applyCosmeticIdentitySnapshot(nextIdentity);
+        setIdentityDirty(false);
+      }
     } catch (cause) {
       setNotice({ kind: "error", text: adminErrorText(cause) });
     }
@@ -136,38 +166,69 @@ export function CosmeticsAdmin() {
     [items],
   );
 
+  const allImportable = useMemo(() => {
+    void assetPacksRev;
+    return buildAllImportableCosmetics();
+  }, [assetPacksRev]);
+
   const missingBuiltins = useMemo(() => {
     if (!items) return [];
     const existingIds = new Set(items.map((item) => item.id));
-    return BUILTIN_TABLE_COSMETICS.filter((asset) => !asset.isCoreDefault && !existingIds.has(asset.id));
-  }, [items]);
+    return allImportable.filter((asset) => !existingIds.has(asset.id));
+  }, [items, allImportable]);
 
-  const importBuiltinsToCatalog = async () => {
-    if (missingBuiltins.length === 0) return;
+  const importAssetsToCatalog = async (subset: CosmeticDefinition[], label: string) => {
+    if (subset.length === 0) return;
     setImportingBuiltins(true);
     setNotice(null);
     let created = 0;
     try {
-      for (const asset of missingBuiltins) {
-        await adminApi.saveCosmetic({
-          id: asset.id,
-          type: asset.type,
-          name: asset.name,
-          description: asset.description,
-          imageUrl: asset.imageUrl,
-          rarity: asset.rarity,
-          published: true,
-        });
+      for (const cosmetic of subset) {
+        await adminApi.saveCosmetic(cosmetic);
         created += 1;
       }
       void loadCosmeticCatalog(true);
       await load();
-      setNotice({ kind: "ok", text: `${created} visuels intégrés (dos de cartes & arches) ajoutés au catalogue et prêts à être attribués.` });
+      setNotice({
+        kind: "ok",
+        text: `${created} asset(s) « ${label} » importé(s) dans le catalogue cosmétique joueur — prêts à être vendus en Boutique ou attribués.`,
+      });
     } catch (cause) {
       setNotice({ kind: "error", text: `Import interrompu après ${created} élément(s) : ${adminErrorText(cause)}` });
       await load();
     } finally {
       setImportingBuiltins(false);
+    }
+  };
+
+  const toggleIdentityType = (type: CosmeticType) => {
+    setIdentityDraft((prev) => {
+      const has = prev.enabledTypes.includes(type);
+      const nextTypes = has
+        ? prev.enabledTypes.filter((t) => t !== type)
+        : [...prev.enabledTypes, type];
+      return { ...prev, enabledTypes: nextTypes };
+    });
+    setIdentityDirty(true);
+  };
+
+  const saveIdentityConfig = async () => {
+    setSavingIdentity(true);
+    setNotice(null);
+    try {
+      const res = await adminApi.saveCosmeticIdentityConfig(identityDraft);
+      const next = readCosmeticIdentityConfig(res.identityConfig);
+      setIdentityDraft(next);
+      applyCosmeticIdentitySnapshot(next);
+      setIdentityDirty(false);
+      setNotice({
+        kind: "ok",
+        text: "Configuration de l’identité cosmétique joueur enregistrée et appliquée en temps réel.",
+      });
+    } catch (cause) {
+      setNotice({ kind: "error", text: adminErrorText(cause) });
+    } finally {
+      setSavingIdentity(false);
     }
   };
 
@@ -251,24 +312,156 @@ export function CosmeticsAdmin() {
     <div>
       <div className={styles.pageHead}>
         <div>
-          <h1>Cosmétiques</h1>
-          <p>Catalogue des visuels attribuables aux joueurs (dos de carte, arches de main, cadres, badges, titres, styles) et sélection des assets par défaut de la table.</p>
+          <h1>Cosmétiques &amp; Identité joueur</h1>
+          <p>
+            Configure les visuels par défaut du jeu ET active l’identité cosmétique personnelle : tout ce qui vit ici (faces de cartes, dos, arches, plateaux, bordures, packs Pouvoir/Interface/Système, émojis, cadres, badges, titres, styles) peut être acquis par un joueur et activé comme son identité propre.
+          </p>
         </div>
-        <div className={styles.row} style={{ gap: 8 }}>
+        <div className={styles.row} style={{ gap: 8, flexWrap: "wrap" }}>
+          <Link className={styles.btn} href={adminHref("shop")}>
+            Exposer en Boutique →
+          </Link>
           {missingBuiltins.length > 0 && (
             <button
               type="button"
               className={styles.btn}
               disabled={importingBuiltins}
-              onClick={() => void importBuiltinsToCatalog()}
+              onClick={() => void importAssetsToCatalog(missingBuiltins, "Tous les assets")}
             >
-              {importingBuiltins ? "Import en cours…" : `+ Importer ${missingBuiltins.length} visuels intégrés`}
+              {importingBuiltins ? "Import en cours…" : `+ Importer ${missingBuiltins.length} assets au catalogue`}
             </button>
           )}
           <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => setEditing({ cosmetic: { ...EMPTY }, isNew: true })}>+ Nouveau cosmétique</button>
         </div>
       </div>
       {notice && <div className={`${styles.notice} ${styles[notice.kind]}`}>{notice.text}</div>}
+
+      {/* Nouvel aspect configurable : Identité cosmétique personnelle du joueur */}
+      <section className={styles.panel} style={{ borderColor: identityDraft.enabled ? "#f2bb4566" : "#3a2b1b" }}>
+        <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <h2 style={{ marginBottom: 4 }}>Identité cosmétique joueur (configurable)</h2>
+            <p className={styles.hint} style={{ marginTop: 0, marginBottom: 10 }}>
+              Lorsqu’un joueur récupère un asset (Boutique, événement, récompense ou attribution admin) et l’active dans <strong>Ma collection → Mon identité</strong>, il remplace les réglages globaux pour devenir <strong>son identité personnelle</strong> (cartes, table, bordures, packs d’interface, profil…).
+            </p>
+          </div>
+          <div className={styles.row} style={{ gap: 8 }}>
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.small}`}
+              onClick={() => {
+                setIdentityDraft((prev) => ({ ...prev, enabled: true, enabledTypes: [...COSMETIC_TYPES] }));
+                setIdentityDirty(true);
+              }}
+            >
+              Tout activer ({COSMETIC_TYPES.length})
+            </button>
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.primary}`}
+              disabled={savingIdentity || !identityDirty}
+              onClick={() => void saveIdentityConfig()}
+            >
+              {savingIdentity ? "Enregistrement…" : identityDirty ? "Enregistrer l’identité" : "Identité à jour"}
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.row} style={{ gap: 16, flexWrap: "wrap", marginBottom: 12 }}>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={identityDraft.enabled}
+              onChange={(e) => { setIdentityDraft((prev) => ({ ...prev, enabled: e.target.checked })); setIdentityDirty(true); }}
+            />
+            <span>Activer l’identité cosmétique personnelle des joueurs</span>
+          </label>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={identityDraft.allowPersonalTableSkinAlways}
+              disabled={!identityDraft.enabled}
+              onChange={(e) => { setIdentityDraft((prev) => ({ ...prev, allowPersonalTableSkinAlways: e.target.checked })); setIdentityDirty(true); }}
+            />
+            <span>Afficher le plateau équipé par le joueur même sans option globale</span>
+          </label>
+          <label className={styles.check}>
+            <input
+              type="checkbox"
+              checked={identityDraft.showIdentityCard}
+              disabled={!identityDraft.enabled}
+              onChange={(e) => { setIdentityDraft((prev) => ({ ...prev, showIdentityCard: e.target.checked })); setIdentityDirty(true); }}
+            />
+            <span>Afficher la carte « Mon identité » dans la collection</span>
+          </label>
+        </div>
+
+        <div className={styles.grid2} style={{ gap: 10 }}>
+          {COSMETIC_IDENTITY_GROUPS.map((group) => {
+            const missingInGroup = missingBuiltins.filter((item) => group.types.includes(item.type));
+            const catalogInGroup = (items ?? []).filter((item) => group.types.includes(item.type)).length;
+            return (
+              <div
+                key={group.key}
+                style={{
+                  padding: 12,
+                  borderRadius: 10,
+                  background: "#1b140d",
+                  border: "1px solid #352719",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                  <strong>{group.label}</strong>
+                  <span className={styles.hint}>{catalogInGroup} au catalogue</span>
+                </div>
+                <span className={styles.hint} style={{ marginTop: -4 }}>{group.description}</span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  {group.types.map((type) => {
+                    const active = identityDraft.enabled && identityDraft.enabledTypes.includes(type);
+                    const count = (items ?? []).filter((item) => item.type === type).length;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        className={styles.chip}
+                        aria-pressed={active}
+                        disabled={!identityDraft.enabled}
+                        onClick={() => toggleIdentityType(type)}
+                        style={{
+                          borderColor: active ? "#f2bb45" : undefined,
+                          opacity: identityDraft.enabled ? 1 : 0.45,
+                        }}
+                      >
+                        {active ? "✓ " : "○ "}
+                        {TYPE_LABELS[type]}
+                        {count > 0 ? ` (${count})` : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+                {missingInGroup.length > 0 && (
+                  <div>
+                    <button
+                      type="button"
+                      className={`${styles.btn} ${styles.small}`}
+                      disabled={importingBuiltins}
+                      onClick={() => void importAssetsToCatalog(missingInGroup, group.label)}
+                    >
+                      + Rendre {missingInGroup.length} asset(s) récupérables
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Faces des cartes à jouer (actuelle + 10 itérations) */}
+      <CardFacePanel />
 
       {/* Pack d'assets système (monnaies, tickets, livres, rangs) utilisé dans tout le jeu */}
       <AssetPackPanel />
@@ -542,10 +735,17 @@ export function CosmeticsAdmin() {
             <label className={styles.field}><span>Type</span>
               <select value={editing.cosmetic.type} disabled={!editing.isNew} onChange={(e) => {
                 const type = e.target.value as CosmeticDefinition["type"];
+                const packScope = COSMETIC_PACK_SCOPE[type];
+                const defaultPack = packScope ? assetPacksForScope(packScope).find((p) => p.id !== "classique") ?? assetPacksForScope(packScope)[0] : undefined;
                 patch({
                   type,
                   style: type === "anim_style" ? editing.cosmetic.style ?? { trail: "light", tone: "gold" } : undefined,
                   emotes: type === "emote_pack" ? editing.cosmetic.emotes ?? ["🌶️", "🍅", "🥁", "🔥", "😂", "👑"] : undefined,
+                  cardFace: type === "card_face" ? editing.cosmetic.cardFace ?? { face: "acajou_ivoire", fourColor: false } : undefined,
+                  powerBorder: type === "power_border"
+                    ? editing.cosmetic.powerBorder ?? { border: "orfevre", particles: "normal", onPortrait: true, textLayout: "classique" }
+                    : undefined,
+                  assetPackId: packScope ? (editing.cosmetic.assetPackId ?? defaultPack?.id) : undefined,
                 });
               }}>
                 {COSMETIC_TYPES.map((type) => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
@@ -564,6 +764,177 @@ export function CosmeticsAdmin() {
               <input value={editing.cosmetic.description ?? ""} maxLength={160} onChange={(e) => patch({ description: e.target.value || undefined })} />
             </label>
           </div>
+          {editing.cosmetic.type === "card_face" && (
+            <div style={{ marginTop: 10 }}>
+              <h3>Face des cartes à jouer (3 → 10)</h3>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                {CARD_FACES.map((face) => {
+                  const selected = editing.cosmetic.cardFace?.face === face.id;
+                  return (
+                    <button
+                      key={face.id}
+                      type="button"
+                      onClick={() => patch({
+                        cardFace: { face: face.id as CardFaceId, fourColor: editing.cosmetic.cardFace?.fourColor ?? false },
+                        ...(editing.isNew && !editing.cosmetic.id ? { id: `face_${face.id}`.slice(0, 64) } : {}),
+                        ...(!editing.cosmetic.name ? { name: face.name.slice(0, 40) } : {}),
+                        ...(!editing.cosmetic.description ? { description: face.subtitle.slice(0, 160) } : {}),
+                      })}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: 8,
+                        borderRadius: 10,
+                        border: selected ? "2px solid #f2bb45" : "1px solid #3a2b1b",
+                        background: selected ? "#2a1d0f" : "#140e09",
+                        color: "inherit",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <PlayCard
+                        card={SAMPLE_PREVIEW_CARD}
+                        faceOverride={face.id}
+                        fourColorOverride={editing.cosmetic.cardFace?.fourColor ?? false}
+                        w={48}
+                      />
+                      <span style={{ fontSize: 11, fontWeight: 700, maxWidth: 88, textAlign: "center" }}>{face.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <label className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={editing.cosmetic.cardFace?.fourColor ?? false}
+                  onChange={(e) => patch({
+                    cardFace: { face: editing.cosmetic.cardFace?.face ?? "acajou_ivoire", fourColor: e.target.checked },
+                  })}
+                />
+                <span>Mode 4 couleurs (♦ bleu, ♣ vert)</span>
+              </label>
+              {err("cardFace") && <span className={styles.fieldError}>{err("cardFace")}</span>}
+            </div>
+          )}
+          {editing.cosmetic.type === "power_border" && (
+            <div style={{ marginTop: 10 }}>
+              <h3>Bordure &amp; particules des cartes Pouvoir</h3>
+              <div className={styles.grid3}>
+                <label className={styles.field}>
+                  <span>Style de bordure</span>
+                  <select
+                    value={editing.cosmetic.powerBorder?.border ?? "orfevre"}
+                    onChange={(e) => {
+                      const borderId = e.target.value as PowerBorderId;
+                      const def = POWER_BORDERS.find((b) => b.id === borderId);
+                      patch({
+                        powerBorder: {
+                          border: borderId,
+                          particles: editing.cosmetic.powerBorder?.particles ?? "normal",
+                          onPortrait: editing.cosmetic.powerBorder?.onPortrait ?? true,
+                          textLayout: editing.cosmetic.powerBorder?.textLayout ?? "classique",
+                        },
+                        ...(editing.isNew && !editing.cosmetic.id ? { id: `bordure_${borderId}`.slice(0, 64) } : {}),
+                        ...(!editing.cosmetic.name && def ? { name: def.name.slice(0, 40) } : {}),
+                        ...(!editing.cosmetic.description && def ? { description: def.description.slice(0, 160) } : {}),
+                      });
+                    }}
+                  >
+                    {POWER_BORDERS.map((b) => (
+                      <option key={b.id} value={b.id}>{b.name} ({b.badge})</option>
+                    ))}
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  <span>Particules</span>
+                  <select
+                    value={editing.cosmetic.powerBorder?.particles ?? "normal"}
+                    onChange={(e) => patch({
+                      powerBorder: {
+                        border: editing.cosmetic.powerBorder?.border ?? "orfevre",
+                        particles: e.target.value as PowerBorderParticlesMode,
+                        onPortrait: editing.cosmetic.powerBorder?.onPortrait ?? true,
+                        textLayout: editing.cosmetic.powerBorder?.textLayout ?? "classique",
+                      },
+                    })}
+                  >
+                    {POWER_BORDER_PARTICLE_MODES.map((m) => (
+                      <option key={m} value={m}>{POWER_BORDER_PARTICLE_LABELS[m]}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  <span>Mise en page du titre</span>
+                  <select
+                    value={editing.cosmetic.powerBorder?.textLayout ?? "classique"}
+                    onChange={(e) => patch({
+                      powerBorder: {
+                        border: editing.cosmetic.powerBorder?.border ?? "orfevre",
+                        particles: editing.cosmetic.powerBorder?.particles ?? "normal",
+                        onPortrait: editing.cosmetic.powerBorder?.onPortrait ?? true,
+                        textLayout: e.target.value as PowerCardTextLayout,
+                      },
+                    })}
+                  >
+                    {POWER_CARD_TEXT_LAYOUTS.map((l) => (
+                      <option key={l.id} value={l.id}>{l.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className={styles.check} style={{ marginTop: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={editing.cosmetic.powerBorder?.onPortrait ?? true}
+                  onChange={(e) => patch({
+                    powerBorder: {
+                      border: editing.cosmetic.powerBorder?.border ?? "orfevre",
+                      particles: editing.cosmetic.powerBorder?.particles ?? "normal",
+                      onPortrait: e.target.checked,
+                      textLayout: editing.cosmetic.powerBorder?.textLayout ?? "classique",
+                    },
+                  })}
+                />
+                <span>Afficher aussi la bordure sur les packs Portrait</span>
+              </label>
+              {err("powerBorder") && <span className={styles.fieldError}>{err("powerBorder")}</span>}
+            </div>
+          )}
+          {COSMETIC_PACK_SCOPE[editing.cosmetic.type] && (() => {
+            const scope = COSMETIC_PACK_SCOPE[editing.cosmetic.type]!;
+            const packs = assetPacksForScope(scope);
+            return (
+              <div style={{ marginTop: 10 }}>
+                <h3>{TYPE_LABELS[editing.cosmetic.type]} associé</h3>
+                <label className={styles.field}>
+                  <span>Pack d’assets ({packs.length} disponibles)</span>
+                  <select
+                    value={editing.cosmetic.assetPackId ?? ""}
+                    onChange={(e) => {
+                      const packId = e.target.value as AssetPackId;
+                      const picked = packs.find((p) => p.id === packId);
+                      const autoPreview = cosmeticPreviewUrl({ type: editing.cosmetic.type, assetPackId: packId });
+                      const prefix = editing.cosmetic.type === "power_pack" ? "pack_pouvoir" : editing.cosmetic.type === "ui_pack" ? "theme_ui" : "pack_sys";
+                      patch({
+                        assetPackId: packId,
+                        ...(autoPreview ? { imageUrl: autoPreview } : {}),
+                        ...(editing.isNew && !editing.cosmetic.id ? { id: `${prefix}_${packId.replace(/[^a-z0-9]+/g, "_")}`.slice(0, 64) } : {}),
+                        ...(!editing.cosmetic.name && picked ? { name: picked.name.slice(0, 40) } : {}),
+                        ...(!editing.cosmetic.description && picked?.description ? { description: picked.description.slice(0, 160) } : {}),
+                      });
+                    }}
+                  >
+                    <option value="">— Choisir un pack —</option>
+                    {packs.map((pack) => (
+                      <option key={pack.id} value={pack.id}>{pack.name} ({pack.id})</option>
+                    ))}
+                  </select>
+                </label>
+                {err("assetPackId") && <span className={styles.fieldError}>{err("assetPackId")}</span>}
+              </div>
+            );
+          })()}
           {editing.cosmetic.type === "anim_style" && (
             <>
               <h3>Style</h3>
@@ -603,7 +974,7 @@ export function CosmeticsAdmin() {
           )}
           {editing.cosmetic.type !== "title" && (
             <>
-              <h3>Image{editing.cosmetic.type === "anim_style" || editing.cosmetic.type === "emote_pack" ? " (facultatif)" : ""}</h3>
+              <h3>Image{["anim_style", "emote_pack", "card_face", "power_border", "power_pack", "ui_pack", "system_pack"].includes(editing.cosmetic.type) ? " (facultatif)" : ""}</h3>
               {editorBuiltinGallery && (
                 <div style={{ marginBottom: 10 }}>
                   <span className={styles.hint} style={{ display: "block", marginBottom: 6 }}>
@@ -695,18 +1066,36 @@ export function CosmeticsAdmin() {
                 (item.type === "card_back" && savedDefaults.cardBack?.cosmeticId === item.id) ||
                 (item.type === "hand_arc" && savedDefaults.handArc?.cosmeticId === item.id) ||
                 (item.type === "table_skin" && savedDefaults.tableSkin?.cosmeticId === item.id);
+              const previewSrc = cosmeticPreviewUrl(item);
+              const summary = cosmeticIdentitySummary(item);
               return (
                 <button key={item.id} type="button" onClick={() => setEditing({ cosmetic: item, isNew: false })} style={{ padding: 10, textAlign: "left", background: "#21180f", border: isDefault ? "1px solid #f2bb45" : "1px solid #3a2b1b", color: "inherit" }}>
-                  {item.imageUrl
+                  {item.type === "card_face" && item.cardFace ? (
+                    <div style={{ display: "grid", placeItems: "center", aspectRatio: "1", background: "radial-gradient(circle, #146a4f, #06271d)", borderRadius: 8, padding: 8 }}>
+                      <PlayCard
+                        card={SAMPLE_PREVIEW_CARD}
+                        faceOverride={item.cardFace.face}
+                        fourColorOverride={item.cardFace.fourColor}
+                        w={54}
+                      />
+                    </div>
+                  ) : previewSrc ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    ? <img src={item.imageUrl} alt="" style={{ aspectRatio: item.type === "card_back" ? "5 / 7" : item.type === "hand_arc" ? "520 / 190" : item.type === "table_skin" ? "16 / 10" : "1", objectFit: item.type === "table_skin" ? "cover" : "contain", background: "#0c0906", borderRadius: 8 }} />
-                    : <div style={{ display: "grid", placeItems: "center", aspectRatio: "1", background: "#0c0906", borderRadius: 8, fontWeight: 900, color: RARITY_COLORS[item.rarity], padding: 8, textAlign: "center", fontSize: item.type === "emote_pack" ? 20 : undefined }}>{item.type === "emote_pack" ? (item.emotes ?? []).join(" ") : `« ${item.name} »`}</div>}
+                    <img src={previewSrc} alt="" style={{ aspectRatio: item.type === "card_back" || item.type === "power_pack" ? "5 / 7" : item.type === "hand_arc" ? "520 / 190" : item.type === "table_skin" ? "16 / 10" : "1", objectFit: item.type === "table_skin" || item.type === "power_pack" ? "cover" : "contain", background: "#0c0906", borderRadius: 8, width: "100%" }} />
+                  ) : (
+                    <div style={{ display: "grid", placeItems: "center", aspectRatio: "1", background: "#0c0906", borderRadius: 8, fontWeight: 900, color: RARITY_COLORS[item.rarity], padding: 8, textAlign: "center", fontSize: item.type === "emote_pack" ? 20 : 13 }}>
+                      {item.type === "emote_pack" ? (item.emotes ?? []).join(" ") : item.type === "power_border" ? `❖ ${item.name}` : `« ${item.name} »`}
+                    </div>
+                  )}
                   <strong style={{ display: "block", marginTop: 6 }}>{item.name}</strong>
-                  <span className={styles.hint}>
+                  <span className={styles.hint} style={{ display: "block" }}>
                     {TYPE_LABELS[item.type]} · <span style={{ color: RARITY_COLORS[item.rarity] }}>{RARITY_LABELS[item.rarity]}</span>
                     {isDefault ? " · ★ par défaut" : ""}
                     {item.published ? "" : " · inactif"}
                   </span>
+                  {summary !== TYPE_LABELS[item.type] && (
+                    <span className={styles.hint} style={{ display: "block", fontSize: 11, opacity: 0.78 }}>{summary}</span>
+                  )}
                 </button>
               );
             })}

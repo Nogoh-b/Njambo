@@ -207,6 +207,14 @@ function OpEditor({ op, onChange, errorFor, path, choiceIds }: { op: PowerOp; on
       return <span className={styles.hint}>Le prochain pouvoir joué par un adversaire pendant la manche sera annulé (consommé sans effet).</span>;
     case "echoLastPower":
       return <span className={styles.hint}>Rejoue le dernier pouvoir joué par un adversaire pendant la manche. S&apos;il visait quelqu&apos;un, il vise son lanceur. Les cartes à clic et secrètes ne se rejouent pas.</span>;
+    case "drawPowerCards":
+      return <Field label="Raretés tirées" error={e("tier")}><select value={op.tier} onChange={(ev) => onChange({ ...op, tier: ev.target.value as typeof op.tier })}>
+        <option value="common">3 communs</option>
+        <option value="notable">2 communs et 1 rare</option>
+        <option value="chief">1 commun, 1 rare et 1 épique</option>
+      </select></Field>;
+    case "reverseTurnOrder":
+      return <span className={styles.hint}>Inverse le sens de la manche à partir du joueur suivant.</span>;
     case "peekDeck":
       return <div className={styles.grid3}><Field label="Cartes lues" error={e("count")}><input type="number" min={1} max={5} value={op.count} onChange={(ev) => onChange({ ...op, count: int(ev.target.value) })} /></Field><DurationField value={op.durationMs} error={e("durationMs")} onChange={(durationMs) => onChange({ ...op, durationMs })} /></div>;
   }
@@ -473,6 +481,12 @@ export function summarizeOp(op: PowerOp): string {
       break;
     case "echoLastPower":
       parts.push("dernier pouvoir adverse");
+      break;
+    case "drawPowerCards":
+      parts.push(op.tier === "chief" ? "1 commun, 1 rare et 1 épique" : op.tier === "notable" ? "2 communs et 1 rare" : "3 communs");
+      break;
+    case "reverseTurnOrder":
+      parts.push("ordre des tours inversé");
       break;
     case "peekDeck":
       parts.push(`${op.count} carte${op.count > 1 ? "s" : ""}`, formatSec(op.durationMs));

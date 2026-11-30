@@ -40,6 +40,10 @@ export interface Player {
   deposit: DepositedCard[];
   /** Cartes pouvoir équipées pour cette partie */
   equippedPowers?: PowerCardId[];
+  /** Nombre public de cartes pouvoir équipées par un adversaire (en ligne / IA serveur). */
+  equippedPowerCount?: number;
+  /** Pouvoirs tirés pour la manche en cours. */
+  temporaryPowers?: PowerCardId[];
   /** État d'activation des cartes pouvoir en jeu */
   powerActivations?: PowerCardActivation[];
   /** Cosmétiques équipés (phase 5) : cadre, badge, titre, dos de carte. */
@@ -603,8 +607,11 @@ export interface TakeoverRequestDoc {
   agreedBy: string[]; // uids des joueurs qui ont accepté
 }
 
+export type TurnDirection = 1 | -1;
+
 /** État synchronisé du jeu (consommé par TableScreen) */
 export interface GameState {
+  turnDirection?: TurnDirection;
   turnStartSeconds?: number;
   /** Rythme de la donne de cette partie (copié dans ses règles au départ) ; absent = celui de la config. */
   dealTiming?: { perCardMs: number; flightMs: number; shuffleMs?: number; rotateMs?: number };

@@ -12,8 +12,8 @@ const oeil = () => clone({ def: CODE_POWER_MODULES.oeil_sorcier.def, script: COD
 afterEach(() => resetPowerCatalog());
 
 describe("validatePowerCard", () => {
-  it("accepte les 39 cartes du code", () => {
-    expect(Object.keys(CODE_POWER_MODULES)).toHaveLength(39);
+  it("accepte les 49 cartes du code", () => {
+    expect(Object.keys(CODE_POWER_MODULES)).toHaveLength(49);
     for (const card of Object.values(CODE_POWER_MODULES)) {
       expect(validatePowerCard(card), card.def.id).toEqual([]);
     }

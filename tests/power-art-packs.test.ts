@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -28,7 +29,7 @@ describe("packs des cartes Pouvoir", () => {
     ]);
   });
 
-  it("décline les 39 illustrations intégrées et laisse les images personnalisées prioritaires", () => {
+  it("décline les 49 illustrations intégrées et laisse les images personnalisées prioritaires", () => {
     expect([...BUILTIN_POWER_ART_IDS].sort()).toEqual(Object.keys(CODE_POWER_MODULES).sort());
     const expected = "/assets/power-cards/packs/ndop-mystique/oeil_sorcier.webp";
     expect(assetPackUrl("/assets/power-cards/v2/oeil_sorcier.webp", "ndop-mystique", "powers")).toBe(expected);
@@ -57,19 +58,19 @@ describe("packs des cartes Pouvoir", () => {
   });
 
   it("livre chaque carte dans chaque nouveau pack et dans les trois tailles", async () => {
-    const missing: string[] = [];
+    const variants = [["", 720, 115_000], ["-256", 256, 28_000], ["-128", 128, 12_000]] as const;
     for (const pack of assetPacksForScope("powers").filter((pack) => pack.id !== "classique")) {
-      for (const card of BUILTIN_POWER_ART_IDS) {
-        for (const [suffix, size] of [["", 720], ["-256", 256], ["-128", 128]] as const) {
+      const portrait = isPortraitPowerPack(pack.id);
+      await Promise.all([...BUILTIN_POWER_ART_IDS].flatMap((card) =>
+        variants.map(async ([suffix, size, limit]) => {
           const file = join(process.cwd(), "public/assets/power-cards/packs", pack.id, card + suffix + ".webp");
-          if (!existsSync(file)) { missing.push(file); continue; }
-          const metadata = await sharp(file).metadata();
-          expect([metadata.width, metadata.height], file).toEqual([size, isPortraitPowerPack(pack.id) ? size * 1.5 : size]);
-          expect(readFileSync(file).byteLength, file).toBeLessThanOrEqual(size === 720 ? 115_000 : size === 256 ? 28_000 : 12_000);
-        }
-      }
+          const contents = await readFile(file);
+          const metadata = await sharp(contents).metadata();
+          expect([metadata.width, metadata.height], file).toEqual([size, portrait ? size * 1.5 : size]);
+          expect(contents.byteLength, file).toBeLessThanOrEqual(limit);
+        }),
+      ));
     }
-    expect(missing).toEqual([]);
   }, 30_000);
 
   it("livre les deux tailles de vignettes du pack classique", async () => {

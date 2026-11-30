@@ -59,6 +59,14 @@ export function applyResolvedOps(
         // Affichage seul — rejoué côté UI depuis activation.resolved.
         break;
 
+      case "drawPowerCards":
+        adapter.setTemporaryPowers(op.seat, op.cards);
+        break;
+
+      case "reverseTurnOrder":
+        adapter.setTurnDirection(op.direction);
+        break;
+
       case "restrictNextPlay":
         adapter.setPlayRestriction(op.seat, {
           mode: op.mode,

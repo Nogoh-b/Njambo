@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { ICON_NAMES, glyph } from "./lib/ui-glyphs.mjs";
+import { encodeSystemAsset, isSystemAsset } from "./lib/system-asset-webp.mjs";
 
 const root = process.cwd();
 const sources = path.join(root, "output/imagegen/salon-royal-assets");
@@ -108,8 +109,10 @@ async function writeImage(packRoot, relative, input, sizes = [512, 256, 128, 64]
   await fs.mkdir(path.dirname(file), { recursive: true });
   for (const size of sizes) {
     const suffix = size === 512 ? "" : "-" + size;
-    await sharp(input).resize(size, size, { fit: "contain", background: transparent })
-      .webp({ quality: size <= 128 ? 84 : 90, alphaQuality: 100, effort: 4 }).toFile(file + suffix + ".webp");
+    const image = sharp(input).resize(size, size, { fit: "contain", background: transparent });
+    const target = file + suffix + ".webp";
+    if (isSystemAsset(relative)) await fs.writeFile(target, await encodeSystemAsset(image, size));
+    else await image.webp({ quality: size <= 128 ? 84 : 90, alphaQuality: 100, effort: 4 }).toFile(target);
   }
 }
 

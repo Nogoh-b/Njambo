@@ -10,13 +10,13 @@ import { GAME_CONFIG } from "@/config/gameConfig";
 import { dealDurationMs, dealTimingOf, type DealTiming } from "@/domain/gameplayConfig";
 import { loadAssets, imageAsset, prefetchAssets } from "@/lib/assets/AssetLoader";
 import { tableManifest } from "@/lib/assets/manifests";
-import { legalCards } from "@/engine/rules";
+import { legalCards, nextTrickSeat } from "@/engine/rules";
 import type { PowerChoices } from "@/engine/power";
 import { powerAnimationBudgetMs } from "@/engine/power/animBudget";
 import { getPowerModule } from "@/config/powers";
 import type {
   Card, GameState, GameSyncActions, Player, PowerCardActivation, PowerCardId, Profile,
-  Result, RoomPlayer, SyncStatus,
+  Result, RoomPlayer, SyncStatus, TurnDirection,
 } from "@/types/game";
 
 interface ServerParticipant { uid: string; name: string; emoji: string; bot: boolean; crowns: number; cosmetics?: PlayerCosmetics; boss?: boolean; avatarUrl?: string }
@@ -30,11 +30,14 @@ interface ServerMatch {
   participantUids: string[];
   eliminatedUids?: string[];
   turnIndex: number;
+  turnDirection?: TurnDirection;
   leaderIndex: number;
   trickNumber: number;
   trickPlays: Array<{ uid: string; card: Card }>;
   deposits: Record<string, Card[]>;
   handCounts: Record<string, number>;
+  /** Nombre public de cartes pouvoir équipées par chaque siège (sans révéler leur identité). */
+  equippedPowerCounts?: Record<string, number>;
   turnId: string;
   actionDeadlineAt: number;
   potNkap: number;
@@ -62,7 +65,13 @@ interface ServerMatch {
   recentPowerActivations?: PowerCardActivation[];
 }
 
-interface ServerState { matchId: string; match: ServerMatch; hand: Card[]; equippedPowers?: PowerCardId[] }
+interface ServerState {
+  matchId: string;
+  match: ServerMatch;
+  hand: Card[];
+  equippedPowers?: PowerCardId[];
+  temporaryPowers?: PowerCardId[];
+}
 interface MatchmakingState { waiting: true; status: "matchmaking"; runId: string; playersFound: number; playersRequired: number }
 interface Options {
   mode: "bot" | "online" | "friends" | "event";
@@ -101,6 +110,8 @@ export class AuthoritativeGameSync implements GameSyncActions {
   private match: ServerMatch | null = null;
   private hand: Card[] = [];
   private equippedPowers: PowerCardId[] = [];
+  private temporaryPowers: PowerCardId[] = [];
+  private roundTemporaryPowers = new Map<number, PowerCardId[]>();
   private currentHostId?: string;
   private matchUnsub: Unsubscribe | null = null;
   private handUnsub: Unsubscribe | null = null;
@@ -376,6 +387,8 @@ export class AuthoritativeGameSync implements GameSyncActions {
       const round = Number(snapshot.get("round") ?? this.match?.series?.round ?? 1);
       const hand = (snapshot.get("hand") ?? []) as Card[];
       this.roundHands.set(round, hand);
+      const temporaryPowers = (snapshot.get("temporaryPowers") ?? []) as PowerCardId[];
+      this.roundTemporaryPowers.set(round, temporaryPowers);
       if (round !== (this.match?.series?.round ?? 1)) return;
       // Mon pouvoir est en cours : sa main modifiée (Vent du Nord…) arrive souvent par ce canal AVANT
       // la réponse HTTP qui porte l'activation. La montrer tout de suite gâcherait l'animation :
@@ -388,6 +401,7 @@ export class AuthoritativeGameSync implements GameSyncActions {
       this.swapPowerShown = false;
       this.hand = hand;
       this.equippedPowers = (snapshot.get("equippedPowers") ?? this.equippedPowers) as PowerCardId[];
+      this.temporaryPowers = temporaryPowers;
       // Éviter un repaint intermédiaire pendant qu'un coup optimiste est encore en vol.
       if (!this.optimisticCardId) this.emitState();
     });
@@ -419,6 +433,10 @@ export class AuthoritativeGameSync implements GameSyncActions {
     if ((state.match.series?.round ?? 1) < (this.match?.series?.round ?? 1)) return;
     this.matchId = state.matchId; this.hand = state.hand;
     if (state.equippedPowers) this.equippedPowers = state.equippedPowers;
+    if (state.temporaryPowers) {
+      this.temporaryPowers = state.temporaryPowers;
+      this.roundTemporaryPowers.set(state.match.series?.round ?? 1, state.temporaryPowers);
+    }
     this.ingestMatch(state.match);
   }
 
@@ -434,6 +452,7 @@ export class AuthoritativeGameSync implements GameSyncActions {
       this.match = null;
       this.displayMatch = null;
       this.hand = this.roundHands.get(match.series!.round) ?? [];
+      this.temporaryPowers = this.roundTemporaryPowers.get(match.series!.round) ?? [];
       this.heldSwapHand = null; this.swapPowerShown = false;
       this.emittedActions.clear(); this.emittedPowerIds.clear();
       this.simTrickPlays = [];
@@ -496,18 +515,30 @@ export class AuthoritativeGameSync implements GameSyncActions {
     }
 
     // Activations de pouvoir ADVERSES : enfilées comme les coups pour que
-    // toutes les animations restent strictement séquentielles. Les miennes
-    // arrivent par la réponse HTTP (version complète) et restent immédiates.
+    // toutes les animations restent strictement séquentielles. Quand un bot
+    // active un pouvoir juste avant de jouer dans le même batch serveur, on
+    // l'intercale devant sa pose pour respecter l'ordre chronologique réel.
+    const pendingBatchPowers: PowerCardActivation[] = [];
     for (const activation of match.recentPowerActivations ?? []) {
       if (!activation?.playId || this.emittedPowerIds.has(activation.playId)) continue;
-      if (activation.activatedByUid === this.opts.uid) { this.emittedPowerIds.add(activation.playId); continue; }
       this.emittedPowerIds.add(activation.playId);
-      this.replayQueue.push({ kind: "power", activation });
+      if (activation.activatedByUid === this.opts.uid) continue;
+      pendingBatchPowers.push(activation);
     }
+    const queuedPowerIds = new Set<string>();
 
     for (const action of match.recentActions ?? []) {
       if (!action?.playId || this.emittedActions.has(action.playId)) continue;
       this.emittedActions.add(action.playId);
+
+      // Pouvoir lancé par ce siège avant sa carte dans le même batch serveur.
+      for (const activation of pendingBatchPowers) {
+        if (queuedPowerIds.has(activation.playId)) continue;
+        if (activation.activatedByUid === action.uid) {
+          queuedPowerIds.add(activation.playId);
+          this.replayQueue.push({ kind: "power", activation });
+        }
+      }
 
       // Si mon coup vient déjà de voler en optimiste (0 ms) et d'être posé sur
       // `displayMatch`, on évite tout double vol et toute double écriture.
@@ -529,6 +560,12 @@ export class AuthoritativeGameSync implements GameSyncActions {
         this.replayQueue.push({ kind: "trickEnd", winnerServerIdx: this.simulatedTrickWinner(match.participants) });
         this.simTrickPlays = [];
       }
+    }
+
+    // Pouvoirs adverses sans carte associée dans ce snapshot (ex. adversaire en ligne).
+    for (const activation of pendingBatchPowers) {
+      if (queuedPowerIds.has(activation.playId)) continue;
+      this.replayQueue.push({ kind: "power", activation });
     }
 
     // Un unique flush TERMINAL : il applique toujours le dernier targetMatch.
@@ -600,6 +637,9 @@ export class AuthoritativeGameSync implements GameSyncActions {
     }
 
     if (step.kind === "power") {
+      const direction = step.activation.resolved?.turnDirection;
+      const display = direction === undefined ? null : this.ensureDisplayMatch();
+      if (display) display.turnDirection = direction;
       // Déjà dédupliquée à l'enfilage — émission directe aux listeners, puis
       // un beat de lecture avant l'événement suivant.
       this.powerListeners.forEach((listener) => listener(step.activation));
@@ -704,10 +744,12 @@ export class AuthoritativeGameSync implements GameSyncActions {
     // Fin de pli : ne JAMAIS pré-avancer turnIndex vers n+1, car le prochain
     // meneur est le vainqueur du pli (connu et appliqué à l'étape trickEnd).
     if (display.trickPlays.length >= activeCount) return;
-    let next = display.turnIndex;
-    do next = (next + 1) % display.participants.length;
-    while (eliminated.has(display.participants[next].uid) && next !== display.turnIndex);
-    display.turnIndex = next;
+    const actorSeat = display.participants.findIndex((participant) => participant.uid === action.uid);
+    const fromSeat = actorSeat < 0 ? display.turnIndex : actorSeat;
+    display.turnIndex = nextTrickSeat(fromSeat, display.participants.length, display.turnDirection, (seat) => {
+      const { uid } = display.participants[seat];
+      return !eliminated.has(uid) && !display.trickPlays.some((play) => play.uid === uid);
+    });
   }
 
   private applyTrickEndToDisplay(winnerServerIdx: number) {
@@ -827,6 +869,10 @@ export class AuthoritativeGameSync implements GameSyncActions {
         hand: isYou ? this.hand : hidden,
         deposit: match.deposits?.[participant.uid] ?? [],
         equippedPowers: isYou ? this.equippedPowers : undefined,
+        ...(isYou || match.equippedPowerCounts?.[participant.uid] === undefined
+          ? {}
+          : { equippedPowerCount: match.equippedPowerCounts[participant.uid] }),
+        temporaryPowers: isYou ? this.temporaryPowers : undefined,
       };
     });
   }
@@ -896,6 +942,7 @@ export class AuthoritativeGameSync implements GameSyncActions {
       trickPlays: mappedTrickPlays,
       leaderIdx: Math.max(0, this.localIndex(match.leaderIndex)),
       turnIdx: Math.max(0, this.localIndex(match.turnIndex)),
+      turnDirection: match.turnDirection,
       pot: match.potNkap,
       dominantIdx,
       banner: "",
@@ -1027,6 +1074,8 @@ export class AuthoritativeGameSync implements GameSyncActions {
         // cette réponse et déjà marquer le playId (sans l'animer) → sans force,
         // mon propre FX serait sauté par le dédup (bug "certains pouvoirs ne
         // s'affichent pas chez moi").
+        const direction = response.data.activation.resolved?.turnDirection;
+        if (direction !== undefined && this.displayMatch) this.displayMatch.turnDirection = direction;
         this.emitPowerActivation(response.data.activation, true);
         this.applyServerState(response.data.state);
       })
@@ -1037,6 +1086,7 @@ export class AuthoritativeGameSync implements GameSyncActions {
         // Pas de réponse exploitable : la main retenue redevient la vérité.
         if (this.heldPowerHand) {
           this.hand = this.heldPowerHand;
+          this.temporaryPowers = this.roundTemporaryPowers.get(this.match?.series?.round ?? 1) ?? this.temporaryPowers;
           this.heldPowerHand = null;
           if (!this.optimisticCardId) this.emitState();
         }

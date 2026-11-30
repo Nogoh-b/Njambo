@@ -1,17 +1,23 @@
-import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import sharp from "sharp";
 import { assetPacksForScope, DEFAULT_ASSET_PACK, assetPackUrl, readAssetPack, readAssetPacks, resolveAssetUrl, crispAssetUrl } from "@/domain/assetPacks";
+import { readImportedSystemPacks, SYSTEM_ASSETS as SYSTEM_ASSET_CATALOG } from "@/domain/systemAssetPacks";
+import encoding from "@/domain/systemAssetEncoding.json";
+import { setAssetPacks, setSystemPacks, sysAsset } from "@/lib/assetPack";
+import { sceneManifest } from "@/lib/assets/manifests";
+import { createZip } from "@/lib/audio/audioZip";
+import { createSystemPackArchive, readSystemPackArchive } from "@/lib/systemPackArchive";
+import { renderSystemPackImage } from "../server/src/systemPackUploads";
 
-const SYSTEM_ASSETS = [
-  "economy/nkap", "economy/nkap-stack", "economy/cauri", "economy/cauris-pouch", "economy/energy-flask", "economy/loyalty-wheel",
-  "economy/pack-quartier", "economy/pack-mboa", "economy/pack-chefferie",
-  "tickets/ticket-bronze", "tickets/ticket-argent", "tickets/ticket-or",
-  "books/book-normal", "books/book-rare", "books/book-exceptionnel", "books/card-back",
-  "ranks/rank-braise", "ranks/rank-tambour", "ranks/rank-mboa", "ranks/rank-notable", "ranks/rank-chef-table", "ranks/rank-ancetre", "ranks/rank-legende-237",
-];
+const SYSTEM_ASSETS = SYSTEM_ASSET_CATALOG.map(({ key }) => key);
+
+afterEach(() => {
+  setSystemPacks([]);
+  setAssetPacks({ system: "classique", interface: "classique", powers: "classique" });
+});
 
 describe("packs d'assets système", () => {
   it("laisse le pack classique et les chemins hors système inchangés", () => {
@@ -33,9 +39,12 @@ describe("packs d'assets système", () => {
     const missing: string[] = [];
     for (const pack of assetPacksForScope("system")) {
       for (const asset of SYSTEM_ASSETS) {
-        for (const suffix of ["", "-64", "-128", "-256"]) {
+        for (const { size, budget } of encoding) {
+          const suffix = size === 512 ? "" : `-${size}`;
           const url = assetPackUrl(`/assets/njambo/${asset}${suffix}.webp`, pack.id);
-          if (!existsSync(join(process.cwd(), "public", url))) missing.push(url);
+          const file = join(process.cwd(), "public", url);
+          if (!existsSync(file)) missing.push(url);
+          else expect(statSync(file).size, url).toBeLessThanOrEqual(budget);
         }
       }
     }
@@ -71,10 +80,49 @@ describe("packs d'assets système", () => {
   });
 
   it("sert une déclinaison plus nette pour les petites vignettes", () => {
-    expect(crispAssetUrl("/assets/njambo/economy/nkap-stack-64.webp")).toBe("/assets/njambo/economy/nkap-stack-256.webp");
-    expect(crispAssetUrl("/assets/njambo/packs/wax/ranks/rank-mboa-128.webp")).toBe("/assets/njambo/packs/wax/ranks/rank-mboa-256.webp");
+    expect(crispAssetUrl("/assets/njambo/economy/nkap-stack-64.webp")).toBe("/assets/njambo/economy/nkap-stack-128.webp");
+    expect(crispAssetUrl("/assets/njambo/packs/wax/ranks/rank-mboa-128.webp")).toBe("/assets/njambo/packs/wax/ranks/rank-mboa-128.webp");
     expect(crispAssetUrl("/assets/njambo/ui/icons/coin-64.webp")).toBe("/assets/njambo/ui/icons/coin-128.webp");
     expect(crispAssetUrl("/assets/njambo/economy/loyalty-wheel.webp")).toBe("/assets/njambo/economy/loyalty-wheel.webp");
+  });
+
+  it("sélectionne un pack importé pour le système et charge sa vignette dans le portefeuille", () => {
+    const url = "https://example.com/uploads/system-packs/123456789abcdef123456789/abcdef123456789abcdef123";
+    const id = "system-personnalise";
+    setSystemPacks(readImportedSystemPacks({ packs: [{ id, name: "Personnalisé", assets: {
+      "economy/nkap-stack": url, "books/book-normal": "javascript:alert(1)",
+    } }] }));
+    expect(readAssetPacks({ pack: id, uiPack: id, powerPack: id })).toEqual({ system: id, interface: "classique", powers: "classique" });
+    expect(assetPackUrl("/assets/njambo/economy/nkap-stack.webp", id)).toBe(`${url}.webp`);
+    expect(assetPackUrl("/assets/njambo/books/book-normal-64.webp", id)).toBe("/assets/njambo/books/book-normal-64.webp");
+    setAssetPacks({ system: id, interface: "wax" });
+    expect(sysAsset("/assets/njambo/economy/nkap-stack-64.webp")).toBe(`${url}-128.webp`);
+    expect(sceneManifest("wallet").critical.map((item) => item.url)).toContain(`${url}-128.webp`);
+    expect(sysAsset("/assets/njambo/ui/icons/home-64.webp")).toContain("/packs/wax/");
+  });
+
+  it("relit un ZIP système et refuse deux images pour le même asset", async () => {
+    const details = { name: "Système personnalisé", description: "Monnaies du jeu" };
+    const data = Uint8Array.of(1, 2, 3);
+    const images = [{ key: "economy/cauri" as const, data }];
+    await expect(readSystemPackArchive(createSystemPackArchive(details, images), true)).resolves.toEqual({ details, images });
+    await expect(readSystemPackArchive(createZip([{ name: "Images/cauri.png", data }]))).resolves.toEqual({ details: null, images });
+    await expect(readSystemPackArchive(createZip([{ name: "cauri.png", data }, { name: "economy/cauri.jpg", data }]))).rejects.toThrow("Plusieurs images");
+  });
+
+  it("génère quatre WebP transparents sans recadrer une source rectangulaire", async () => {
+    const input = await sharp({ create: { width: 180, height: 90, channels: 3, background: "#ba650e" } }).png().toBuffer();
+    const result = await renderSystemPackImage(input);
+    for (const [index, file] of result.files.entries()) {
+      const { size, budget } = encoding[index];
+      const image = sharp(file.data);
+      const metadata = await image.metadata();
+      const pixels = await image.raw().toBuffer();
+      expect([metadata.width, metadata.height, metadata.hasAlpha]).toEqual([size, size, true]);
+      expect(pixels[3]).toBe(0);
+      expect(pixels[(size / 2 * size + size / 2) * 4 + 3]).toBe(255);
+      expect(file.data.length).toBeLessThanOrEqual(budget);
+    }
   });
 
   it("livre les nouveaux packs avec des images nettes et un vrai fond transparent", async () => {

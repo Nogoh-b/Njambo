@@ -472,6 +472,9 @@ export class PgFirestore implements CompatFirestore {
 
 export async function createPgFirestore(connectionString: string): Promise<PgFirestore> {
   const pool = new Pool({ connectionString });
+  pool.on("error", (error) => {
+    console.warn("Postgres data idle connection error:", error.message);
+  });
   await pool.query(SCHEMA_SQL);
   return new PgFirestore(pool);
 }

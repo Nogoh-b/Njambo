@@ -58,7 +58,7 @@ export interface NavigateOptions {
   resetStack?: boolean;
   eventDetailId?: string | null;
   socialTarget?: SocialTarget;
-  collectionTab?: "powers" | "items";
+  collectionTab?: "powers" | "items" | "cosmetics";
   roomId?: string | null;
 }
 
@@ -104,9 +104,9 @@ interface GameContextValue {
   eventReturn: EventReturnSnapshot | null;
   setEventReturn: (snapshot: EventReturnSnapshot | null) => void;
 
-  /** Onglet actif à l'ouverture de l'écran Collection ("powers" ou "items"). */
-  collectionTab: "powers" | "items";
-  setCollectionTab: (tab: "powers" | "items") => void;
+  /** Onglet actif à l'ouverture de l'écran Collection ("powers", "items" ou "cosmetics"). */
+  collectionTab: "powers" | "items" | "cosmetics";
+  setCollectionTab: (tab: "powers" | "items" | "cosmetics") => void;
 
   /* Profil joueur */
   profile: Profile;
@@ -264,7 +264,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [socialTarget, setSocialTargetRaw] = useState<SocialTarget>(() => initialEntry.socialTarget ?? {});
   const [eventDetailId, setEventDetailIdRaw] = useState<string | null>(() => initialEntry.eventDetailId ?? null);
   const [eventReturn, setEventReturn] = useState<EventReturnSnapshot | null>(null);
-  const [collectionTab, setCollectionTabRaw] = useState<"powers" | "items">(() => initialEntry.collectionTab ?? "powers");
+  const [collectionTab, setCollectionTabRaw] = useState<"powers" | "items" | "cosmetics">(() => initialEntry.collectionTab ?? "powers");
   const [restoredRoomId, setRestoredRoomId] = useState<string | null>(() => initialEntry.roomId ?? null);
   const [exitToast, setExitToast] = useState<string | null>(null);
   const [navMeta, setNavMeta] = useState<{ canGoBack: boolean; previousScene: SceneName | null }>(() => ({
@@ -296,7 +296,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const sceneRef = useRef<SceneName>(initialEntry.scene);
   const socialTargetRef = useRef<SocialTarget>(initialEntry.socialTarget ?? {});
   const eventDetailIdRef = useRef<string | null>(initialEntry.eventDetailId ?? null);
-  const collectionTabRef = useRef<"powers" | "items">(initialEntry.collectionTab ?? "powers");
+  const collectionTabRef = useRef<"powers" | "items" | "cosmetics">(initialEntry.collectionTab ?? "powers");
   const restoredRoomIdRef = useRef<string | null>(initialEntry.roomId ?? null);
   const backInterceptorRef = useRef<BackInterceptor | null>(null);
   const authorizedBackRef = useRef<boolean>(false);
@@ -739,7 +739,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, [updateCurrentEntry]);
 
-  const setCollectionTab = useCallback((tab: "powers" | "items") => {
+  const setCollectionTab = useCallback((tab: "powers" | "items" | "cosmetics") => {
     collectionTabRef.current = tab;
     setCollectionTabRaw(tab);
     if (sceneRef.current === "power_collection") {

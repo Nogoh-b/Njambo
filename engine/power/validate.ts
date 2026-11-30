@@ -29,12 +29,13 @@ export const POWER_ANIM_TAGS = [
 export const PLAYER_REFS = ["self", "target", "each_target", "all_opponents", "all"] as const;
 export const TARGET_COUNTS = ["none", "one", "many", "all_opponents", "random_opponent"] as const;
 export const SELECTOR_KINDS = ["weakest", "strongest", "all", "bySuit", "byValue", "topOfDeck", "random", "byId", "firstBetterThanWeakest", "bestLegal", "chosen"] as const;
-export const CONDITION_KINDS = ["deckNotEmpty", "isTrickLeader", "ledSuitKnown", "activatorLacksLedSuit", "notLastTrick"] as const;
+export const CONDITION_KINDS = ["deckNotEmpty", "isTrickLeader", "ledSuitKnown", "activatorLacksLedSuit", "notLastTrick", "atLeastThreePlayers", "noTemporaryPowers"] as const;
 export const SHIELD_TAGS = ["targeted", "reveal", "restrict", "timer_attack"] as const;
+export const POWER_DRAW_TIERS = ["common", "notable", "chief"] as const;
 export const OP_KINDS = [
   "moveCards", "revealHand", "highlightCard", "exchangeCards", "blockNextLegalCard", "restrictNextPlay",
   "timerFreeze", "timerDelta", "boostNextCard", "potBonus", "potMultiplier", "grantShield", "refundOnLoss", "preventDoublePenalty",
-  "counterNextPower", "echoLastPower", "peekDeck",
+  "counterNextPower", "echoLastPower", "peekDeck", "reverseTurnOrder", "drawPowerCards",
 ] as const;
 export const CUE_KINDS = ["flyCards", "revealOverlay", "highlightHandCard", "timerFx", "deckPulse", "potFlash", "avatarAura", "toast", "deckPeek"] as const;
 export const FX_PRESETS = ["mystic", "wind", "frost", "time", "goldRain", "shield", "revealMist", "lock", "boost"] as const;
@@ -221,6 +222,10 @@ function validateOp(value: unknown, path: string, issues: PowerValidationIssue[]
       break;
     case "counterNextPower":
     case "echoLastPower":
+    case "reverseTurnOrder":
+      break;
+    case "drawPowerCards":
+      if (!has(POWER_DRAW_TIERS, op.tier)) issues.push({ path: `${path}.tier`, message: "Type de tirage inconnu." });
       break;
     case "peekDeck":
       if (!isInt(op.count, 1, POWER_LIMITS.peekCards)) issues.push({ path: `${path}.count`, message: `Cartes lues : 1 à ${POWER_LIMITS.peekCards}.` });

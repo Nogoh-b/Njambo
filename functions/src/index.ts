@@ -11,6 +11,7 @@ import {
 import { claimAcademyRewardHandler, saveAcademyRewardsHandler } from "./academyCommands";
 import { saveAudioConfigHandler } from "./audioCommands";
 import { deletePowerPackHandler, savePowerPackHandler } from "./powerPackCommands";
+import { deleteSystemPackHandler, saveSystemPackHandler } from "./systemPackCommands";
 
 setGlobalOptions({ region: "africa-south1", maxInstances: 20, memory: "256MiB", timeoutSeconds: 60 });
 
@@ -77,8 +78,10 @@ import {
   listCosmeticsHandler,
   saveCosmeticHandler,
   saveCosmeticDefaultsHandler,
+  saveCosmeticIdentityConfigHandler,
   saveAssetPackHandler,
   savePowerBorderHandler,
+  saveCardFaceHandler,
   getCosmeticCollectionHandler,
   equipCosmeticHandler,
 } from "./cosmeticCommands";
@@ -221,10 +224,14 @@ export const getSeasonStats = onCall(callable, getSeasonStatsHandler);
 export const listCosmetics = onCall(callable, listCosmeticsHandler);
 export const saveCosmetic = onCall(callable, saveCosmeticHandler);
 export const saveCosmeticDefaults = onCall(callable, saveCosmeticDefaultsHandler);
+export const saveCosmeticIdentityConfig = onCall(callable, saveCosmeticIdentityConfigHandler);
 export const saveAssetPack = onCall(callable, saveAssetPackHandler);
 export const savePowerBorder = onCall(callable, savePowerBorderHandler);
+export const saveCardFace = onCall(callable, saveCardFaceHandler);
 export const savePowerPack = onCall(callable, savePowerPackHandler);
 export const deletePowerPack = onCall(callable, deletePowerPackHandler);
+export const saveSystemPack = onCall(callable, saveSystemPackHandler);
+export const deleteSystemPack = onCall(callable, deleteSystemPackHandler);
 export const getCosmeticCollection = onCall(callable, getCosmeticCollectionHandler);
 export const equipCosmetic = onCall(callable, equipCosmeticHandler);
 export const listCampaigns = onCall(callable, listCampaignsHandler);

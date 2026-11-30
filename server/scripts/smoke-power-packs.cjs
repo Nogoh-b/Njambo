@@ -39,6 +39,9 @@ const { saveAssetPackHandler } = require(path.join(dist, "functions/src/cosmetic
 const { createPowerPackArchive } = require(path.join(dist, "lib/powerPackArchive.js"));
 const { signAccessToken } = require(path.join(dist, "server/src/authTokens.js"));
 const { mountPowerPackUploads } = require(path.join(dist, "server/src/powerPackUploads.js"));
+const { mountSystemPackUploads } = require(path.join(dist, "server/src/systemPackUploads.js"));
+const { createSystemPackArchive } = require(path.join(dist, "lib/systemPackArchive.js"));
+const { deleteSystemPackHandler, saveSystemPackHandler } = require(path.join(dist, "functions/src/systemPackCommands.js"));
 const { mountUploads } = require(path.join(dist, "server/src/uploads.js"));
 const request = (uid, payload, admin = false) => ({ auth: { uid, token: { admin } }, data: { idempotencyKey: `test_key_${++serial}`, ...payload } });
 const art = (v) => ({ url: `https://back.example/uploads/power-packs/x/vent_nord-${v}.webp`, thumb: `https://back.example/t-${v}.webp`, small: `https://back.example/s-${v}.webp`, v, updatedAt: Date.now() });
@@ -53,6 +56,7 @@ async function checkArchiveUpload() {
   app.use(express.json());
   mountUploads(app);
   mountPowerPackUploads(app);
+  mountSystemPackUploads(app);
   const server = app.listen(0, "127.0.0.1");
   try {
     await once(server, "listening");
@@ -87,11 +91,55 @@ async function checkArchiveUpload() {
     const { pack: edited } = await replacement.json();
     assert.notEqual(edited.art.vent_nord.url, pack.art.vent_nord.url);
     assert.deepEqual(edited.art.feu_camp, pack.art.feu_camp);
+    await checkSystemPackUploads(base, token);
   } finally {
     server.close();
     assert.equal(path.dirname(target), tempRoot);
     await rm(target, { force: true, recursive: true });
   }
+}
+
+async function checkSystemPackUploads(base, token) {
+  const makeImage = (background) => sharp({ create: { width: 240, height: 160, channels: 3, background } }).webp().toBuffer();
+  const image = await makeImage("#137245");
+  const details = { name: "Système de test", description: "Deux images" };
+  const images = [{ key: "economy/nkap", data: image }, { key: "books/book-rare", data: image }];
+  const zip = createSystemPackArchive(details, images);
+  const importZip = (body, idempotencyKey, admin = true) => fetch(`${base}/admin/system-pack-import`, {
+    method: "POST", body, headers: { "Content-Type": "application/zip", "Idempotency-Key": idempotencyKey, Authorization: `Bearer ${token(admin)}` },
+  });
+  assert.equal((await importZip(zip, "system_zip_admin", false)).status, 403);
+  const invalidImages = [...images, { key: "tickets/ticket-or", data: Uint8Array.of(4, 7) }];
+  assert.equal((await importZip(createSystemPackArchive(details, invalidImages), "system_zip_bad_art")).status, 400);
+  assert.equal(data.has("runtime_config/system_packs"), false);
+
+  const response = await importZip(zip, "system_zip_valid");
+  assert.equal(response.status, 201);
+  const { pack } = await response.json();
+  assert.equal(pack.id, "system-systeme-de-test");
+  assert.equal((await (await importZip(zip, "system_zip_valid")).json()).pack.id, pack.id);
+  assert.equal(data.get("runtime_config/system_packs").packs.length, 1);
+  const thumbnail = await fetch(`${pack.assets["economy/nkap"]}-128.webp`);
+  assert.equal(thumbnail.status, 200);
+  const metadata = await sharp(Buffer.from(await thumbnail.arrayBuffer())).metadata();
+  assert.deepEqual([metadata.width, metadata.height, metadata.hasAlpha], [128, 128, true]);
+
+  const replace = await fetch(`${base}/admin/system-pack-asset?${new URLSearchParams({ pack: pack.id, asset: "economy/nkap" })}`, {
+    method: "POST", body: await makeImage("#b95a64"), headers: { "Content-Type": "image/webp", Authorization: `Bearer ${token(true)}` },
+  });
+  assert.equal(replace.status, 200);
+  const { pack: updated } = await replace.json();
+  assert.notEqual(updated.assets["economy/nkap"], pack.assets["economy/nkap"]);
+  assert.equal(updated.assets["books/book-rare"], pack.assets["books/book-rare"]);
+  const renamed = await saveSystemPackHandler(request("admin", { pack: { ...details, id: pack.id, name: "Pack renommé" } }, true));
+  assert.deepEqual(renamed.pack.assets, updated.assets);
+  await assert.rejects(() => saveAssetPackHandler(request("admin", { pack: pack.id, scope: "interface" }, true)), /ASSET_PACK_SCOPE_MISMATCH/);
+  await saveAssetPackHandler(request("admin", { pack: pack.id, scope: "system" }, true));
+  assert.equal(data.get("runtime_config/asset_pack").pack, pack.id);
+  await assert.rejects(() => deleteSystemPackHandler(request("admin", { packId: pack.id }, true)), /SYSTEM_PACK_ACTIVE/);
+  await saveAssetPackHandler(request("admin", { pack: "classique", scope: "system" }, true));
+  await deleteSystemPackHandler(request("admin", { packId: pack.id }, true));
+  assert.equal(data.get("runtime_config/system_packs").packs.length, 0);
 }
 
 async function main() {
@@ -128,7 +176,7 @@ async function main() {
   assert.deepEqual(data.get("runtime_config/power_packs").packs.map((item) => item.id), ["import-masques-du-nde-2"]);
   await assert.rejects(() => saveAssetPackHandler(request("admin", { pack: pack.id, scope: "powers" }, true)), /ASSET_PACK_UNKNOWN/);
   await checkArchiveUpload();
-  console.log("smoke-power-packs OK");
+  console.log("smoke-power-packs et system-packs OK");
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });

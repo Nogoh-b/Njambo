@@ -4,6 +4,12 @@ import { createZip, readZip } from "./audio/audioZip";
 export const POWER_PACK_IMAGE_BUDGET = 115_000;
 export const POWER_PACK_UPLOAD_LIMIT = 3 * 1024 * 1024;
 export const POWER_PACK_ARCHIVE_LIMIT = 96 * 1024 * 1024;
+
+/** Réserve la place du manifeste et des en-têtes ZIP avant de répartir le poids des WebP. */
+export function powerPackArchiveImageBudget(count: number): number {
+  const archiveOverhead = 4_096 + count * 192;
+  return Math.min(POWER_PACK_IMAGE_BUDGET, Math.floor((POWER_PACK_UPLOAD_LIMIT - archiveOverhead) / Math.max(1, count)));
+}
 const FORMAT = "njambo-power-pack";
 const MANIFEST = "manifest.json";
 const CARD_IDS: readonly string[] = BUILTIN_POWER_ART_IDS;

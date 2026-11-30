@@ -15,6 +15,8 @@ import type {
 import { resolvePlayerRef as resolveRefSeats } from "./targets";
 import { recommendationReason, selectInDeck, selectInHand, selectManyInHand } from "./selectors";
 import { legalCards } from "../rules";
+import type { PowerCardId, TurnDirection } from "../../types/game";
+import { drawPowerCards } from "./draw";
 
 /** Opération concrète, prête à être appliquée par un PowerStateAdapter. */
 export type ResolvedOp =
@@ -44,7 +46,9 @@ export type ResolvedOp =
   /** Silence du Sorcier : `seat` = son propriétaire. */
   | { op: "counterNextPower"; seat: number }
   /** Oracle des Cauris : affichage seul (cartes dans resolved.peek). */
-  | { op: "peekDeck"; seat: number; count: number; durationMs: number };
+  | { op: "peekDeck"; seat: number; count: number; durationMs: number }
+  | { op: "reverseTurnOrder"; direction: TurnDirection }
+  | { op: "drawPowerCards"; seat: number; cards: PowerCardId[] };
 
 export function interpretPowerScript(
   script: PowerScript,
@@ -74,6 +78,9 @@ export function interpretPowerScript(
           const hand = state.players[seat]?.hand ?? [];
           const outIdx = selectInHand(hand, op.select, { state, seat, choices })[0];
           if (outIdx === undefined) break;
+          const filter = step.choice?.filter;
+          if (filter && op.select.kind === "chosen" && step.choice?.id === op.select.choiceId
+            && !selectInHand(hand, filter, { state, seat }).includes(outIdx)) break;
           const deckIdx = selectInDeck(deck, op.swap.incoming, {
             weakestValue: hand[outIdx].value,
             choices,
@@ -265,6 +272,21 @@ export function interpretPowerScript(
           plan.push({ op: "peekDeck", seat: activatedBy, count, durationMs: op.durationMs });
           resolved.peek = deck.slice(0, count).map((card) => ({ ...card }));
           resolved.peekCount = count;
+          break;
+        }
+        case "drawPowerCards": {
+          if (resolved.drawnPowerIds) break;
+          const cards = drawPowerCards(ctx, op.tier, script.id);
+          if (cards.length === 0) break;
+          resolved.drawnPowerIds = cards;
+          plan.push({ op: "drawPowerCards", seat: activatedBy, cards });
+          break;
+        }
+        case "reverseTurnOrder": {
+          if ((ctx.activePlayerCount ?? state.players.length) < 3) break;
+          const direction = (resolved.turnDirection ?? state.turnDirection) === -1 ? 1 : -1;
+          resolved.turnDirection = direction;
+          plan.push({ op: "reverseTurnOrder", direction });
           break;
         }
         case "echoLastPower":

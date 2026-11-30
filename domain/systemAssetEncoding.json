@@ -1,0 +1,6 @@
+[
+  { "size": 512, "budget": 42000, "quality": 84 },
+  { "size": 256, "budget": 16000, "quality": 82 },
+  { "size": 128, "budget": 7000, "quality": 80 },
+  { "size": 64, "budget": 3200, "quality": 80 }
+]

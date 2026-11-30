@@ -9,12 +9,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  COSMETIC_TYPE_LABELS,
   DEFAULT_SHOP_CONFIG,
   SHOP_OFFER_TYPES,
+  primaryCosmeticReward,
   primaryPowerCardReward,
   validateShopConfig,
   validateShopOffer,
   type CardRarity,
+  type CosmeticDefinition,
   type OfferDefinition,
   type OfferType,
   type Price,
@@ -25,7 +28,9 @@ import {
 } from "@/domain";
 import { POWER_CARDS, POWER_CARDS_BY_ID } from "@/config/powerCards";
 import { usePowerCatalogLoader, usePowerCatalogRevision } from "@/hooks/usePowerCatalog";
+import { PlayCard } from "@/components/cards/PlayCard";
 import { PowerCardView } from "@/components/power/PowerCardView";
+import { cosmeticIdentitySummary, cosmeticPreviewUrl, suggestedCosmeticPrices } from "@/lib/cosmeticVisuals";
 import { BOOSTER_RARITY_LABELS, OFFER_KIND_LABELS, offerArt, priceLabel, rewardLabel } from "@/lib/shopVisuals";
 import type { PowerCardDef, PowerCardId } from "@/types/game";
 import { adminApi, adminErrorText } from "./adminApi";
@@ -119,6 +124,38 @@ function buildNewPowerCardOffer(card: PowerCardDef): EditingOffer {
   };
 }
 
+const SAMPLE_FACE_CARD = { id: "shop-admin-10H", rank: "10", value: 10, suit: "♥", color: "#c1292e" } as const;
+
+function buildNewCosmeticOffer(cosmetic: CosmeticDefinition): EditingOffer {
+  const suggested = suggestedCosmeticPrices(cosmetic.rarity);
+  const prices = priceDraftFrom(suggested);
+  const preview = cosmeticPreviewUrl(cosmetic);
+  return {
+    isNew: true,
+    featured: true,
+    prices,
+    offer: {
+      id: `cos_${cosmetic.id}`.slice(0, 64),
+      type: "cosmetic",
+      title: cosmetic.name,
+      description: (cosmetic.description || `${COSMETIC_TYPE_LABELS[cosmetic.type]} — active-le comme ton identité personnelle.`).slice(0, 220),
+      badge: COSMETIC_TYPE_LABELS[cosmetic.type].slice(0, 24),
+      prices: pricesFromDraft(prices),
+      rewards: [
+        {
+          type: "cosmetic",
+          cosmeticId: cosmetic.id,
+          rarity: cosmetic.rarity,
+          name: cosmetic.name,
+          ...(preview ? { imageUrl: preview } : {}),
+        },
+      ],
+      published: true,
+      revision: 1,
+    },
+  };
+}
+
 function buildBlankOffer(): EditingOffer {
   const prices: PriceDraft = {
     caurisOn: true,
@@ -173,6 +210,7 @@ export function ShopAdmin() {
   const powerRevision = usePowerCatalogRevision();
 
   const [offers, setOffers] = useState<OfferDefinition[] | null>(null);
+  const [cosmetics, setCosmetics] = useState<CosmeticDefinition[]>([]);
   const [shopConfig, setShopConfig] = useState<ShopConfig>(DEFAULT_SHOP_CONFIG);
   const [configDraft, setConfigDraft] = useState<ShopConfig | null>(null);
   const [filter, setFilter] = useState<FilterType>("all");
@@ -186,11 +224,21 @@ export function ShopAdmin() {
     return [...POWER_CARDS].sort((a, b) => a.name.localeCompare(b.name, "fr"));
   }, [powerRevision]);
 
+  const cosmeticsById = useMemo(() => {
+    const map = new Map<string, CosmeticDefinition>();
+    for (const c of cosmetics) map.set(c.id, c);
+    return map;
+  }, [cosmetics]);
+
   const reload = useCallback(async () => {
     try {
-      const res = await adminApi.shopAdmin();
+      const [res, cosRes] = await Promise.all([
+        adminApi.shopAdmin(),
+        adminApi.cosmetics().catch(() => ({ cosmetics: [] as CosmeticDefinition[] })),
+      ]);
       setOffers(res.offers);
       setShopConfig(res.shopConfig);
+      setCosmetics(cosRes.cosmetics);
       setConfigDraft(null);
     } catch (cause) {
       setNotice({ kind: "error", text: adminErrorText(cause) });
@@ -329,6 +377,26 @@ export function ShopAdmin() {
     setNotice(null);
   };
 
+  const startExposeCosmetic = () => {
+    const publishedCosmetics = cosmetics.filter((c) => c.published);
+    const pool = publishedCosmetics.length > 0 ? publishedCosmetics : cosmetics;
+    if (pool.length === 0) {
+      setNotice({
+        kind: "error",
+        text: "Aucun cosmétique dans le catalogue. Ouvre d’abord Cosmétiques et importe les assets en 1 clic.",
+      });
+      return;
+    }
+    const alreadyExposedIds = new Set(
+      (offers ?? [])
+        .map((o) => primaryCosmeticReward(o)?.cosmeticId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    const candidate = pool.find((c) => !alreadyExposedIds.has(c.id)) ?? pool[0];
+    setEditing(buildNewCosmeticOffer(candidate));
+    setNotice(null);
+  };
+
   const openEditor = (offer: OfferDefinition) => {
     setEditing({
       isNew: false,
@@ -383,6 +451,40 @@ export function ShopAdmin() {
     });
   };
 
+  const selectCosmeticForOffer = (cosmeticId: string) => {
+    const cosmetic = cosmeticsById.get(cosmeticId);
+    if (!cosmetic || !editing) return;
+    const preview = cosmeticPreviewUrl(cosmetic);
+    const suggested = priceDraftFrom(suggestedCosmeticPrices(cosmetic.rarity));
+    const nextRewards: Reward[] = [
+      {
+        type: "cosmetic",
+        cosmeticId: cosmetic.id,
+        rarity: cosmetic.rarity,
+        name: cosmetic.name,
+        ...(preview ? { imageUrl: preview } : {}),
+      },
+      ...editing.offer.rewards.filter((r) => r.type !== "cosmetic"),
+    ];
+    setEditing((cur) => {
+      if (!cur) return cur;
+      return {
+        ...cur,
+        offer: {
+          ...cur.offer,
+          id: cur.isNew ? `cos_${cosmetic.id}`.slice(0, 64) : cur.offer.id,
+          title: cur.isNew ? cosmetic.name : cur.offer.title,
+          description: cur.isNew
+            ? (cosmetic.description || `${COSMETIC_TYPE_LABELS[cosmetic.type]} — active-le comme ton identité personnelle.`).slice(0, 220)
+            : cur.offer.description,
+          badge: cur.isNew ? COSMETIC_TYPE_LABELS[cosmetic.type].slice(0, 24) : cur.offer.badge,
+          rewards: nextRewards,
+        },
+        prices: cur.isNew ? suggested : cur.prices,
+      };
+    });
+  };
+
   const saveOffer = async () => {
     if (!editing || !editingOfferBuilt || offerValidationError) return;
     setBusy(true);
@@ -430,6 +532,9 @@ export function ShopAdmin() {
 
   const editingCardReward = editing?.offer.type === "power_card" ? primaryPowerCardReward(editing.offer) : null;
   const editingCardDef = editingCardReward ? POWER_CARDS_BY_ID[editingCardReward.cardId as PowerCardId] : undefined;
+  const editingCosmeticReward = editing?.offer.type === "cosmetic" ? primaryCosmeticReward(editing.offer) : null;
+  const editingCosmeticDef = editingCosmeticReward ? cosmeticsById.get(editingCosmeticReward.cosmeticId) : undefined;
+  const editingCosmeticPreview = editingCosmeticDef ? cosmeticPreviewUrl(editingCosmeticDef) : editingCosmeticReward?.imageUrl ?? null;
 
   return (
     <div>
@@ -437,12 +542,15 @@ export function ShopAdmin() {
         <div>
           <h1>Boutique &amp; Sélection</h1>
           <p>
-            Configure les offres et Cartes Pouvoir exposées dans la Sélection de la boutique et leurs prix en Cauris, Nkap ou Argent (XAF).
+            Configure les offres, Cartes Pouvoir et Cosmétiques d’identité (faces, dos, plateaux, arches, bordures, packs…) exposés dans la Sélection et leurs prix en Cauris, Nkap ou Argent (XAF).
           </p>
         </div>
-        <div className={styles.row}>
+        <div className={styles.row} style={{ flexWrap: "wrap", gap: 8 }}>
           <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={startExposePowerCard} disabled={busy}>
             + Exposer une Carte Pouvoir
+          </button>
+          <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={startExposeCosmetic} disabled={busy}>
+            + Exposer un Cosmétique
           </button>
           <button type="button" className={styles.btn} onClick={() => setEditing(buildBlankOffer())} disabled={busy}>
             + Nouvelle offre
@@ -459,7 +567,7 @@ export function ShopAdmin() {
         </div>
       )}
 
-      {/* ── 1. ÉDITEUR D'OFFRE / CARTE POUVOIR ── */}
+      {/* ── 1. ÉDITEUR D'OFFRE / CARTE POUVOIR / COSMÉTIQUE ── */}
       {editing && (
         <section className={styles.panel} style={{ borderColor: "var(--gold)" }}>
           <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 12 }}>
@@ -467,13 +575,62 @@ export function ShopAdmin() {
               {editing.isNew
                 ? editing.offer.type === "power_card"
                   ? "Exposer une Carte Pouvoir en boutique"
-                  : "Nouvelle offre boutique"
+                  : editing.offer.type === "cosmetic"
+                    ? "Exposer un Cosmétique d’identité en boutique"
+                    : "Nouvelle offre boutique"
                 : `Modifier « ${editing.offer.title} »`}
             </h2>
             <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => setEditing(null)}>
               Fermer
             </button>
           </div>
+
+          {/* Sélecteur dédié Cosmétique d'identité avec aperçu réel */}
+          {editing.offer.type === "cosmetic" && (
+            <div
+              className={styles.stageCard}
+              style={{ marginTop: 0, marginBottom: 14, display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}
+            >
+              {editingCosmeticDef?.type === "card_face" && editingCosmeticDef.cardFace ? (
+                <div style={{ padding: 8, borderRadius: 10, background: "radial-gradient(circle, #146a4f, #06271d)" }}>
+                  <PlayCard
+                    card={SAMPLE_FACE_CARD}
+                    faceOverride={editingCosmeticDef.cardFace.face}
+                    fourColorOverride={editingCosmeticDef.cardFace.fourColor}
+                    w={54}
+                  />
+                </div>
+              ) : editingCosmeticPreview ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={editingCosmeticPreview}
+                  alt=""
+                  style={{ width: 84, height: 84, objectFit: "contain", borderRadius: 10, background: "#0c0906", border: "1px solid #3c2e1f", padding: 4 }}
+                />
+              ) : null}
+              <div style={{ flex: "1 1 260px", display: "grid", gap: 8 }}>
+                <label className={styles.field}>
+                  <span>Cosmétique à exposer ({cosmetics.length} disponibles)</span>
+                  <select
+                    aria-label="Cosmétique à exposer"
+                    value={editingCosmeticReward?.cosmeticId ?? ""}
+                    onChange={(e) => selectCosmeticForOffer(e.target.value)}
+                  >
+                    {cosmetics.map((cos) => (
+                      <option key={cos.id} value={cos.id}>
+                        {COSMETIC_TYPE_LABELS[cos.type]} · {cos.name} ({cos.rarity}){cos.published ? "" : " [inactif]"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {editingCosmeticDef && (
+                  <small className={styles.hint}>
+                    {cosmeticIdentitySummary(editingCosmeticDef)} — une fois acheté et activé, devient l’identité personnelle du joueur.
+                  </small>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Sélecteur dédié Carte Pouvoir avec aperçu réel */}
           {editing.offer.type === "power_card" && (
@@ -530,6 +687,13 @@ export function ShopAdmin() {
                     patchEditingOffer({
                       type: nextType,
                       rewards: [{ type: "card", cardId: card.id, rarity: cardRarityOf(card) }],
+                    });
+                  } else if (nextType === "cosmetic" && !primaryCosmeticReward(editing.offer) && cosmetics[0]) {
+                    const cos = cosmetics[0];
+                    const preview = cosmeticPreviewUrl(cos);
+                    patchEditingOffer({
+                      type: nextType,
+                      rewards: [{ type: "cosmetic", cosmeticId: cos.id, rarity: cos.rarity, name: cos.name, ...(preview ? { imageUrl: preview } : {}) }],
                     });
                   } else {
                     patchEditingOffer({ type: nextType });
@@ -641,7 +805,7 @@ export function ShopAdmin() {
           </div>
 
           {/* ── Contenu / Récompenses (pour packs, ressources, etc.) ── */}
-          {editing.offer.type !== "power_card" && (
+          {editing.offer.type !== "power_card" && editing.offer.type !== "cosmetic" && (
             <>
               <div className={styles.row} style={{ justifyContent: "space-between", marginTop: 14, marginBottom: 6 }}>
                 <h3 style={{ margin: 0 }}>Contenu livré ({editing.offer.rewards.length})</h3>
@@ -679,6 +843,7 @@ export function ShopAdmin() {
                       <option value="ticket">Ticket Ter</option>
                       <option value="booster_book">Livre de Pouvoirs</option>
                       <option value="card">Carte Pouvoir</option>
+                      {cosmetics.length > 0 && <option value="cosmetic">Cosmétique</option>}
                     </select>
 
                     {(reward.type === "nkap" || reward.type === "cauris") && (
@@ -786,6 +951,31 @@ export function ShopAdmin() {
                       >
                         {allPowerCards.map((c) => (
                           <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    )}
+
+                    {reward.type === "cosmetic" && (
+                      <select
+                        className={styles.inlineSelect}
+                        value={reward.cosmeticId}
+                        onChange={(e) => {
+                          const picked = cosmeticsById.get(e.target.value);
+                          if (!picked) return;
+                          const preview = cosmeticPreviewUrl(picked);
+                          const next = [...editing.offer.rewards];
+                          next[idx] = {
+                            type: "cosmetic",
+                            cosmeticId: picked.id,
+                            rarity: picked.rarity,
+                            name: picked.name,
+                            ...(preview ? { imageUrl: preview } : {}),
+                          };
+                          patchEditingOffer({ rewards: next });
+                        }}
+                      >
+                        {cosmetics.map((c) => (
+                          <option key={c.id} value={c.id}>{COSMETIC_TYPE_LABELS[c.type]} · {c.name}</option>
                         ))}
                       </select>
                     )}

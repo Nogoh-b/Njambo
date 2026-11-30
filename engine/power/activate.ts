@@ -154,7 +154,7 @@ export function resolveEcho(
   const script = scriptOf?.(entry.cardId);
   if (!script) return { reason: "Ce pouvoir ne peut pas résonner." };
   if (hasPowerOp(script, "echoLastPower")) return { reason: "Un écho ne se répète pas." };
-  if (script.secret) return { reason: "Ce pouvoir ne peut pas résonner." };
+  if (script.secret || hasPowerOp(script, "drawPowerCards")) return { reason: "Ce pouvoir ne peut pas résonner." };
   if (script.steps.some((step) => step.choice)) return { reason: "Ce pouvoir demande un choix : il ne résonne pas." };
   return { script, targets: echoTargets(script, entry.seat, activatedBy, playerCount), cardId: entry.cardId };
 }
@@ -255,7 +255,8 @@ export function runPowerActivation(input: PowerActivationInput): PowerActivation
   if (!outcome.resolved.impact && bluffedSeats.length === 0) {
     // Tous les joueurs visés étaient protégés : la carte est contrée (consommée), comme contre une cible unique.
     if (firstBlocker) return { ...base(), blockedBy: firstBlocker, blockMode: "shield", resolved, used: true };
-    return { ...base(), resolved, plan: outcome.plan, used: false };
+    const noEffectReason = hasPowerOp(script, "drawPowerCards") ? "Pas assez de pouvoirs disponibles pour ce tirage." : undefined;
+    return { ...base(), resolved, plan: outcome.plan, used: false, ...(noEffectReason ? { noEffectReason } : {}) };
   }
   if (outcome.resolved.impact) applyResolvedOps(outcome.plan, { cardId, activatedBy, trickNo }, adapter);
   // Un masque n'intercepte qu'une révélation : chaque joueur trompé a donc sa (fausse) main montrée.

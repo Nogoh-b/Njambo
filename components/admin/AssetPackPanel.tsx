@@ -7,45 +7,25 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { assetPackUrl, assetPacksForScope, type AssetPackId, type AssetPackScope } from "@/domain/assetPacks";
-import { setAssetPacks } from "@/lib/assetPack";
+import { assetPackUrl, assetPacksForScope, type AssetPackId } from "@/domain/assetPacks";
+import { setAssetPacks, useGlobalAssetPacks } from "@/lib/assetPack";
 import { useAssetPackSync } from "@/hooks/useAssetPackSync";
 import { adminApi, adminErrorText } from "./adminApi";
 import { adminHref } from "./adminRoutes";
 import { PowerBorderPanel } from "./PowerBorderPanel";
 import styles from "./AdminConsole.module.css";
 
-type CosmeticPackScope = Exclude<AssetPackScope, "powers">;
-
-const SECTIONS: Record<CosmeticPackScope, { title: string; hint: string; preview: string[] }> = {
-  system: {
-    title: "Pack d'assets système",
-    hint: "Monnaies, énergie, roue, packs boutique, tickets, livres et rangs.",
-    preview: [
-      "/assets/njambo/economy/nkap-128.webp",
-      "/assets/njambo/economy/cauri-128.webp",
-      "/assets/njambo/economy/energy-flask-128.webp",
-      "/assets/njambo/tickets/ticket-or-128.webp",
-      "/assets/njambo/books/book-rare-128.webp",
-      "/assets/njambo/ranks/rank-legende-237-128.webp",
-    ],
-  },
-  interface: {
-    title: "Pack d'interface",
-    hint: "Icônes, icônes de navigation, cadres de boutons et cartes des modes de jeu.",
-    preview: [
+const INTERFACE_PREVIEW = [
       "/assets/njambo/ui/icons/home-128.webp",
       "/assets/njambo/ui/icons/trophy-128.webp",
       "/assets/njambo/ui/icons/settings-128.webp",
       "/assets/njambo/ui/icons/friends-128.webp",
       "/assets/njambo/ui/icons/star-128.webp",
       "/assets/njambo/ui/buttons/icon-plate-128.webp",
-    ],
-  },
-};
+];
 
-function PackSection({ scope, active }: { scope: CosmeticPackScope; active: AssetPackId }) {
-  const section = SECTIONS[scope];
+function InterfacePackSection({ active }: { active: AssetPackId }) {
+  const scope = "interface";
   const [saving, setSaving] = useState<AssetPackId | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
@@ -66,9 +46,9 @@ function PackSection({ scope, active }: { scope: CosmeticPackScope; active: Asse
 
   return (
     <section className={styles.panel}>
-      <h2>{section.title}</h2>
+      <h2>Pack d’interface</h2>
       <p className={styles.hint} style={{ marginTop: 0, marginBottom: 12 }}>
-        {section.hint} Un seul pack est utilisé à la fois ; les autres restent installés.
+        Icônes, navigation, cadres de boutons et cartes des modes de jeu.
       </p>
       {message && <div className={`${styles.notice} ${styles[message.kind]}`}>{message.text}</div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 12 }}>
@@ -83,7 +63,7 @@ function PackSection({ scope, active }: { scope: CosmeticPackScope; active: Asse
               }}
             >
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6, background: "#0c0906", borderRadius: 8, padding: 6 }}>
-                {section.preview.map((path) => {
+                {INTERFACE_PREVIEW.map((path) => {
                   const thumbnail = assetPackUrl(path, pack.id, scope);
                   return (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -112,11 +92,17 @@ function PackSection({ scope, active }: { scope: CosmeticPackScope; active: Asse
 }
 
 export function AssetPackPanel() {
-  const active = useAssetPackSync();
+  useAssetPackSync();
+  const active = useGlobalAssetPacks();
+  const systemName = assetPacksForScope("system").find(({ id }) => id === active.system)?.name;
   return (
     <>
-      <PackSection scope="system" active={active.system} />
-      <PackSection scope="interface" active={active.interface} />
+      <section className={styles.panel}>
+        <h2>Pack d’assets système</h2>
+        {systemName && <p className={styles.hint}>Pack actif · {systemName}</p>}
+        <Link className={styles.btn} href={adminHref("systemPacks")}>Gérer les packs d’assets système</Link>
+      </section>
+      <InterfacePackSection active={active.interface} />
       <PowerPackLink active={active.powers} />
       <PowerBorderPanel />
     </>
@@ -133,7 +119,8 @@ function PowerPackLink({ active }: { active: AssetPackId }) {
 }
 
 export function PowerArtPackPanel() {
-  const active = useAssetPackSync();
+  useAssetPackSync();
+  const active = useGlobalAssetPacks();
   return (
     <>
       <PowerPackLink active={active.powers} />

@@ -27,6 +27,7 @@ import { NjamboIcon, type NjamboIconName } from "@/components/ui/Art";
 import { GameShell } from "@/components/ui/GameShell";
 import { GameModal } from "@/components/ui/GameModal";
 import { CollectionItems } from "./CollectionItems";
+import { CosmeticCollection } from "./CosmeticCollection";
 import type { PowerCardDef, PowerCardId, PowerCategory, PowerRarity } from "@/types/game";
 import { equipTour } from "@/lib/academy/equipTour";
 import styles from "./PowerCollectionScreen.module.css";
@@ -549,7 +550,9 @@ export function PowerCollectionScreen() {
             <span className={styles.hudKicker}>
               {collectionTab === "items"
                 ? `Coffre personnel · ${storedObjects.total} objet${storedObjects.total > 1 ? "s" : ""}`
-                : `Grimoire Ndop · ${ownedCount}/${collectionCards.length}`}
+                : collectionTab === "cosmetics"
+                  ? `Identité personnelle · ${(serverInventory.cosmetics ?? []).length} cosmétique${(serverInventory.cosmetics ?? []).length > 1 ? "s" : ""}`
+                  : `Grimoire Ndop · ${ownedCount}/${collectionCards.length}`}
             </span>
             <h1>Ma collection</h1>
           </div>
@@ -599,6 +602,18 @@ export function PowerCollectionScreen() {
             {storedObjects.total}
           </span>
         </button>
+        <button
+          data-nj-skin="none"
+          type="button"
+          role="tab"
+          aria-selected={collectionTab === "cosmetics"}
+          className={`${styles.collectionModeBtn}${collectionTab === "cosmetics" ? ` ${styles.collectionModeActive}` : ""}`}
+          onClick={() => setCollectionTab("cosmetics")}
+        >
+          <NjamboIcon name="trophy" tone="gold" size={16} />
+          <span>Mon identité</span>
+          <span className={styles.modeCount}>{(serverInventory.cosmetics ?? []).length}</span>
+        </button>
       </nav>
 
       {/* Notification rapide */}
@@ -617,10 +632,14 @@ export function PowerCollectionScreen() {
         )}
       </AnimatePresence>
 
-      {/* ═══ 2. WORKSPACE : MES OBJETS OU DECK BUILDER ═══ */}
+      {/* ═══ 2. WORKSPACE : MES OBJETS, MON IDENTITÉ OU DECK BUILDER ═══ */}
       {collectionTab === "items" ? (
         <section className={styles.itemsWorkspace} aria-label="Mes objets récupérés">
           <CollectionItems />
+        </section>
+      ) : collectionTab === "cosmetics" ? (
+        <section className={styles.itemsWorkspace} aria-label="Mon identité cosmétique">
+          <CosmeticCollection initialSection="cosmetics" hideSectionSwitch />
         </section>
       ) : (
         <>

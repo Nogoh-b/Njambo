@@ -9,53 +9,129 @@
    mouvements de son propriétaire à ses couleurs. */
 
 import { readAnimStyle, validateAnimStyle, type AnimStyle } from "../engine/anim/style";
+import type { AssetPackId, AssetPackScope } from "./assetPacks";
+import { isCardFaceId, readCardFaceConfig, type CardFaceConfig } from "./cardFaces";
+import {
+  isPowerBorderId,
+  isPowerBorderParticlesMode,
+  isPowerCardTextLayout,
+  readPowerBorderConfig,
+  type PowerBorderConfig,
+} from "./powerBorders";
 import { isAllowedReactionEmoji } from "./tableExperience";
 
 export type CosmeticType =
   | "card_back"
+  | "card_face"
+  | "hand_arc"
+  | "table_skin"
+  | "power_border"
+  | "power_pack"
+  | "ui_pack"
+  | "system_pack"
+  | "emote_pack"
   | "avatar_frame"
   | "badge"
   | "title"
-  | "anim_style"
-  | "hand_arc"
-  | "table_skin"
-  | "emote_pack";
+  | "anim_style";
 export type CosmeticRarity = "commun" | "rare" | "epique" | "legendaire";
 export type CosmeticSlot =
   | "cardBack"
+  | "cardFace"
+  | "handArc"
+  | "tableSkin"
+  | "powerBorder"
+  | "powerPack"
+  | "uiPack"
+  | "systemPack"
+  | "emotePack"
   | "avatarFrame"
   | "badge"
   | "title"
-  | "animStyle"
-  | "handArc"
-  | "tableSkin"
-  | "emotePack";
+  | "animStyle";
 
 export const COSMETIC_TYPES: CosmeticType[] = [
   "card_back",
+  "card_face",
+  "hand_arc",
+  "table_skin",
+  "power_border",
+  "power_pack",
+  "ui_pack",
+  "system_pack",
+  "emote_pack",
   "avatar_frame",
   "badge",
   "title",
   "anim_style",
-  "hand_arc",
-  "table_skin",
-  "emote_pack",
 ];
 export const COSMETIC_RARITIES: CosmeticRarity[] = ["commun", "rare", "epique", "legendaire"];
 
 export const COSMETIC_SLOT: Record<CosmeticType, CosmeticSlot> = {
   card_back: "cardBack",
+  card_face: "cardFace",
+  hand_arc: "handArc",
+  table_skin: "tableSkin",
+  power_border: "powerBorder",
+  power_pack: "powerPack",
+  ui_pack: "uiPack",
+  system_pack: "systemPack",
+  emote_pack: "emotePack",
   avatar_frame: "avatarFrame",
   badge: "badge",
   title: "title",
   anim_style: "animStyle",
-  hand_arc: "handArc",
-  table_skin: "tableSkin",
-  emote_pack: "emotePack",
 };
 
-/** Types sans image obligatoire : le titre est un texte, le style et le pack d'émojis se voient en jeu. */
-const IMAGE_OPTIONAL: CosmeticType[] = ["title", "anim_style", "emote_pack"];
+export const COSMETIC_TYPE_FOR_SLOT: Record<CosmeticSlot, CosmeticType> = {
+  cardBack: "card_back",
+  cardFace: "card_face",
+  handArc: "hand_arc",
+  tableSkin: "table_skin",
+  powerBorder: "power_border",
+  powerPack: "power_pack",
+  uiPack: "ui_pack",
+  systemPack: "system_pack",
+  emotePack: "emote_pack",
+  avatarFrame: "avatar_frame",
+  badge: "badge",
+  title: "title",
+  animStyle: "anim_style",
+};
+
+export const COSMETIC_TYPE_LABELS: Record<CosmeticType, string> = {
+  card_back: "Dos de carte",
+  card_face: "Face de carte",
+  hand_arc: "Arche de main",
+  table_skin: "Plateau de table",
+  power_border: "Bordure Pouvoir",
+  power_pack: "Pack cartes Pouvoir",
+  ui_pack: "Thème d’interface",
+  system_pack: "Pack système",
+  emote_pack: "Pack d’émojis",
+  avatar_frame: "Cadre d’avatar",
+  badge: "Badge",
+  title: "Titre",
+  anim_style: "Style d’animation",
+};
+
+export const COSMETIC_PACK_SCOPE: Partial<Record<CosmeticType, AssetPackScope>> = {
+  power_pack: "powers",
+  ui_pack: "interface",
+  system_pack: "system",
+};
+
+/** Types sans image obligatoire : titre, style, pack d'émojis, face, bordure ou pack d'assets natif. */
+const IMAGE_OPTIONAL: CosmeticType[] = [
+  "title",
+  "anim_style",
+  "emote_pack",
+  "card_face",
+  "power_border",
+  "power_pack",
+  "ui_pack",
+  "system_pack",
+];
 
 /** Doublon gagné : converti en cauris selon la rareté. */
 export const COSMETIC_DUPLICATE_CAURIS: Record<CosmeticRarity, number> = {
@@ -67,7 +143,7 @@ export interface CosmeticDefinition {
   type: CosmeticType;
   name: string;
   description?: string;
-  /** Image (sauf pour un titre, purement textuel). */
+  /** Image (facultative pour titre, style, pack d'émojis, face, bordure ou pack d'assets). */
   imageUrl?: string;
   rarity: CosmeticRarity;
   /** Actif : visible dans le catalogue et attribuable. */
@@ -76,9 +152,15 @@ export interface CosmeticDefinition {
   style?: AnimStyle;
   /** Liste d'émojis du pack (type « emote_pack » seulement, 3 à 8 émojis autorisés). */
   emotes?: string[];
+  /** Réglage de face des cartes à jouer 3→10 (type « card_face » seulement). */
+  cardFace?: CardFaceConfig;
+  /** Réglage de bordure/particules des cartes Pouvoir (type « power_border » seulement). */
+  powerBorder?: PowerBorderConfig;
+  /** Identifiant du pack d'assets (types « power_pack », « ui_pack » ou « system_pack » seulement). */
+  assetPackId?: AssetPackId;
 }
 
-/** Copie affichable d'un cosmétique équipé. */
+/** Copie affichable d'un cosmétique équipé (identité personnelle du joueur). */
 export interface EquippedCosmetic {
   id: string;
   name: string;
@@ -86,11 +168,33 @@ export interface EquippedCosmetic {
   imageUrl?: string;
   style?: AnimStyle;
   emotes?: string[];
+  cardFace?: CardFaceConfig;
+  powerBorder?: PowerBorderConfig;
+  assetPackId?: AssetPackId;
 }
 
 export type PlayerCosmetics = Partial<Record<CosmeticSlot, EquippedCosmetic>>;
 
 export const COSMETIC_DEFAULTS_DOC = "cosmetics_defaults";
+export const COSMETIC_IDENTITY_DOC = "cosmetics_identity";
+
+export interface CosmeticIdentityConfig {
+  /** Active l'identité cosmétique personnelle (un joueur qui possède & active un asset le voit comme son identité). */
+  enabled: boolean;
+  /** Types cosmétiques que les joueurs sont autorisés à équiper comme identité personnelle. */
+  enabledTypes: CosmeticType[];
+  /** Affiche la carte récapitulative « Mon identité » dans le profil et la collection. */
+  showIdentityCard: boolean;
+  /** Si actif, un joueur équipé d'un plateau de table le voit toujours en partie même sans l'option globale Plateaux texturés. */
+  allowPersonalTableSkinAlways: boolean;
+}
+
+export const DEFAULT_COSMETIC_IDENTITY_CONFIG: CosmeticIdentityConfig = {
+  enabled: true,
+  enabledTypes: [...COSMETIC_TYPES],
+  showIdentityCard: true,
+  allowPersonalTableSkinAlways: true,
+};
 
 export interface DefaultCosmeticChoice {
   /** Identifiant d'un cosmétique du catalogue (si choisi dans le catalogue). */
@@ -111,9 +215,14 @@ export type DefaultCosmeticSlot = keyof DefaultCosmeticsConfig;
 
 const ID = /^[a-z0-9_]{3,64}$/;
 const IMAGE = /^(\/[\w\-./]+|https?:\/\/[\w\-.]+(:\d+)?\/[\w\-./%]*)$/;
+const PACK_ID = /^[a-z0-9][a-z0-9-]{1,62}$/;
 
 export function isValidCosmeticImageUrl(value: unknown): value is string {
   return typeof value === "string" && IMAGE.test(value);
+}
+
+export function isValidCosmeticAssetPackId(value: unknown): value is AssetPackId {
+  return typeof value === "string" && PACK_ID.test(value);
 }
 
 export function validateCosmetic(cosmetic: CosmeticDefinition): Array<{ path: string; message: string }> {
@@ -123,7 +232,7 @@ export function validateCosmetic(cosmetic: CosmeticDefinition): Array<{ path: st
   if (!COSMETIC_RARITIES.includes(cosmetic.rarity)) issues.push({ path: "rarity", message: "Rareté inconnue." });
   if (cosmetic.name.trim().length < 2 || cosmetic.name.length > 40) issues.push({ path: "name", message: "Nom : 2 à 40 caractères." });
   if ((cosmetic.description ?? "").length > 160) issues.push({ path: "description", message: "Description : 160 caractères maximum." });
-  if (!IMAGE_OPTIONAL.includes(cosmetic.type) && !cosmetic.imageUrl) issues.push({ path: "imageUrl", message: "Image requise (sauf pour un titre ou un style d'animation)." });
+  if (!IMAGE_OPTIONAL.includes(cosmetic.type) && !cosmetic.imageUrl) issues.push({ path: "imageUrl", message: "Image requise pour ce type de cosmétique." });
   if (cosmetic.imageUrl && !IMAGE.test(cosmetic.imageUrl)) issues.push({ path: "imageUrl", message: "Image : chemin /… ou URL http(s)." });
   if (cosmetic.type === "anim_style") {
     if (cosmetic.style === undefined) issues.push({ path: "style", message: "Réglages du style requis." });
@@ -140,6 +249,34 @@ export function validateCosmetic(cosmetic: CosmeticDefinition): Array<{ path: st
   } else if (cosmetic.emotes !== undefined) {
     issues.push({ path: "emotes", message: "Seul un pack d'émojis possède une liste d'émojis." });
   }
+  if (cosmetic.type === "card_face") {
+    if (!cosmetic.cardFace || !isCardFaceId(cosmetic.cardFace.face)) {
+      issues.push({ path: "cardFace", message: "Style de face de carte requis et valide." });
+    }
+  } else if (cosmetic.cardFace !== undefined) {
+    issues.push({ path: "cardFace", message: "Seule une face de carte porte un réglage de face." });
+  }
+  if (cosmetic.type === "power_border") {
+    if (!cosmetic.powerBorder || !isPowerBorderId(cosmetic.powerBorder.border)) {
+      issues.push({ path: "powerBorder", message: "Style de bordure Pouvoir requis et valide." });
+    } else {
+      if (!isPowerBorderParticlesMode(cosmetic.powerBorder.particles)) {
+        issues.push({ path: "powerBorder", message: "Mode de particules invalide." });
+      }
+      if (!isPowerCardTextLayout(cosmetic.powerBorder.textLayout)) {
+        issues.push({ path: "powerBorder", message: "Style de texte de carte invalide." });
+      }
+    }
+  } else if (cosmetic.powerBorder !== undefined) {
+    issues.push({ path: "powerBorder", message: "Seule une bordure Pouvoir porte un réglage de bordure." });
+  }
+  if (COSMETIC_PACK_SCOPE[cosmetic.type]) {
+    if (!isValidCosmeticAssetPackId(cosmetic.assetPackId)) {
+      issues.push({ path: "assetPackId", message: "Identifiant de pack d'assets requis." });
+    }
+  } else if (cosmetic.assetPackId !== undefined) {
+    issues.push({ path: "assetPackId", message: "Seul un pack d'assets (Pouvoir, Interface ou Système) porte un assetPackId." });
+  }
   return issues;
 }
 
@@ -149,6 +286,9 @@ export function equippedCopy(cosmetic: CosmeticDefinition): EquippedCosmetic {
     ...(cosmetic.imageUrl ? { imageUrl: cosmetic.imageUrl } : {}),
     ...(cosmetic.type === "anim_style" && cosmetic.style ? { style: cosmetic.style } : {}),
     ...(cosmetic.type === "emote_pack" && cosmetic.emotes?.length ? { emotes: cosmetic.emotes } : {}),
+    ...(cosmetic.type === "card_face" && cosmetic.cardFace ? { cardFace: readCardFaceConfig(cosmetic.cardFace) } : {}),
+    ...(cosmetic.type === "power_border" && cosmetic.powerBorder ? { powerBorder: readPowerBorderConfig(cosmetic.powerBorder) } : {}),
+    ...(COSMETIC_PACK_SCOPE[cosmetic.type] && isValidCosmeticAssetPackId(cosmetic.assetPackId) ? { assetPackId: cosmetic.assetPackId } : {}),
   };
 }
 
@@ -164,11 +304,20 @@ export function readPlayerCosmetics(raw: unknown): PlayerCosmetics {
         slot === "emotePack" && Array.isArray(item.emotes)
           ? item.emotes.filter(isAllowedReactionEmoji).slice(0, 8)
           : undefined;
+      const cardFace = slot === "cardFace" && item.cardFace ? readCardFaceConfig(item.cardFace) : undefined;
+      const powerBorder = slot === "powerBorder" && item.powerBorder ? readPowerBorderConfig(item.powerBorder) : undefined;
+      const assetPackId =
+        (slot === "powerPack" || slot === "uiPack" || slot === "systemPack") && isValidCosmeticAssetPackId(item.assetPackId)
+          ? item.assetPackId
+          : undefined;
       out[slot] = {
         id: item.id, name: item.name, rarity: (COSMETIC_RARITIES.includes(item.rarity as CosmeticRarity) ? item.rarity : "commun") as CosmeticRarity,
         ...(typeof item.imageUrl === "string" ? { imageUrl: item.imageUrl } : {}),
         ...(style ? { style } : {}),
         ...(emotes && emotes.length >= 3 ? { emotes } : {}),
+        ...(cardFace ? { cardFace } : {}),
+        ...(powerBorder ? { powerBorder } : {}),
+        ...(assetPackId ? { assetPackId } : {}),
       };
     }
   }
@@ -179,6 +328,78 @@ export function readPlayerCosmetics(raw: unknown): PlayerCosmetics {
 export function displayCosmetics(cosmetics: PlayerCosmetics): PlayerCosmetics {
   const { avatarFrame, badge, title } = cosmetics;
   return { ...(avatarFrame ? { avatarFrame } : {}), ...(badge ? { badge } : {}), ...(title ? { title } : {}) };
+}
+
+/** Lecture tolérante de runtime_config/cosmetics_identity (configuration admin de l'identité cosmétique joueur). */
+export function readCosmeticIdentityConfig(raw: unknown): CosmeticIdentityConfig {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_COSMETIC_IDENTITY_CONFIG, enabledTypes: [...COSMETIC_TYPES] };
+  }
+  const source = raw as Record<string, unknown>;
+  const enabled = typeof source.enabled === "boolean" ? source.enabled : DEFAULT_COSMETIC_IDENTITY_CONFIG.enabled;
+  const showIdentityCard =
+    typeof source.showIdentityCard === "boolean"
+      ? source.showIdentityCard
+      : DEFAULT_COSMETIC_IDENTITY_CONFIG.showIdentityCard;
+  const allowPersonalTableSkinAlways =
+    typeof source.allowPersonalTableSkinAlways === "boolean"
+      ? source.allowPersonalTableSkinAlways
+      : DEFAULT_COSMETIC_IDENTITY_CONFIG.allowPersonalTableSkinAlways;
+  let enabledTypes: CosmeticType[] = [...COSMETIC_TYPES];
+  if (Array.isArray(source.enabledTypes)) {
+    const seen = new Set<CosmeticType>();
+    enabledTypes = [];
+    for (const entry of source.enabledTypes) {
+      if (typeof entry === "string" && (COSMETIC_TYPES as readonly string[]).includes(entry)) {
+        const t = entry as CosmeticType;
+        if (!seen.has(t)) {
+          seen.add(t);
+          enabledTypes.push(t);
+        }
+      }
+    }
+  }
+  return { enabled, enabledTypes, showIdentityCard, allowPersonalTableSkinAlways };
+}
+
+export function validateCosmeticIdentityConfig(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "Configuration d'identité cosmétique invalide.";
+  const source = raw as Record<string, unknown>;
+  if (typeof source.enabled !== "boolean") return "Le champ enabled doit être un booléen.";
+  if (!Array.isArray(source.enabledTypes)) return "enabledTypes doit être une liste de types cosmétiques.";
+  for (const entry of source.enabledTypes) {
+    if (typeof entry !== "string" || !(COSMETIC_TYPES as readonly string[]).includes(entry)) {
+      return `Type cosmétique inconnu : ${String(entry).slice(0, 32)}`;
+    }
+  }
+  if (source.showIdentityCard !== undefined && typeof source.showIdentityCard !== "boolean") {
+    return "showIdentityCard doit être un booléen.";
+  }
+  if (source.allowPersonalTableSkinAlways !== undefined && typeof source.allowPersonalTableSkinAlways !== "boolean") {
+    return "allowPersonalTableSkinAlways doit être un booléen.";
+  }
+  return null;
+}
+
+export function isCosmeticTypeEnabled(config: CosmeticIdentityConfig, type: CosmeticType): boolean {
+  return config.enabled && config.enabledTypes.includes(type);
+}
+
+/** Filtre les cosmétiques équipés d'un joueur selon les types autorisés par l'admin. */
+export function filterPlayerCosmeticsByConfig(
+  cosmetics: PlayerCosmetics,
+  config: CosmeticIdentityConfig,
+): PlayerCosmetics {
+  if (!config.enabled) return {};
+  const out: PlayerCosmetics = {};
+  for (const slot of Object.values(COSMETIC_SLOT)) {
+    const item = cosmetics[slot];
+    if (!item) continue;
+    if (config.enabledTypes.includes(COSMETIC_TYPE_FOR_SLOT[slot])) {
+      out[slot] = item;
+    }
+  }
+  return out;
 }
 
 /** Lecture tolérante de runtime_config/cosmetics_defaults (visuels par défaut configurés en admin). */

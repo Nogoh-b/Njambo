@@ -7,14 +7,26 @@ import type { DocumentReference, DocumentSnapshot, Transaction } from "./firesto
 import { GAME_CONFIG } from "../../config/gameConfig";
 import { POWER_CARDS_BY_ID } from "../../config/powerCards";
 import { PowerRuntimeState } from "../../engine/power/runtimeState";
-import { getPowerModule } from "../../config/powers/registry";
+import { getPowerModule, listPowerModules } from "../../config/powers/registry";
 import type { PowerScript } from "../../engine/power/types";
+import type { PlayRestriction, PowerStateAdapter } from "../../engine/power/adapter";
+import { canActivatePower } from "../../engine/power/canActivate";
+import { pushPowerHistory, runPowerActivation } from "../../engine/power/activate";
+import { resolveTargets } from "../../engine/power/targets";
+import { powerAnimationBudgetMs } from "../../engine/power/animBudget";
 import { ensurePowerCatalogFresh } from "./powerCatalog";
 import { botChooseCard } from "../../engine/bot";
-import { lastCardDoubles } from "../../engine/rules";
+import {
+  botPowerActivationChance,
+  botPowerTargetCount,
+  hasInteractiveChoice,
+  isBotPlayablePower,
+  selectBotPowerLoadout,
+} from "../../engine/botPowers";
+import { lastCardDoubles, nextTrickSeat } from "../../engine/rules";
 import { applyTrickPowerRewards, consumeNextCardModifiers } from "../../engine/power/rewards";
-import { loadEngineState, persistEngineState } from "./powerCommands";
-import type { Card as EngineCard, PowerCardId } from "../../types/game";
+import { buildEngineGameState, loadEngineState, persistEngineState, redactActivationForBroadcast } from "./powerCommands";
+import type { Card as EngineCard, PowerCardActivation, PowerCardId, TurnDirection } from "../../types/game";
 
 type MatchMode = "bot" | "online" | "friends" | "event";
 type Suit = "♥" | "♦" | "♣" | "♠";
@@ -85,10 +97,12 @@ export interface MatchDocument {
   participantUids: string[];
   participants: MatchParticipant[];
   turnIndex: number;
+  turnDirection?: TurnDirection;
   leaderIndex: number;
   trickNumber: number;
   trickPlays: MatchPlay[];
   deposits: Record<string, ServerCard[]>;
+  equippedPowerCounts?: Record<string, number>;
   turnId: string;
   potNkap: number;
   /** Joueurs ayant abandonné (online/friends) : retirés de la rotation, mais
@@ -196,8 +210,8 @@ function resetRoomAfterMatch(
   return { players, hostId };
 }
 
-function publicState(matchId: string, match: Record<string, unknown>, hand: ServerCard[], equippedPowers: PowerCardId[] = []) {
-  return { matchId, match, hand, equippedPowers };
+function publicState(matchId: string, match: Record<string, unknown>, hand: ServerCard[], equippedPowers: PowerCardId[] = [], temporaryPowers: PowerCardId[] = []) {
+  return { matchId, match, hand, equippedPowers, temporaryPowers };
 }
 
 export async function setRoomReadyHandler(request: CallableRequest<unknown>) {
@@ -422,10 +436,38 @@ export async function startMatchHandler(request: CallableRequest<unknown>) {
     const devPowerBypass = process.env.POWERS_DEV_BYPASS === "1";
     const allPowerIds = Object.keys(POWER_CARDS_BY_ID) as PowerCardId[];
     const powersDisabled = tableRules?.powersDisabled === true;
-    const equippedByUid = new Map(realParticipants.map((participant, index) => [
+    const botDifficulty: ServerBotDifficulty = tableRules?.botDifficulty ?? (data.difficulty === "easy" || data.difficulty === "hard" ? data.difficulty : "normal");
+    const equippedByUid = new Map<string, PowerCardId[]>(realParticipants.map((participant, index) => [
       participant.uid,
       powersDisabled ? [] : devPowerBypass ? allPowerIds : [...new Set((inventorySnaps[index].get("equippedCards") ?? []) as PowerCardId[])].filter((id) => getPowerModule(id)).slice(0, gameplay.maxEquippedPowers),
     ]));
+    // Chaque bot reçoit exactement le même nombre de cartes pouvoir que le joueur humain
+    // (borné par gameplay.maxEquippedPowers ; 0 si les pouvoirs sont désactivés ou non équipés).
+    const humanPowerCount = powersDisabled
+      ? 0
+      : Math.max(0, ...realParticipants.map((participant) => (equippedByUid.get(participant.uid) ?? []).length));
+    const botPowerCount = botPowerTargetCount(humanPowerCount, gameplay.maxEquippedPowers);
+    if (botPowerCount > 0) {
+      const botAvailableCards = listPowerModules()
+        .filter(isBotPlayablePower)
+        .map((mod) => mod.def.id);
+      participants.forEach((participant, seatIndex) => {
+        if (!participant.bot) return;
+        equippedByUid.set(
+          participant.uid,
+          selectBotPowerLoadout({
+            count: botPowerCount,
+            difficulty: botDifficulty,
+            seatIndex,
+            availableCards: botAvailableCards,
+            seed: now % 97,
+          }),
+        );
+      });
+    }
+    const equippedPowerCounts = Object.fromEntries(
+      participants.map((participant) => [participant.uid, (equippedByUid.get(participant.uid) ?? []).length]),
+    );
     const turnSeconds = tableRules?.turnSeconds ?? gameplay.turnSeconds;
     const matchCount = tableRules?.matchCount ?? matchCountFor(gameplay, mode === "event" ? "bot" : mode, participants.length);
     // Temps illimité : tables contre l'IA seulement (les événements gardent leur minuteur).
@@ -443,12 +485,13 @@ export async function startMatchHandler(request: CallableRequest<unknown>) {
       stakeNkap: stake, energyCost, potNkap: mode === "bot" ? stake * participants.length : stake * realParticipants.length,
       leaderIndex: 0, turnIndex: 0, trickNumber: 0, trickPlays: [], deposits: {},
       handCounts: Object.fromEntries(participants.map((participant) => [participant.uid, 5])),
+      equippedPowerCounts,
       turnId, turnStartedAt: now, actionDeadlineAt: turnDeadline({ unlimitedTurns }, now + SERVER_DELIVERY_MARGIN_MS + dealBudgetMs(participants.length, gameplay) + turnSeconds * 1_000),
       rules: {
         powersDisabled, turnSeconds, matchCount, maxEquippedPowers: gameplay.maxEquippedPowers,
         dealShuffleMs: gameplay.dealShuffleMs, dealRotateMs: gameplay.dealRotateMs,
         dealPerCardMs: gameplay.dealPerCardMs, dealFlightMs: gameplay.dealFlightMs, unlimitedTurns,
-        botDifficulty: tableRules?.botDifficulty ?? (data.difficulty === "easy" || data.difficulty === "hard" ? data.difficulty : "normal"),
+        botDifficulty,
         modifiers: tableRules?.modifiers ?? [],
         boss: tableRules?.boss ? { name: tableRules.boss.name, botLevel: tableRules.boss.botLevel, avatarUrl: tableRules.boss.avatarUrl ?? null } : null,
       },
@@ -587,8 +630,14 @@ export async function performGameAction(
     const runtime = PowerRuntimeState.fromJSON(engine.runtime);
     const eliminatedSeats = new Set(participants.flatMap((participant, index) => eliminated.has(participant.uid) ? [index] : []));
     let effects = [...engine.effects].filter((effect) => !eliminatedSeats.has(effect.activatedBy));
+    let deck = [...engine.deck];
+    let powerHistory = [...(engine.powerHistory ?? [])];
+    const usedPowers: Record<string, PowerCardId[]> = { ...engine.usedPowers };
+    let turnDirection: TurnDirection | undefined = match.turnDirection;
     let pot = Number(match.potNkap ?? 0);
     const actions: Array<{ uid: string; card: ServerCard; turnId: string; automatic: boolean }> = [];
+    const botPowerActivations: PowerCardActivation[] = [];
+    let botPowerAnimMs = 0;
     let turnIndex = Number(match.turnIndex);
     let leaderIndex = Number(match.leaderIndex);
     let trickNumber = Number(match.trickNumber);
@@ -605,14 +654,11 @@ export async function performGameAction(
     const activeParticipants = participants.filter((participant) => !eliminated.has(participant.uid));
     if (activeParticipants.length === 0) throw new HttpsError("failed-precondition", "MATCH_HAS_NO_ACTIVE_PLAYER");
     const trickComplete = () => activeParticipants.every((participant) => trickPlays.some((play) => play.uid === participant.uid));
-    const nextSeatToPlay = (fromSeat: number): number => {
-      for (let step = 1; step <= participants.length; step += 1) {
-        const seat = (fromSeat + step) % participants.length;
-        const candidate = participants[seat];
-        if (!eliminated.has(candidate.uid) && !trickPlays.some((play) => play.uid === candidate.uid)) return seat;
-      }
-      return fromSeat;
-    };
+    const nextSeatToPlay = (fromSeat: number): number =>
+      nextTrickSeat(fromSeat, participants.length, turnDirection, (seat) => {
+        const { uid: candidate } = participants[seat];
+        return !eliminated.has(candidate) && !trickPlays.some((play) => play.uid === candidate);
+      });
 
     const resolveCompletedTrick = () => {
       finalWinnerIndex = winnerIndex(trickPlays, participants);
@@ -690,6 +736,134 @@ export async function performGameAction(
       }
     };
 
+    const maybeActivateBotPower = (bot: MatchParticipant, seat: number) => {
+      if (!bot.bot || !botDifficulty || match.rules?.powersDisabled) return;
+      const equipped = (privateSnaps[seat]?.get("equippedPowers") ?? []) as PowerCardId[];
+      const alreadyUsed = usedPowers[bot.uid] ?? [];
+      const unused = equipped.filter((id) => !alreadyUsed.includes(id) && isBotPlayablePower(getPowerModule(id)));
+      if (unused.length === 0) return;
+
+      const chancePct = Math.round(botPowerActivationChance(botDifficulty) * 100);
+      if (randomInt(100) >= chancePct) return;
+
+      const start = (trickNumber + seat) % unused.length;
+      const ordered = [...unused.slice(start), ...unused.slice(0, start)];
+      const buildState = () => {
+        const state = buildEngineGameState(
+          {
+            ...match,
+            turnIndex: seat,
+            leaderIndex,
+            trickNumber,
+            trickPlays,
+            deposits,
+            potNkap: pot,
+            turnDirection,
+          },
+          hands as Map<string, EngineCard[]>,
+          pot,
+          effects,
+          usedPowers,
+        );
+        state.players[seat].equippedPowers = equipped;
+        return state;
+      };
+
+      for (const cardId of ordered) {
+        const script = engine.powerScripts?.[cardId] ?? getPowerModule(cardId)?.script;
+        if (!script || hasInteractiveChoice(script)) continue;
+
+        let requestedSeat: number | undefined;
+        if (script.target.count !== "none" && script.target.chooser !== "engine") {
+          const opponents = participants
+            .map((participant, idx) => ({ participant, idx }))
+            .filter(({ participant, idx }) => idx !== seat && !eliminated.has(participant.uid));
+          if (opponents.length === 0) continue;
+          requestedSeat = opponents[randomInt(opponents.length)].idx;
+        }
+
+        const targets = resolveTargets(script.target, {
+          activatedBy: seat,
+          playerCount: participants.length,
+          requested: requestedSeat,
+        }).filter((targetSeat) => !eliminated.has(participants[targetSeat]?.uid));
+
+        const ctx = {
+          state: buildState(),
+          activatedBy: seat,
+          targets,
+          deck,
+          maxValue: GAME_CONFIG.ranks.max,
+          activePlayerCount: activeParticipants.length,
+          randomIndex: randomInt,
+        };
+        if (canActivatePower(script, ctx)) continue;
+
+        const adapter: PowerStateAdapter = {
+          maxCardValue: GAME_CONFIG.ranks.max,
+          getState: buildState,
+          getDeck: () => deck,
+          setDeck: (next) => { deck = next; },
+          setHand: (targetSeat, nextHand) => {
+            const targetParticipant = participants[targetSeat];
+            if (!targetParticipant) return;
+            hands.set(targetParticipant.uid, nextHand as ServerCard[]);
+          },
+          setTurnDirection: (direction) => { turnDirection = direction; },
+          setTemporaryPowers: () => { /* bot sans pouvoirs temporaires */ },
+          addPot: (amount) => { pot += amount; },
+          multiplyPot: (factor) => { pot *= factor; },
+          pushEffect: (effect) => { effects.push(effect); },
+          takeEffect: (pred) => {
+            const found = effects.find(pred);
+            if (found) effects = effects.filter((effect) => effect !== found);
+            return found;
+          },
+          freezeTimer: (targetSeat, untilMs) => { runtime.freeze(targetSeat, untilMs); },
+          applyTimerDelta: () => { /* bot sans horloge serveur */ },
+          addPendingTimerPenalty: (targetSeat, seconds) => runtime.addTimerPenalty(targetSeat, seconds),
+          setPlayRestriction: (targetSeat, restriction: PlayRestriction) => runtime.setRestriction(targetSeat, restriction),
+        };
+
+        const outcome = runPowerActivation({
+          cardId,
+          script,
+          ctx,
+          effects,
+          adapter,
+          trickNo: trickNumber + 1,
+          history: powerHistory,
+          scriptOf: (id) => engine.powerScripts?.[id] ?? getPowerModule(id)?.script,
+        });
+        if (!outcome.used) continue;
+
+        usedPowers[bot.uid] = [...alreadyUsed, cardId];
+        powerHistory = pushPowerHistory(powerHistory, outcome.historyEntry);
+        const blockedBy = outcome.blockedBy;
+        const activation: PowerCardActivation = {
+          cardId,
+          activatedByUid: bot.uid,
+          targetUid: outcome.targets[0] !== undefined ? participants[outcome.targets[0]]?.uid : undefined,
+          trickNo: trickNumber + 1,
+          used: true,
+          playId: stableId(opts.actionSeed, "bot-power", bot.uid, cardId, String(botPowerActivations.length)).slice(0, 32),
+          blockedByCardId: blockedBy?.cardId,
+          ...(blockedBy && outcome.blockMode === "counter" ? { counteredByCardId: blockedBy.cardId, blockedByUid: participants[blockedBy.activatedBy]?.uid } : {}),
+          ...(blockedBy && outcome.blockMode === "reflect" ? { reflectedByCardId: blockedBy.cardId } : {}),
+          ...(outcome.echoOfCardId ? { echoOfCardId: outcome.echoOfCardId } : {}),
+          bluffedByCardId: outcome.bluffedBy?.cardId,
+          consumedCardIds: [cardId],
+          resolved: outcome.resolved,
+          scriptVersion: 1,
+        };
+        if (!outcome.script.secret) {
+          botPowerActivations.push(redactActivationForBroadcast(activation));
+          botPowerAnimMs += powerAnimationBudgetMs(outcome.script, GAME_CONFIG.anim.powerMax);
+        }
+        return;
+      }
+    };
+
     if (activeParticipants.length === 1) {
       finalWinnerIndex = participants.findIndex((participant) => participant.uid === activeParticipants[0].uid);
       leaderIndex = finalWinnerIndex;
@@ -703,7 +877,10 @@ export async function performGameAction(
       } else {
         play(participants[turnIndex], opts.requestedCardId, opts.automatic, opts.pick);
       }
-      while (!finished && participants[turnIndex].bot) play(participants[turnIndex], null, true, "random");
+      while (!finished && participants[turnIndex].bot) {
+        maybeActivateBotPower(participants[turnIndex], turnIndex);
+        play(participants[turnIndex], null, true, "random");
+      }
     }
 
     const roundFinished = finished;
@@ -996,8 +1173,8 @@ export async function performGameAction(
     // AVANT la persistance du runtime pour que la consommation soit durable.
     const nextTurnSeconds = runtime.consumeTimerPenalty(turnIndex, matchTurnSeconds(match), 3);
     // Persistance de l'état moteur des pouvoirs (effets restants, restrictions
-    // consommées, pénalités) — la pioche n'est pas touchée par un pli.
-    persistEngineState(transaction, matchId, { ...engine, effects: finished ? [] : effects, runtime: runtime.toJSON() }, now);
+    // consommées, pénalités, pouvoirs bot utilisés et pioche éventuelle).
+    persistEngineState(transaction, matchId, { ...engine, deck, effects: finished ? [] : effects, runtime: runtime.toJSON(), usedPowers, powerHistory }, now);
     let missedTurns: Record<string, number> | undefined;
     if (opts.missedTurnsDelta) {
       missedTurns = { ...((match.missedTurns as Record<string, number> | undefined) ?? {}) };
@@ -1009,9 +1186,10 @@ export async function performGameAction(
     // coups, le décompte affiché (clampé à turnSeconds) reste plein.
     // Un pouvoir encore en cours d'animation retarde d'autant le replay de ces coups chez les autres.
     const powerAnimLeft = Math.max(0, Number(match.powerAnimUntil ?? 0) - now);
-    const animBudget = powerAnimLeft + actions.length * PLAY_ANIM_MS + completedTricks * TRICK_PAUSE_MS;
+    const animBudget = powerAnimLeft + botPowerAnimMs + actions.length * PLAY_ANIM_MS + completedTricks * TRICK_PAUSE_MS;
     const update = {
       turnIndex, leaderIndex, trickNumber, trickPlays, deposits, handCounts, potNkap: pot, series,
+      ...(turnDirection !== undefined ? { turnDirection } : {}),
       eliminatedUids: [...eliminated],
       // Entre deux manches, l'échéance reste réelle : elle lance la manche suivante.
       turnId: nextTurnId, turnStartedAt: now, actionDeadlineAt: finished || roundFinished
@@ -1019,6 +1197,7 @@ export async function performGameAction(
         : turnDeadline(match.rules, now + SERVER_DELIVERY_MARGIN_MS + animBudget + nextTurnSeconds * 1_000),
       status: finished ? "settled" : roundFinished ? "between_rounds" : "playing", result,
       recentActions: actions.map((action, index) => ({ ...action, playId: stableId(opts.actionSeed, String(index)).slice(0, 32) })),
+      ...(botPowerActivations.length > 0 ? { recentPowerActivations: botPowerActivations } : {}),
       // Budget du pouvoir compté une fois (ci-dessus) : ne pas le recompter au coup suivant.
       powerAnimUntil: 0,
       ...(missedTurns ? { missedTurns } : {}),
@@ -1031,6 +1210,7 @@ export async function performGameAction(
       { ...match, ...update },
       hands.get(uid) ?? [],
       ownPrivateIndex >= 0 ? privateSnaps[ownPrivateIndex].get("equippedPowers") ?? [] : [],
+      ownPrivateIndex >= 0 ? privateSnaps[ownPrivateIndex].get("temporaryPowers") ?? [] : [],
     );
 }
 
@@ -1041,7 +1221,7 @@ export async function reconnectMatchHandler(request: CallableRequest<unknown>) {
   const matchId = requiredString(data, "matchId", 96);
   const [matchSnap, privateSnap] = await Promise.all([db.doc(`matches/${matchId}`).get(), db.doc(`matches/${matchId}/private/${uid}`).get()]);
   if (!matchSnap.exists || !privateSnap.exists || !(matchSnap.get("participantUids") ?? []).includes(uid)) throw new HttpsError("not-found", "MATCH_NOT_FOUND");
-  return publicState(matchId, matchSnap.data() ?? {}, privateSnap.get("hand") ?? [], privateSnap.get("equippedPowers") ?? []);
+  return publicState(matchId, matchSnap.data() ?? {}, privateSnap.get("hand") ?? [], privateSnap.get("equippedPowers") ?? [], privateSnap.get("temporaryPowers") ?? []);
 }
 
 /** Nouvelle distribution dans la même table : ni nouvelle mise, ni nouvelle énergie. */
@@ -1060,7 +1240,7 @@ export async function advanceMatchRound(transaction: Transaction, now: number, m
   while (eliminated.has(match.participants[leaderIndex].uid) || match.participants[leaderIndex].bot) leaderIndex = (leaderIndex + 1) % match.participants.length;
   const update = {
     status: "playing", series: { ...series, round: series.round + 1 },
-    leaderIndex, turnIndex: leaderIndex, trickNumber: 0, trickPlays: [], deposits: {},
+    leaderIndex, turnIndex: leaderIndex, turnDirection: 1, trickNumber: 0, trickPlays: [], deposits: {},
     handCounts: Object.fromEntries(match.participants.map((participant) => [participant.uid, hands.get(participant.uid)?.length ?? 0])),
     turnId: stableId(matchId, "round", String(series.round + 1)).slice(0, 24),
     turnStartedAt: now,
@@ -1068,7 +1248,7 @@ export async function advanceMatchRound(transaction: Transaction, now: number, m
     recentActions: [], recentPowerActivations: [], result: null, updatedAt: now,
   };
   transaction.update(db.doc(`matches/${matchId}`), update);
-  for (const participant of match.participants) transaction.set(db.doc(`matches/${matchId}/private/${participant.uid}`), { hand: hands.get(participant.uid) ?? [], round: series.round + 1, updatedAt: now }, { merge: true });
+  for (const participant of match.participants) transaction.set(db.doc(`matches/${matchId}/private/${participant.uid}`), { hand: hands.get(participant.uid) ?? [], temporaryPowers: [], round: series.round + 1, updatedAt: now }, { merge: true });
   // Nouvelle manche : protections, restrictions et mémoire des pouvoirs joués (Écho) repartent de zéro.
   persistEngineState(transaction, matchId, { ...engine, deck: deck as EngineCard[], effects: [], runtime: {}, powerHistory: [] }, now);
 }
@@ -1196,17 +1376,12 @@ export async function abandonMatchHandler(request: CallableRequest<unknown>) {
 
     const currentTurnSeat = Number(match.turnIndex);
     const currentTurnEliminated = currentTurnSeat === quitterSeat || eliminated.has(participants[currentTurnSeat]?.uid);
-    let nextTurnSeat = currentTurnSeat;
-    if (currentTurnEliminated) {
-      for (let step = 1; step <= participants.length; step += 1) {
-        const candidateSeat = (currentTurnSeat + step) % participants.length;
-        const candidate = participants[candidateSeat];
-        if (!eliminated.has(candidate.uid) && !filteredTrickPlays.some((play) => play.uid === candidate.uid)) {
-          nextTurnSeat = candidateSeat;
-          break;
-        }
-      }
-    }
+    const nextTurnSeat = currentTurnEliminated
+      ? nextTrickSeat(currentTurnSeat, participants.length, match.turnDirection, (seat) => {
+        const { uid: candidate } = participants[seat];
+        return !eliminated.has(candidate) && !filteredTrickPlays.some((play) => play.uid === candidate);
+      })
+      : currentTurnSeat;
 
     if (roomId) {
       const roomSnap = await transaction.get(db.doc(`rooms/${roomId}`));

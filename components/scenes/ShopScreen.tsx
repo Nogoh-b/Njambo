@@ -12,6 +12,7 @@ import {
   formatEnergyDuration,
   isStoredPackOffer,
   playsLeft,
+  primaryCosmeticReward,
   primaryPowerCardReward,
   type BoosterDefinition,
   type OfferDefinition,
@@ -85,6 +86,7 @@ const SHOP_TABS: Array<{ id: ShopTab; label: string; icon: NjamboIconName; toneC
 const OFFER_CATEGORIES: Array<{ id: OfferCategory; label: string }> = [
   { id: "featured", label: t("shop.category.featured") },
   { id: "power_card", label: t("shop.category.cards") },
+  { id: "cosmetic", label: t("shop.category.cosmetics") },
   { id: "cauris_pack", label: t("shop.category.cauris") },
   { id: "nkap_conversion", label: t("shop.category.nkap") },
   { id: "energy_pass", label: t("shop.category.energy") },
@@ -94,6 +96,7 @@ const OFFER_CATEGORIES: Array<{ id: OfferCategory; label: string }> = [
 
 const OFFER_TONE_CLASS: Record<OfferDefinition["type"], string> = {
   power_card: "cardCobalt",
+  cosmetic: "cardPurple",
   cauris_pack: "cardPink",
   nkap_conversion: "cardGold",
   energy_pass: "cardTeal",
@@ -146,7 +149,7 @@ export function ShopScreen() {
   }, []);
   const [offerCategory, setOfferCategory] = useState<OfferCategory>("featured");
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ severity: "success" | "warning" | "error"; text: string; openCollection?: boolean } | null>(null);
+  const [message, setMessage] = useState<{ severity: "success" | "warning" | "error"; text: string; openCollection?: boolean; openCosmetics?: boolean } | null>(null);
   const [opening, setOpening] = useState<{ openingId: string; positions: number[] } | null>(null);
   const [cardReveal, setCardReveal] = useState<CardReveal | null>(null);
   const [wheelReward, setWheelReward] = useState<Reward | null>(null);
@@ -169,6 +172,11 @@ export function ShopScreen() {
 
   const openCollectionItems = () => {
     setCollectionTab("items");
+    navigateTo("power_collection");
+  };
+
+  const openCollectionCosmetics = () => {
+    setCollectionTab("cosmetics");
     navigateTo("power_collection");
   };
 
@@ -228,10 +236,19 @@ export function ShopScreen() {
     return Boolean(cardReward && inventory.cards?.[cardReward.cardId]);
   };
 
+  const isCosmeticOfferOwned = (offer: OfferDefinition): boolean => {
+    if (guestBlocked || offer.type !== "cosmetic") return false;
+    const cosReward = primaryCosmeticReward(offer);
+    return Boolean(cosReward && (inventory.cosmetics ?? []).includes(cosReward.cosmeticId));
+  };
+
   const ownedStockForOffer = (offer: OfferDefinition): string | null => {
     if (guestBlocked) return null;
     if (offer.type === "power_card") {
       return isPowerCardOfferOwned(offer) ? "Déjà dans tes Cartes Pouvoir" : "Non possédée · déblocage permanent";
+    }
+    if (offer.type === "cosmetic") {
+      return isCosmeticOfferOwned(offer) ? "Déjà dans Mon identité (Cosmétiques)" : "Non possédé · identité permanente";
     }
     if (offer.type === "cauris_pack") return `Solde actuel : ${(economy?.cauris ?? 0).toLocaleString("fr-FR")} cauris`;
     if (offer.type === "nkap_conversion") return `Solde actuel : ${(economy?.nkap ?? 0).toLocaleString("fr-FR")} Nkap`;
@@ -260,7 +277,7 @@ export function ShopScreen() {
     return null;
   };
 
-  const run = async (key: string, action: () => Promise<{ text: string; openCollection?: boolean } | string | void>) => {
+  const run = async (key: string, action: () => Promise<{ text: string; openCollection?: boolean; openCosmetics?: boolean } | string | void>) => {
     if (guestBlocked) {
       setAuthModalOpen(true);
       return;
@@ -273,24 +290,32 @@ export function ShopScreen() {
       if (typeof confirmation === "string" && confirmation) {
         setMessage({ severity: "success", text: confirmation });
       } else if (confirmation && typeof confirmation === "object" && confirmation.text) {
-        setMessage({ severity: "success", text: confirmation.text, openCollection: confirmation.openCollection });
+        setMessage({
+          severity: "success",
+          text: confirmation.text,
+          openCollection: confirmation.openCollection,
+          openCosmetics: confirmation.openCosmetics,
+        });
       }
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : "";
       const insufficient = /insufficient|solde|balance/i.test(reason);
       const adultConfirmation = /CHECKOUT_REQUIRES_ADULT_CONFIRMATION/i.test(reason);
       const cardOwned = /CARD_ALREADY_OWNED/i.test(reason);
+      const cosmeticOwned = /COSMETIC_ALREADY_OWNED/i.test(reason);
       setMessage({
-        severity: insufficient || adultConfirmation || cardOwned ? "warning" : "error",
+        severity: insufficient || adultConfirmation || cardOwned || cosmeticOwned ? "warning" : "error",
         text: cardOwned
           ? "Tu possèdes déjà cette Carte Pouvoir."
-          : insufficient
-            ? "Ton solde est insuffisant pour cet achat."
-            : adultConfirmation
-              ? "Confirme d’abord que tu as 18 ans ou plus dans ton profil pour payer en XAF."
-              : /unavailable|not-found/i.test(reason)
-                ? "Cette offre n’est plus disponible."
-                : "L’opération a été refusée. Réessaie dans un instant.",
+          : cosmeticOwned
+            ? "Tu possèdes déjà ce cosmétique dans Mon identité."
+            : insufficient
+              ? "Ton solde est insuffisant pour cet achat."
+              : adultConfirmation
+                ? "Confirme d’abord que tu as 18 ans ou plus dans ton profil pour payer en XAF."
+                : /unavailable|not-found/i.test(reason)
+                  ? "Cette offre n’est plus disponible."
+                  : "L’opération a été refusée. Réessaie dans un instant.",
       });
     } finally {
       setBusy(null);
@@ -300,11 +325,12 @@ export function ShopScreen() {
   const purchase = async (
     offerId: string,
     currency?: ShopCurrency,
-  ): Promise<{ text: string; openCollection?: boolean } | void> => {
+  ): Promise<{ text: string; openCollection?: boolean; openCosmetics?: boolean } | void> => {
     const offer = offers.find((candidate) => candidate.id === offerId);
     if (!offer) return;
     const delivery = offerDeliverySummary(offer);
     const cardReward = offer.type === "power_card" ? primaryPowerCardReward(offer) : null;
+    const cosmeticReward = offer.type === "cosmetic" ? primaryCosmeticReward(offer) : null;
     const chosenPrice =
       (currency ? offer.prices.find((p) => p.currency === currency) : undefined) ??
       offer.prices.find((p) => p.currency === "cauris") ??
@@ -325,6 +351,12 @@ export function ShopScreen() {
         });
         return { text: `${offer.title} ajoutée à tes Cartes Pouvoir !` };
       }
+      if (cosmeticReward) {
+        return {
+          text: `${offer.title} débloqué ! Active-le maintenant comme ton identité personnelle.`,
+          openCosmetics: true,
+        };
+      }
       return {
         text: delivery.storedInCollection
           ? `${offer.title} ajouté à Ma collection ! Clique dessus pour l’utiliser.`
@@ -344,6 +376,12 @@ export function ShopScreen() {
         duplicateCompensation: 0,
       });
       return { text: `Achat confirmé : ${offer.title} ajoutée à tes Cartes Pouvoir !` };
+    }
+    if (cosmeticReward) {
+      return {
+        text: `Achat confirmé : ${offer.title} débloqué dans Mon identité !`,
+        openCosmetics: true,
+      };
     }
     return {
       text: delivery.storedInCollection
@@ -623,6 +661,16 @@ export function ShopScreen() {
                   Ma collection →
                 </button>
               )}
+              {message.openCosmetics && (
+                <button
+                  data-nj-skin="none"
+                  type="button"
+                  className={styles.toastCollectionBtn}
+                  onClick={openCollectionCosmetics}
+                >
+                  Activer mon identité →
+                </button>
+              )}
               <button data-nj-skin="none" type="button" onClick={() => setMessage(null)} aria-label="Fermer">✕</button>
             </div>
           </motion.div>
@@ -670,8 +718,15 @@ export function ShopScreen() {
                     const toneClass = OFFER_TONE_CLASS[offer.type] ?? "cardGold";
                     const isHeroFeatured = offerCategory === "featured" && idx === 0;
                     const cardReward = primaryPowerCardReward(offer);
+                    const cosmeticReward = primaryCosmeticReward(offer);
                     const powerCardDef = cardReward ? POWER_CARDS_BY_ID[cardReward.cardId as PowerCardId] : undefined;
                     const alreadyOwnedCard = isPowerCardOfferOwned(offer);
+                    const alreadyOwnedCosmetic = isCosmeticOfferOwned(offer);
+                    const alreadyOwned = alreadyOwnedCard || alreadyOwnedCosmetic;
+                    const resolvedArtSrc =
+                      offer.type === "cosmetic" && cosmeticReward?.imageUrl
+                        ? cosmeticReward.imageUrl
+                        : offerArt(offer);
                     const topTag = offer.badge || (isHeroFeatured ? shopConfig.heroLabel || "★ Vedette" : OFFER_KIND_LABEL[offer.type]);
 
                     return (
@@ -735,7 +790,7 @@ export function ShopScreen() {
                               </div>
                             ) : (
                               <Image
-                                src={offerArt(offer)}
+                                src={resolvedArtSrc}
                                 alt={offer.title}
                                 width={isHeroFeatured ? 124 : 104}
                                 height={isHeroFeatured ? 124 : 104}
@@ -754,6 +809,8 @@ export function ShopScreen() {
                           </div>
                           {offer.type === "power_card" && powerCardDef ? (
                             <p className={styles.shelfDesc}>{offer.description || powerCardDef.description}</p>
+                          ) : offer.type === "cosmetic" ? (
+                            <p className={styles.shelfDesc}>{offer.description || "Active ce cosmétique comme ton identité personnelle."}</p>
                           ) : offer.rewards.length > 0 ? (
                             <div className={styles.rewardChips}>
                               {offer.rewards.slice(0, isHeroFeatured ? 3 : 2).map((r, i) => (
@@ -767,8 +824,10 @@ export function ShopScreen() {
                             <p className={styles.shelfDesc}>{offer.description}</p>
                           )}
 
-                          {alreadyOwnedCard ? (
-                            <span className={styles.ownedCardPill}>Déjà possédée ✓</span>
+                          {alreadyOwned ? (
+                            <span className={styles.ownedCardPill}>
+                              {alreadyOwnedCosmetic ? "Déjà dans Mon identité ✓" : "Déjà possédée ✓"}
+                            </span>
                           ) : offer.prices.length > 1 ? (
                             <div className={styles.multiPriceRow}>
                               {offer.prices.map((price) => {
@@ -1293,6 +1352,21 @@ export function ShopScreen() {
             <div className={styles.detailFooter}>
               {isPowerCardOfferOwned(selectedOffer) ? (
                 <span className={styles.ownedCardPill}>Tu possèdes déjà cette Carte Pouvoir ✓</span>
+              ) : isCosmeticOfferOwned(selectedOffer) ? (
+                <>
+                  <span className={styles.ownedCardPill}>Déjà dans Mon identité ✓</span>
+                  <button
+                    data-nj-skin="none"
+                    type="button"
+                    className={styles.detailSecondaryBtn}
+                    onClick={() => {
+                      setSelectedOffer(null);
+                      openCollectionCosmetics();
+                    }}
+                  >
+                    Activer mon identité →
+                  </button>
+                </>
               ) : (
                 selectedOffer.prices.map((price) => {
                   const key = `${selectedOffer.id}:${price.currency}`;
@@ -1340,7 +1414,12 @@ export function ShopScreen() {
           const xaf = selectedOffer.prices.some((p) => p.currency === "xaf");
           const toneClass = OFFER_TONE_CLASS[selectedOffer.type] ?? "cardGold";
           const detailCardReward = selectedOffer.type === "power_card" ? primaryPowerCardReward(selectedOffer) : null;
+          const detailCosmeticReward = selectedOffer.type === "cosmetic" ? primaryCosmeticReward(selectedOffer) : null;
           const detailPowerCard = detailCardReward ? POWER_CARDS_BY_ID[detailCardReward.cardId as PowerCardId] : undefined;
+          const detailArtSrc =
+            selectedOffer.type === "cosmetic" && detailCosmeticReward?.imageUrl
+              ? detailCosmeticReward.imageUrl
+              : offerArt(selectedOffer, 256);
           return (
             <div className={`${styles.detailModalBody}${!loopsOn ? ` ${styles.motionReduced}` : ""}`}>
               <div className={`${styles.detailHeroStage} ${styles[toneClass]}`}>
@@ -1370,7 +1449,7 @@ export function ShopScreen() {
                     </div>
                   ) : (
                     <Image
-                      src={offerArt(selectedOffer, 256)}
+                      src={detailArtSrc}
                       alt={selectedOffer.title}
                       width={116}
                       height={116}

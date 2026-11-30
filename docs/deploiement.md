@@ -160,8 +160,8 @@ Nginx — `/etc/nginx/sites-available/njambo-back` :
 server {
     server_name njambo-back.bysoft-corp.com;
 
-    # Upload admin : images 2 Mo, sons 500 Ko côté serveur, un peu de marge ici
-    client_max_body_size 3m;
+    # Upload admin : images 2 Mo, SFX 5 Mo, musiques 12 Mo, packs 3 Mo, un peu de marge ici
+    client_max_body_size 14m;
 
     # Images et sons uploadés : servis directement par Nginx (noms immuables)
     location /uploads/ {

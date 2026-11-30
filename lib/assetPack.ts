@@ -23,9 +23,11 @@ import {
   type AssetPackSelection,
   type ImportedPowerPack,
 } from "@/domain/assetPacks";
+import { readImportedSystemPacks, setImportedSystemPacks, type ImportedSystemPack } from "@/domain/systemAssetPacks";
 
 const STORAGE_KEY: Record<keyof AssetPackSelection, string> = { system: "njambo-asset-pack", interface: "njambo-ui-pack", powers: "njambo-power-pack" };
 const IMPORTED_STORAGE_KEY = "njambo-power-packs";
+const SYSTEM_STORAGE_KEY = "njambo-system-packs";
 
 /** Assets référencés depuis les feuilles de style (variables CSS). */
 const CSS_ASSETS: Record<string, string> = {
@@ -40,30 +42,69 @@ const CSS_ASSETS: Record<string, string> = {
   "--nj-ui-icon-plate": "/assets/njambo/ui/buttons/icon-plate-128.webp",
 };
 
+let globalSelection: AssetPackSelection = DEFAULT_ASSET_PACKS;
+let playerOverrides: Partial<AssetPackSelection> = {};
 let current: AssetPackSelection = DEFAULT_ASSET_PACKS;
 const listeners = new Set<() => void>();
+const globalListeners = new Set<() => void>();
 let started = false;
 /** Dernier document runtime_config/asset_pack reçu : relu quand la liste des packs importés change. */
 let lastPackDoc: { data: unknown } | null = null;
+
+function resolveEffectiveSelection(): AssetPackSelection {
+  return {
+    system: playerOverrides.system && isAssetPackForScope(playerOverrides.system, "system")
+      ? playerOverrides.system
+      : globalSelection.system,
+    interface: playerOverrides.interface && isAssetPackForScope(playerOverrides.interface, "interface")
+      ? playerOverrides.interface
+      : globalSelection.interface,
+    powers: playerOverrides.powers && isAssetPackForScope(playerOverrides.powers, "powers")
+      ? playerOverrides.powers
+      : globalSelection.powers,
+  };
+}
 
 function applyCss(selection: AssetPackSelection) {
   if (typeof document === "undefined") return;
   const root = document.documentElement.style;
   for (const [name, path] of Object.entries(CSS_ASSETS)) {
-    root.setProperty(name, `url("${crispAssetUrl(resolveAssetUrl(path, selection))}")`);
+    root.setProperty(name, `url("${resolveAssetUrl(crispAssetUrl(path), selection)}")`);
   }
+}
+
+function recomputeCurrent(forceNotify = false) {
+  const next = resolveEffectiveSelection();
+  const changed = ASSET_PACK_SCOPES.some((scope) => next[scope] !== current[scope]);
+  if (!changed && !forceNotify) return;
+  current = next;
+  applyCss(current);
+  listeners.forEach((listener) => listener());
 }
 
 /** Applique les packs reçus du serveur (appelé par useAssetPackSync) ou choisis dans l'admin. */
 export function setAssetPacks(next: Partial<AssetPackSelection>) {
-  const merged = { ...current, ...next };
-  if (ASSET_PACK_SCOPES.every((scope) => merged[scope] === current[scope])) return;
-  current = merged;
+  const merged = { ...globalSelection, ...next };
+  if (ASSET_PACK_SCOPES.every((scope) => merged[scope] === globalSelection[scope])) return;
+  globalSelection = merged;
   for (const scope of ASSET_PACK_SCOPES) {
-    try { localStorage.setItem(STORAGE_KEY[scope], current[scope]); } catch { /* stockage indisponible */ }
+    try { localStorage.setItem(STORAGE_KEY[scope], globalSelection[scope]); } catch { /* stockage indisponible */ }
   }
-  applyCss(current);
-  listeners.forEach((listener) => listener());
+  globalListeners.forEach((listener) => listener());
+  recomputeCurrent();
+}
+
+/** Surcharges personnelles équipées par le joueur (par scope : system, interface, powers). */
+export function setPlayerAssetPackOverrides(next: Partial<AssetPackSelection>) {
+  const clean: Partial<AssetPackSelection> = {};
+  for (const scope of ASSET_PACK_SCOPES) {
+    const val = next[scope];
+    if (val) clean[scope] = val;
+  }
+  const same = ASSET_PACK_SCOPES.every((scope) => clean[scope] === playerOverrides[scope]);
+  if (same) return;
+  playerOverrides = clean;
+  recomputeCurrent();
 }
 
 /** Applique le document runtime_config/asset_pack reçu du serveur. */
@@ -76,11 +117,22 @@ export function applyAssetPackDoc(data: unknown) {
 export function setImportedPacks(packs: readonly ImportedPowerPack[]) {
   setImportedPowerPacks(packs);
   try { localStorage.setItem(IMPORTED_STORAGE_KEY, JSON.stringify({ packs })); } catch { /* stockage indisponible */ }
+  refreshPackSelection();
+}
+
+export function setSystemPacks(packs: readonly ImportedSystemPack[]) {
+  setImportedSystemPacks(packs);
+  try { localStorage.setItem(SYSTEM_STORAGE_KEY, JSON.stringify({ packs })); } catch { /* stockage indisponible */ }
+  refreshPackSelection();
+}
+
+function refreshPackSelection() {
+  const previous = current;
   if (lastPackDoc) setAssetPacks(readAssetPacks(lastPackDoc.data));
-  // Les URL d'un pack importé ont pu changer (nouvelle image) : on redessine les écrans.
-  current = { ...current };
-  applyCss(current);
-  listeners.forEach((listener) => listener());
+  if (current !== previous) return;
+  // Le pack actif (ou une surcharge joueur importée) a pu changer une image ou devenir valide.
+  globalListeners.forEach((listener) => listener());
+  recomputeCurrent(true);
 }
 
 function start() {
@@ -90,30 +142,38 @@ function start() {
     const cached = localStorage.getItem(IMPORTED_STORAGE_KEY);
     if (cached) setImportedPowerPacks(readImportedPowerPacks(JSON.parse(cached)));
   } catch { /* cache absent ou illisible */ }
-  const saved = { ...current };
+  try {
+    const cached = localStorage.getItem(SYSTEM_STORAGE_KEY);
+    if (cached) setImportedSystemPacks(readImportedSystemPacks(JSON.parse(cached)));
+  } catch { /* cache absent ou illisible */ }
+  const saved = { ...globalSelection };
   for (const scope of ASSET_PACK_SCOPES) {
     try {
       const value = localStorage.getItem(STORAGE_KEY[scope]);
       if (isAssetPackForScope(value, scope)) saved[scope] = value;
     } catch { /* stockage indisponible */ }
   }
-  current = saved;
+  globalSelection = saved;
+  current = resolveEffectiveSelection();
 
   window.addEventListener("storage", (event) => {
-    if (event.key === IMPORTED_STORAGE_KEY) {
+    if (event.key === IMPORTED_STORAGE_KEY || event.key === SYSTEM_STORAGE_KEY) {
       try {
-        setImportedPowerPacks(event.newValue ? readImportedPowerPacks(JSON.parse(event.newValue)) : []);
+        const data: unknown = event.newValue ? JSON.parse(event.newValue) : undefined;
+        if (event.key === IMPORTED_STORAGE_KEY) setImportedPowerPacks(readImportedPowerPacks(data));
+        else setImportedSystemPacks(readImportedSystemPacks(data));
         if (lastPackDoc) {
-          current = { ...readAssetPacks(lastPackDoc.data) };
+          globalSelection = { ...readAssetPacks(lastPackDoc.data) };
         } else {
-          const savedPower = localStorage.getItem(STORAGE_KEY.powers);
-          current = {
-            ...current,
-            ...(isAssetPackForScope(savedPower, "powers") ? { powers: savedPower } : {}),
+          const scope = event.key === IMPORTED_STORAGE_KEY ? "powers" : "system";
+          const savedPack = localStorage.getItem(STORAGE_KEY[scope]);
+          globalSelection = {
+            ...globalSelection,
+            [scope]: isAssetPackForScope(savedPack, scope) ? savedPack : DEFAULT_ASSET_PACKS[scope],
           };
         }
-        applyCss(current);
-        listeners.forEach((listener) => listener());
+        globalListeners.forEach((listener) => listener());
+        recomputeCurrent(true);
       } catch { /* cache illisible */ }
       return;
     }
@@ -121,10 +181,10 @@ function start() {
       if (event.key === STORAGE_KEY[scope]) {
         const value = event.newValue;
         const nextPack = isAssetPackForScope(value, scope) ? value : DEFAULT_ASSET_PACKS[scope];
-        if (nextPack !== current[scope]) {
-          current = { ...current, [scope]: nextPack };
-          applyCss(current);
-          listeners.forEach((listener) => listener());
+        if (nextPack !== globalSelection[scope]) {
+          globalSelection = { ...globalSelection, [scope]: nextPack };
+          globalListeners.forEach((listener) => listener());
+          recomputeCurrent();
         }
         return;
       }
@@ -136,7 +196,7 @@ start();
 
 /** Chemin d'un asset (système ou interface) dans le pack actif, en déclinaison nette ; les autres chemins sont rendus tels quels. */
 export function sysAsset(path: string): string {
-  return crispAssetUrl(resolveAssetUrl(path, current));
+  return resolveAssetUrl(crispAssetUrl(path), current);
 }
 
 export function powerCardImage(path: string, size: "thumb" | "small" | "full" = "full"): string {
@@ -157,7 +217,18 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 
-/** Packs actifs ; à lire dans un composant pour se re-rendre quand l'admin en change. */
+function subscribeGlobal(listener: () => void) {
+  start();
+  globalListeners.add(listener);
+  return () => { globalListeners.delete(listener); };
+}
+
+/** Packs actifs (avec surcharges personnelles du joueur) ; à lire dans un composant joueur. */
 export function useAssetPacks(): AssetPackSelection {
   return useSyncExternalStore(subscribe, () => current, () => DEFAULT_ASSET_PACKS);
+}
+
+/** Packs globaux choisis dans l'admin (sans surcharges personnelles d'un joueur). */
+export function useGlobalAssetPacks(): AssetPackSelection {
+  return useSyncExternalStore(subscribeGlobal, () => globalSelection, () => DEFAULT_ASSET_PACKS);
 }

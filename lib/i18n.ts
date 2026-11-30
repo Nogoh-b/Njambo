@@ -28,6 +28,7 @@ const fr = {
   "shop.wheel": "Roulette",
   "shop.category.featured": "Sélection",
   "shop.category.cards": "Cartes",
+  "shop.category.cosmetics": "Cosmétiques",
   "shop.category.cauris": "Cauris",
   "shop.category.nkap": "Nkap",
   "shop.category.energy": "Énergie",

@@ -14,6 +14,8 @@
    public/assets/njambo/packs/<id>/ (mêmes sous-dossiers et noms) puis l'ajouter
    à ASSET_PACKS. */
 
+import { getImportedSystemPacks, isImportedSystemPackId, isSystemAssetKey, type ImportedSystemPack, type ImportedSystemPackId } from "./systemAssetPacks";
+
 export const ASSET_PACK_DOC = "asset_pack";
 
 export interface AssetPackDefinition {
@@ -51,7 +53,7 @@ export const ASSET_PACKS = [
 export type BuiltinAssetPackId = (typeof ASSET_PACKS)[number]["id"];
 /** Packs de cartes Pouvoir importés depuis l'admin (images sur le serveur d'uploads). */
 export type ImportedPowerPackId = `import-${string}`;
-export type AssetPackId = BuiltinAssetPackId | ImportedPowerPackId;
+export type AssetPackId = BuiltinAssetPackId | ImportedPowerPackId | ImportedSystemPackId;
 
 /* ═══════════════ Packs Pouvoir importés (runtime_config/power_packs) ═══════════════
    L'admin crée un pack (nom, description, format), puis dépose une image par
@@ -172,10 +174,12 @@ export const BUILTIN_POWER_ART_IDS = [
   "sable_temps", "bouclier_village", "tambour_appel", "cauris_chanceux", "main_griot",
   "eclair_mfoundi", "totem_ancetres", "masque_bluffeur", "filet_pecheur", "marche_nuit",
   "cri_chef", "feu_camp", "pagne_changeant", "troc_cible", "pacte_mains", "sceau_entrave",
-  // Deuxième vague : illustrations dessinées par scripts/draw-power-art-wave2.py, déclinées dans chaque pack.
+  // Deuxième vague.
   "noix_kola", "gris_gris", "ngam_araignee", "regard_hibou", "liane_fon", "vent_harmattan",
   "main_leste", "danse_bikutsi", "mvet_conteur", "calebasse_vin", "rugissement_panthere", "offrande_ngondo",
   "njangi_tontine", "baton_lutteur", "miroir_marabout", "echo_tamtam", "silence_sorcier", "oracle_cauris",
+  "boussole_carrefour", "sac_cauris", "coffre_notable", "coffre_chefferie", "chasse_au_trois",
+  "troc_des_braves", "cloche_du_marche", "pari_du_cauris", "veille_du_village", "sceau_des_petits_coups",
 ] as const;
 
 /** Dossiers déclinés par pack, pour chaque réglage. */
@@ -185,16 +189,17 @@ const SCOPE_PATH: Record<AssetPackScope, RegExp> = {
   powers: /^\/assets\/power-cards\/(?:v2\/)?([a-z0-9_]+)\.webp$/,
 };
 
-export function isAssetPackId(value: unknown, imported: readonly ImportedPowerPack[] = importedPowerPacks): value is AssetPackId {
-  return typeof value === "string" && (ASSET_PACKS.some((pack) => pack.id === value) || Boolean(importedPack(value, imported)));
+export function isAssetPackId(value: unknown, imported: readonly ImportedPowerPack[] = importedPowerPacks, systemPacks: readonly ImportedSystemPack[] = getImportedSystemPacks()): value is AssetPackId {
+  return typeof value === "string" && (ASSET_PACKS.some((pack) => pack.id === value) || Boolean(importedPack(value, imported)) || systemPacks.some((pack) => pack.id === value));
 }
 
 export function isAssetPackScope(value: unknown): value is AssetPackScope {
   return typeof value === "string" && (ASSET_PACK_SCOPES as readonly string[]).includes(value);
 }
 
-export function isAssetPackForScope(value: unknown, scope: AssetPackScope, imported: readonly ImportedPowerPack[] = importedPowerPacks): value is AssetPackId {
+export function isAssetPackForScope(value: unknown, scope: AssetPackScope, imported: readonly ImportedPowerPack[] = importedPowerPacks, systemPacks: readonly ImportedSystemPack[] = getImportedSystemPacks()): value is AssetPackId {
   if (scope === "powers" && importedPack(value, imported)) return true;
+  if (scope === "system" && systemPacks.some((pack) => pack.id === value)) return true;
   const pack = (ASSET_PACKS as readonly AssetPackDefinition[]).find((pack) => pack.id === value);
   return Boolean(pack && (pack.scopes ?? ["system", "interface"]).includes(scope));
 }
@@ -202,6 +207,7 @@ export function isAssetPackForScope(value: unknown, scope: AssetPackScope, impor
 /** Packs proposés pour un réglage (les packs Pouvoir importés suivent les packs intégrés). */
 export function assetPacksForScope(scope: AssetPackScope, imported: readonly ImportedPowerPack[] = importedPowerPacks): Array<AssetPackDefinition & { id: AssetPackId }> {
   const builtin = ASSET_PACKS.filter((pack) => isAssetPackForScope(pack.id, scope, imported));
+  if (scope === "system") return [...builtin, ...getImportedSystemPacks()];
   return scope === "powers" ? [...builtin, ...imported] : builtin;
 }
 
@@ -228,6 +234,12 @@ export function assetPackUrl(path: string, pack: AssetPackId, scope: AssetPackSc
     const imported = importedPack(pack);
     if (imported) return (id && imported.art[id]?.url) || path;
     return path.replace(pattern, "/assets/power-cards/packs/" + pack + "/$1.webp");
+  }
+  if (scope === "system" && isImportedSystemPackId(pack)) {
+    const [, key, variant = ""] = /^\/assets\/njambo\/([a-z]+\/[a-z0-9-]+?)(-64|-128|-256)?\.webp$/.exec(path) ?? [];
+    if (!isSystemAssetKey(key)) return path;
+    const base = getImportedSystemPacks().find(({ id }) => id === pack)?.assets[key];
+    return base ? `${base}${variant}.webp` : path;
   }
   return path.replace(pattern, `/assets/njambo/packs/${pack}/$1/`);
 }
@@ -265,15 +277,13 @@ export function resolveAssetUrl(path: string, selection: Partial<AssetPackSelect
   return path;
 }
 
-/* Netteté en petite taille : les vignettes 64 px (et 128 px pour les assets
-   système) sont agrandies sur les écrans de téléphone (densité 2 à 3). On sert
-   la déclinaison supérieure, présente dans tous les packs ; next/image la
-   réduit ensuite à la taille réellement affichée. */
-const CRISP_SYSTEM = /^(\/assets\/njambo\/(?:packs\/[a-z0-9-]+\/)?(?:economy|tickets|books|ranks)\/[a-z0-9-]+)-(?:64|128)\.webp$/;
+/* 128 px couvrent les petits emplacements sur un écran dense. Les visuels
+   plus grands demandent explicitement 256 px ou le fichier complet. */
+const CRISP_SYSTEM = /^(\/assets\/njambo\/(?:packs\/[a-z0-9-]+\/)?(?:economy|tickets|books|ranks)\/[a-z0-9-]+)-64\.webp$/;
 const CRISP_INTERFACE = /^(\/assets\/njambo\/(?:packs\/[a-z0-9-]+\/)?ui\/(?:icons|buttons)\/[a-z0-9-]+)-64\.webp$/;
 
 export function crispAssetUrl(path: string): string {
-  if (CRISP_SYSTEM.test(path)) return path.replace(CRISP_SYSTEM, "$1-256.webp");
+  if (CRISP_SYSTEM.test(path)) return path.replace(CRISP_SYSTEM, "$1-128.webp");
   if (CRISP_INTERFACE.test(path)) return path.replace(CRISP_INTERFACE, "$1-128.webp");
   return path;
 }

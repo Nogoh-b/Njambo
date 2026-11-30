@@ -10,6 +10,7 @@ import {
 import { claimAcademyRewardHandler, saveAcademyRewardsHandler } from "../../functions/src/academyCommands";
 import { saveAudioConfigHandler } from "../../functions/src/audioCommands";
 import { deletePowerPackHandler, savePowerPackHandler } from "../../functions/src/powerPackCommands";
+import { deleteSystemPackHandler, saveSystemPackHandler } from "../../functions/src/systemPackCommands";
 import {
   buyBoosterBookHandler,
   buyDailyGridSlotHandler,
@@ -73,8 +74,10 @@ import {
   listCosmeticsHandler,
   saveCosmeticHandler,
   saveCosmeticDefaultsHandler,
+  saveCosmeticIdentityConfigHandler,
   saveAssetPackHandler,
   savePowerBorderHandler,
+  saveCardFaceHandler,
   getCosmeticCollectionHandler,
   equipCosmeticHandler,
 } from "../../functions/src/cosmeticCommands";
@@ -228,10 +231,14 @@ export const commands: Record<string, Handler> = {
   listCosmetics: listCosmeticsHandler,
   saveCosmetic: saveCosmeticHandler,
   saveCosmeticDefaults: saveCosmeticDefaultsHandler,
+  saveCosmeticIdentityConfig: saveCosmeticIdentityConfigHandler,
   saveAssetPack: saveAssetPackHandler,
   savePowerBorder: savePowerBorderHandler,
+  saveCardFace: saveCardFaceHandler,
   savePowerPack: savePowerPackHandler,
   deletePowerPack: deletePowerPackHandler,
+  saveSystemPack: saveSystemPackHandler,
+  deleteSystemPack: deleteSystemPackHandler,
   getCosmeticCollection: getCosmeticCollectionHandler,
   equipCosmetic: equipCosmeticHandler,
   listCampaigns: listCampaignsHandler,

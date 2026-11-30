@@ -12,6 +12,7 @@ export const SHOP_CURRENCIES: readonly ShopCurrency[] = ["cauris", "nkap", "xaf"
 
 export const SHOP_OFFER_TYPES: readonly OfferType[] = [
   "power_card",
+  "cosmetic",
   "element_pack",
   "cauris_pack",
   "nkap_conversion",
@@ -188,6 +189,10 @@ export function validateShopOffer(raw: unknown): string | null {
     const cardReward = source.rewards.find((r) => r && typeof r === "object" && (r as Record<string, unknown>).type === "card");
     if (!cardReward) return "Une offre Carte Pouvoir doit inclure une Carte Pouvoir en récompense.";
   }
+  if (source.type === "cosmetic") {
+    const cosmeticReward = source.rewards.find((r) => r && typeof r === "object" && (r as Record<string, unknown>).type === "cosmetic");
+    if (!cosmeticReward) return "Une offre Cosmétique doit inclure un Cosmétique en récompense.";
+  }
   return null;
 }
 
@@ -222,5 +227,11 @@ export function normalizeShopOffer(raw: OfferDefinition, prevRevision = 0): Offe
 /** Retourne l'identifiant de Carte Pouvoir principale d'une offre si elle expose une carte. */
 export function primaryPowerCardReward(offer: Pick<OfferDefinition, "type" | "rewards">): Extract<Reward, { type: "card" }> | null {
   const found = offer.rewards.find((r): r is Extract<Reward, { type: "card" }> => r.type === "card");
+  return found ?? null;
+}
+
+/** Retourne le cosmétique principal d'une offre si elle expose un cosmétique. */
+export function primaryCosmeticReward(offer: Pick<OfferDefinition, "type" | "rewards">): Extract<Reward, { type: "cosmetic" }> | null {
+  const found = offer.rewards.find((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic");
   return found ?? null;
 }

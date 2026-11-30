@@ -7,10 +7,11 @@
 
 import { GAME_CONFIG } from "../../config/gameConfig";
 import { POWER_CARDS_BY_ID } from "../../config/powerCards";
-import { getPowerModule, powerScriptOf } from "../../config/powers";
+import { getPowerModule, listPowerModules, powerScriptOf } from "../../config/powers";
+import { powerDrawPool } from "../power/draw";
 import { buildDeck } from "../deck";
 import { depositToss } from "../depositToss";
-import { lastCardDoubles, legalCards, trickWinner } from "../rules";
+import { lastCardDoubles, legalCards, nextTrickSeat, trickWinner } from "../rules";
 import type { PowerStateAdapter } from "../power/adapter";
 import { pushPowerHistory, revealedHandsOf, runPowerActivation, type PowerHistoryEntry } from "../power/activate";
 import { bluffHand } from "../power/bluff";
@@ -84,6 +85,7 @@ export class AcademyTable {
   private trickNo = 1;
   private leader: number;
   private turnIdx: number;
+  private turnDirection: 1 | -1 = 1;
   private trickPlays: TrickPlay[] = [];
   private dominantIdx: number | null = null;
   private pot = 0;
@@ -195,6 +197,7 @@ export class AcademyTable {
       trickPlays: [...this.trickPlays],
       leaderIdx: this.leader,
       turnIdx: this.turnIdx,
+      turnDirection: this.turnDirection,
       pot: this.pot,
       dominantIdx: this.dominantIdx,
       banner: "",
@@ -373,7 +376,8 @@ export class AcademyTable {
       this.effects = rewards.effects;
       this.phase = "trickEnd";
     } else {
-      this.turnIdx = (seat + 1) % players.length;
+      this.turnIdx = nextTrickSeat(seat, players.length, this.turnDirection, (candidate) =>
+        !this.trickPlays.some((play) => play.playerIdx === candidate));
     }
     return { playerIdx: seat, cardIdx, card };
   }
@@ -397,11 +401,16 @@ export class AcademyTable {
     const def = POWER_CARDS_BY_ID[cardId];
     if (!def) return { ok: false, message: "Carte inconnue." };
     if (def.disabled) return { ok: false, message: "Cette carte est temporairement désactivée." };
-    if (!(this.players[seat].equippedPowers ?? []).includes(cardId)) return { ok: false, message: "Carte non équipée." };
+    const player = this.players[seat];
+    const isTemporary = player.temporaryPowers?.includes(cardId) ?? false;
+    if (!isTemporary && !player.equippedPowers?.includes(cardId)) return { ok: false, message: "Carte non équipée." };
     const script = powerScriptOf(cardId);
     const targets = resolveTargets(script.target, { activatedBy: seat, playerCount: this.players.length, requested: requestedTarget });
     const choices = this.choicesFor(script, seat, choose);
-    const ctx = { state: this.state(), activatedBy: seat, targets, deck: this.deck, maxValue: this.cfg.ranks.max, choices };
+    const ctx = {
+      state: this.state(), activatedBy: seat, targets, deck: this.deck, maxValue: this.cfg.ranks.max, choices,
+      drawPool: powerDrawPool(listPowerModules()), randomIndex: () => 0,
+    };
     const refusal = canActivatePower(script, ctx);
     if (refusal) return { ok: false, message: refusal };
 
@@ -433,14 +442,17 @@ export class AcademyTable {
       ...(blockedBy && outcome.blockMode === "reflect" ? { reflectedByCardId: blockedBy.cardId } : {}),
       ...(outcome.echoOfCardId ? { echoOfCardId: outcome.echoOfCardId } : {}),
       bluffedByCardId: seat === 0 ? undefined : bluffedByCardId,
-      consumedCardIds: consumed ? [cardId] : [],
-      resolved: outcome.resolved,
+      consumedCardIds: consumed && !isTemporary ? [cardId] : [],
+      resolved: seat !== 0 && outcome.resolved?.drawnPowerIds
+        ? { ...outcome.resolved, drawnPowerIds: undefined }
+        : outcome.resolved,
       scriptVersion: 1,
       ...(choices ? { choices } : {}),
       ...revealed,
     };
     this.players = this.players.map((player, index) => (index === seat
-      ? { ...player, powerActivations: [...(player.powerActivations ?? []), activation] }
+      ? { ...player, powerActivations: [...(player.powerActivations ?? []), activation],
+        temporaryPowers: consumed && isTemporary ? player.temporaryPowers?.filter((id) => id !== cardId) : player.temporaryPowers }
       : player));
     return { ok: true, activation, secret: Boolean(outcome.script.secret && seat !== 0) };
   }
@@ -454,6 +466,10 @@ export class AcademyTable {
       setDeck: (deck) => { this.deck = deck; },
       setHand: (seat, hand) => {
         this.players = this.players.map((player, index) => (index === seat ? { ...player, hand } : player));
+      },
+      setTurnDirection: (direction) => { this.turnDirection = direction; },
+      setTemporaryPowers: (seat, temporaryPowers) => {
+        this.players = this.players.map((player, index) => index === seat ? { ...player, temporaryPowers } : player);
       },
       addPot: (amount) => { this.pot += amount; },
       multiplyPot: (factor) => { this.pot *= factor; },

@@ -2,10 +2,11 @@
 
 /* Appels typés de la console admin (commandes du back VPS) + upload d'images. */
 
-import type { CosmeticDefinition, DefaultCosmeticsConfig, EventLifecycle, EventValidationIssue, EventVersion, SeasonDefinition } from "@/domain";
+import type { CosmeticDefinition, CosmeticIdentityConfig, DefaultCosmeticsConfig, EventLifecycle, EventValidationIssue, EventVersion, SeasonDefinition } from "@/domain";
 import { BACKEND_URL, BackendError, callBackend } from "@/lib/backend";
 import type { EventLeaderboardData } from "@/hooks/useEventLeaderboard";
 import { auth } from "@/lib/authClient";
+import type { ImportedSystemPack, ImportedSystemPackId, SystemAssetKey, SystemPackDetails } from "@/domain/systemAssetPacks";
 import type { AiContext, AiMessage, AiModule, AiProviderId, AiSettings, ProviderCapabilities } from "../../server/src/ai/types";
 
 export interface AdminEventSummary {
@@ -168,8 +169,10 @@ export const adminApi = {
   createCampaign: (input: { title: string; body: string; audience: string; eventId?: string; sendAt?: number | null }) =>
     call<{ campaignId: string; sendAt: number }>("createCampaign", input),
   cancelCampaign: (campaignId: string) => call<{ campaignId: string }>("cancelCampaign", { campaignId }),
-  cosmetics: () => call<{ cosmetics: CosmeticDefinition[]; defaults?: DefaultCosmeticsConfig }>("listCosmetics"),
+  cosmetics: () => call<{ cosmetics: CosmeticDefinition[]; defaults?: DefaultCosmeticsConfig; identityConfig?: CosmeticIdentityConfig }>("listCosmetics"),
   saveCosmetic: (cosmetic: CosmeticDefinition) => call<{ cosmetic: CosmeticDefinition }>("saveCosmetic", { cosmetic }),
+  saveCosmeticIdentityConfig: (config: CosmeticIdentityConfig) =>
+    call<{ identityConfig: CosmeticIdentityConfig }>("saveCosmeticIdentityConfig", { config }),
   saveCosmeticDefaults: (defaults: {
     cardBack?: { cosmeticId?: string | null; imageUrl?: string | null; name?: string | null } | null;
     handArc?: { cosmeticId?: string | null; imageUrl?: string | null; name?: string | null } | null;
@@ -177,8 +180,12 @@ export const adminApi = {
   }) =>
     call<{ defaults: DefaultCosmeticsConfig }>("saveCosmeticDefaults", { defaults }),
   saveAssetPack: (pack: string, scope: "system" | "interface" | "powers") => call<{ pack: string; scope: string }>("saveAssetPack", { pack, scope }),
+  saveSystemPack: (pack: SystemPackDetails & { id?: ImportedSystemPackId }) => call<{ pack: ImportedSystemPack }>("saveSystemPack", { pack }),
+  deleteSystemPack: (packId: ImportedSystemPackId) => call<{ packId: ImportedSystemPackId }>("deleteSystemPack", { packId }),
   savePowerBorder: (config: import("@/domain/powerBorders").PowerBorderConfig) =>
     call<{ powerBorder: import("@/domain/powerBorders").PowerBorderConfig }>("savePowerBorder", { ...config }),
+  saveCardFace: (config: import("@/domain/cardFaces").CardFaceConfig) =>
+    call<{ cardFace: import("@/domain/cardFaces").CardFaceConfig }>("saveCardFace", { ...config }),
   savePowerPack: (pack: { id?: string; name: string; description: string; portrait: boolean }) =>
     call<{ pack: import("@/domain/assetPacks").ImportedPowerPack }>("savePowerPack", { pack }),
   deletePowerPack: (packId: string) => call<{ packId: string }>("deletePowerPack", { packId }),
@@ -326,18 +333,34 @@ export async function uploadPowerPackArt(packId: string, card: string, image: Bl
 }
 
 export async function uploadPowerPackArchive(archive: Blob, idempotencyKey: string) {
+  return uploadPackFile<{ pack: import("@/domain/assetPacks").ImportedPowerPack }>("/admin/power-pack-import", archive, idempotencyKey);
+}
+
+export function uploadSystemPackArchive(archive: Blob, idempotencyKey: string) {
+  return uploadPackFile<{ pack: ImportedSystemPack }>("/admin/system-pack-import", archive, idempotencyKey);
+}
+
+export function uploadSystemPackAsset(pack: ImportedSystemPackId, asset: SystemAssetKey, image: Blob) {
+  return uploadPackFile<{ pack: ImportedSystemPack }>(`/admin/system-pack-asset?${new URLSearchParams({ pack, asset })}`, image);
+}
+
+async function uploadPackFile<T>(path: string, file: Blob, idempotencyKey?: string): Promise<T> {
   const user = auth.currentUser;
   if (!user) throw new BackendError("unauthenticated", "AUTH_REQUIRED");
-  const send = async (refresh: boolean) => fetch(`${BACKEND_URL}/admin/power-pack-import`, {
+  const send = async (refresh: boolean) => fetch(`${BACKEND_URL}${path}`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${await user.getIdToken(refresh)}`, "Content-Type": "application/zip", "Idempotency-Key": idempotencyKey },
-    body: archive,
+    headers: {
+      Authorization: `Bearer ${await user.getIdToken(refresh)}`,
+      "Content-Type": file.type || "application/octet-stream",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
+    body: file,
   });
   let response = await send(false);
   if (response.status === 401) response = await send(true);
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new BackendError(body.code ?? "internal", body.message ?? `HTTP_${response.status}`);
-  return body as { pack: import("@/domain/assetPacks").ImportedPowerPack };
+  return body as T;
 }
 
 export async function uploadAudio(
@@ -390,6 +413,7 @@ const ERROR_LABELS: Record<string, string> = {
   WORKING_COPY_TOO_LARGE: "Tes modifications non enregistrées sont trop longues pour être jointes : enregistre le brouillon d'abord.",
   NOTHING_TO_CONTINUE: "L'assistant n'a rien à poursuivre : écris-lui.",
   COSMETIC_NOT_FOUND: "Cosmétique introuvable.",
+  CARD_FACE_UNKNOWN: "Style de face de carte inconnu.",
   ANIM_MOTIF_MOMENT_CONFLICT: "Un moment du jeu utilise ce modèle : cette version ne lui convient plus (départ, arrivée ou durée). Change d'abord l'attribution des moments.",
   GAME_MOMENTS_INVALID: "L'attribution des moments contient des erreurs.",
   INVALID_MOTIFID: "Identifiant du modèle : 3 à 48 caractères a-z, 0-9 ou _.",
@@ -414,6 +438,11 @@ const ERROR_LABELS: Record<string, string> = {
   POWER_PACK_ACTIVE: "Activez un autre pack avant de supprimer celui-ci.",
   POWER_PACK_FORMAT_LOCKED: "Le format est verrouillé dès qu’une illustration a été importée.",
   POWER_PACK_NAME_INVALID: "Indiquez un nom de pack de 2 à 40 caractères.",
+  SYSTEM_PACK_UNKNOWN: "Ce pack système est introuvable.",
+  SYSTEM_PACK_ACTIVE: "Activez un autre pack système avant de supprimer celui-ci.",
+  SYSTEM_PACK_LIMIT_REACHED: "La limite de packs système importés est atteinte.",
+  SYSTEM_PACK_DESCRIPTION_TOO_LONG: "La description du pack dépasse 160 caractères.",
+  SYSTEM_ASSET_UNKNOWN: "Cet asset système est introuvable.",
   INVALID_EVENTID: "Identifiant invalide (a-z, 0-9, _ ; 3 à 64 caractères).",
   EVENT_REQUIRED_FOR_AUDIENCE: "Choisis un événement pour cibler ses participants.",
   CAMPAIGN_NOT_SCHEDULED: "Cette campagne n’est plus en attente.",

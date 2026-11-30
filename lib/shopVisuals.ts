@@ -19,6 +19,7 @@ export const BOOSTER_RARITY_LABELS: Record<string, string> = {
 
 export const OFFER_KIND_LABELS: Record<OfferDefinition["type"], string> = {
   power_card: "Carte Pouvoir",
+  cosmetic: "Cosmétique",
   cauris_pack: "Cauris",
   nkap_conversion: "Nkap",
   energy_pass: "Énergie",
@@ -152,6 +153,12 @@ export function offerDeliverySummary(offer: OfferDefinition): {
     return {
       storedInCollection: false,
       label: "Débloquée immédiatement dans ta collection permanente de Cartes Pouvoir.",
+    };
+  }
+  if (offer.type === "cosmetic") {
+    return {
+      storedInCollection: false,
+      label: "Débloqué immédiatement dans Mon identité (Cosmétiques) — active-le quand tu veux !",
     };
   }
   if (offer.id.startsWith("booster_")) {

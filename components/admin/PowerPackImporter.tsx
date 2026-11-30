@@ -8,7 +8,7 @@ import { CODE_POWER_MODULES } from "@/config/powers";
 import { useAssetPackSync } from "@/hooks/useAssetPackSync";
 import { setAssetPacks, setImportedPacks } from "@/lib/assetPack";
 import { generateSecureId } from "@/lib/cryptoUtils";
-import { cardIdFromFileName, POWER_PACK_ARCHIVE_LIMIT, readPowerPackArchive, type PowerPackArchiveDetails, type PowerPackImage } from "@/lib/powerPackArchive";
+import { cardIdFromFileName, powerPackArchiveImageBudget, POWER_PACK_ARCHIVE_LIMIT, readPowerPackArchive, type PowerPackArchiveDetails, type PowerPackImage } from "@/lib/powerPackArchive";
 import { adminApi, adminErrorText, uploadPowerPackArchive, uploadPowerPackArt } from "./adminApi";
 import { adminHref, powerPackHref } from "./adminRoutes";
 import { exportPowerPack, optimizePowerPackImage, powerPackOriginal, powerPackZip } from "./powerPackImages";
@@ -108,11 +108,12 @@ function PackList({ active, packs }: { active: AssetPackId; packs: readonly Impo
         const signature = JSON.stringify(value);
         if (retry.current?.signature !== signature) {
           const images: PowerPackImage[] = [];
+          const budget = powerPackArchiveImageBudget(archive.images.length);
           for (const { card, data } of archive.images) {
             setBusy(`Optimisation ${images.length + 1}/${archive.images.length} · ${cardName(card)}`);
             try {
               const isWebp = new TextDecoder().decode(data.subarray(8, 12)) === "WEBP";
-              const blob = await optimizePowerPackImage(new Blob([Uint8Array.from(data)], { type: isWebp ? "image/webp" : "" }), value.portrait);
+              const blob = await optimizePowerPackImage(new Blob([Uint8Array.from(data)], { type: isWebp ? "image/webp" : "" }), value.portrait, budget);
               images.push({ card, data: new Uint8Array(await blob.arrayBuffer()) });
             } catch (error) {
               throw new Error(`${cardName(card)} – ${adminErrorText(error)}`);

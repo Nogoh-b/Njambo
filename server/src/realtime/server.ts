@@ -16,6 +16,12 @@ const WHERE_OPS: WhereOp[] = ["==", "<", "<=", ">", ">=", "array-contains"];
 const MAX_SUBSCRIPTIONS = 100;
 const AUTH_TIMEOUT_MS = 10_000;
 
+function reportSocketError(error: NodeJS.ErrnoException) {
+  if (error.code !== "ECONNRESET" && error.code !== "EPIPE") {
+    console.warn("realtime socket error", error);
+  }
+}
+
 function validateTarget(raw: unknown): SubscribeTarget | null {
   if (!raw || typeof raw !== "object") return null;
   const target = raw as SubscribeTarget;
@@ -55,9 +61,22 @@ function wireDoc(snapshot: DocumentSnapshot): WireDoc {
 }
 
 export function attachRealtime(httpServer: HttpServer) {
+  // Node stops handling TCP errors once it hands the connection to the upgrade listener.
+  httpServer.on("upgrade", (_request, socket) => {
+    socket.on("error", (error) => {
+      reportSocketError(error);
+      socket.destroy();
+    });
+  });
+
   const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
 
   wss.on("connection", (socket: WebSocket) => {
+    socket.on("error", (error) => {
+      reportSocketError(error);
+      socket.terminate();
+    });
+
     let auth: AuthInfo | null = null;
     const subscriptions = new Map<number, () => void>();
 

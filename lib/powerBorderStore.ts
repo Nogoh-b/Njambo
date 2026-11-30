@@ -17,9 +17,12 @@ import {
 const STORAGE_KEY = "njambo-power-border";
 const PLAYER_PARTICLES_KEY = "njambo-player-card-particles";
 
+let globalConfig: PowerBorderConfig = DEFAULT_POWER_BORDER_CONFIG;
+let playerOverride: PowerBorderConfig | null = null;
 let current: PowerBorderConfig = DEFAULT_POWER_BORDER_CONFIG;
 let playerParticlesEnabled = true;
 const listeners = new Set<() => void>();
+const globalListeners = new Set<() => void>();
 const playerListeners = new Set<() => void>();
 let started = false;
 
@@ -30,6 +33,13 @@ function sameConfig(a: PowerBorderConfig, b: PowerBorderConfig): boolean {
     a.onPortrait === b.onPortrait &&
     a.textLayout === b.textLayout
   );
+}
+
+function recomputeCurrent(): void {
+  const next = playerOverride ?? globalConfig;
+  if (sameConfig(current, next)) return;
+  current = next;
+  listeners.forEach((listener) => listener());
 }
 
 function readStored(): PowerBorderConfig | null {
@@ -56,14 +66,18 @@ function start() {
   if (started || typeof window === "undefined") return;
   started = true;
   const cached = readStored();
-  if (cached) current = cached;
+  if (cached) {
+    globalConfig = cached;
+    current = playerOverride ?? globalConfig;
+  }
   playerParticlesEnabled = readStoredPlayerParticles();
   window.addEventListener("storage", (event) => {
     if (event.key === STORAGE_KEY) {
       const next = readStored() ?? DEFAULT_POWER_BORDER_CONFIG;
-      if (sameConfig(current, next)) return;
-      current = next;
-      listeners.forEach((listener) => listener());
+      if (sameConfig(globalConfig, next)) return;
+      globalConfig = next;
+      globalListeners.forEach((listener) => listener());
+      recomputeCurrent();
     } else if (event.key === PLAYER_PARTICLES_KEY) {
       const next = readStoredPlayerParticles();
       if (next === playerParticlesEnabled) return;
@@ -79,8 +93,12 @@ export function getPowerBorderConfig(): PowerBorderConfig {
   return current;
 }
 
+export function getGlobalPowerBorderConfig(): PowerBorderConfig {
+  return globalConfig;
+}
+
 export function setPowerBorderConfig(next: Partial<PowerBorderConfig>, persist = true): void {
-  const merged = readPowerBorderConfig({ ...current, ...next });
+  const merged = readPowerBorderConfig({ ...globalConfig, ...next });
   if (persist && typeof window !== "undefined") {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
@@ -88,9 +106,24 @@ export function setPowerBorderConfig(next: Partial<PowerBorderConfig>, persist =
       /* stockage indisponible (navigation privée / quota) */
     }
   }
-  if (sameConfig(current, merged)) return;
-  current = merged;
-  listeners.forEach((listener) => listener());
+  if (!sameConfig(globalConfig, merged)) {
+    globalConfig = merged;
+    globalListeners.forEach((listener) => listener());
+  }
+  recomputeCurrent();
+}
+
+/** Surcharge personnelle équipée par le joueur (null = retour au réglage global admin). */
+export function setPlayerPowerBorderOverride(next: PowerBorderConfig | null): void {
+  const normalized = next ? readPowerBorderConfig(next) : null;
+  if (
+    (playerOverride === null && normalized === null) ||
+    (playerOverride !== null && normalized !== null && sameConfig(playerOverride, normalized))
+  ) {
+    return;
+  }
+  playerOverride = normalized;
+  recomputeCurrent();
 }
 
 /** Applique le document `runtime_config/asset_pack` reçu du serveur. */
@@ -106,8 +139,21 @@ function subscribe(listener: () => void) {
   };
 }
 
+function subscribeGlobal(listener: () => void) {
+  globalListeners.add(listener);
+  start();
+  return () => {
+    globalListeners.delete(listener);
+  };
+}
+
 export function usePowerBorderConfig(): PowerBorderConfig {
   return useSyncExternalStore(subscribe, getPowerBorderConfig, () => DEFAULT_POWER_BORDER_CONFIG);
+}
+
+/** Réglage global admin (utilisé dans PowerBorderPanel). */
+export function useGlobalPowerBorderConfig(): PowerBorderConfig {
+  return useSyncExternalStore(subscribeGlobal, getGlobalPowerBorderConfig, () => DEFAULT_POWER_BORDER_CONFIG);
 }
 
 /* ── Préférence locale du joueur : activer / désactiver les particules des cartes ── */

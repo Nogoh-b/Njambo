@@ -3,13 +3,13 @@ import { eventDetailManifest, menuManifest, sceneManifest } from "../lib/assets/
 
 it("précharge le décor, les boss et les récompenses avant le parcours", () => {
   const manifest = eventDetailManifest({ imageUrl: "https://assets.example/event.webp", stages: [{ boss: { avatarUrl: "https://assets.example/boss.webp" }, reward: [{ type: "nkap", amount: 100 }] }] });
-  expect(manifest.critical.map((asset) => asset.url)).toEqual(expect.arrayContaining(["https://assets.example/event.webp", "https://assets.example/boss.webp", "/assets/njambo/economy/nkap-stack-256.webp"]));
+  expect(manifest.critical.map((asset) => asset.url)).toEqual(expect.arrayContaining(["https://assets.example/event.webp", "https://assets.example/boss.webp", "/assets/njambo/economy/nkap-stack-128.webp"]));
 });
 
 it("déclare les manifestes critiques de l'accueil, de la boutique, des mini-jeux et du hub Jouer", () => {
   expect(menuManifest().critical.map((a) => a.url)).toEqual(expect.arrayContaining([
     "/assets/njambo/ui/brand/njambo-mark-256.webp",
-    "/assets/njambo/economy/nkap-stack-64.webp",
+    "/assets/njambo/economy/nkap-stack-128.webp",
     "/assets/njambo/economy/loyalty-wheel-128.webp",
   ]));
   expect(sceneManifest("shop").critical.map((a) => a.url)).toEqual(expect.arrayContaining([
@@ -21,7 +21,7 @@ it("déclare les manifestes critiques de l'accueil, de la boutique, des mini-jeu
     "/assets/njambo/tickets/ticket-bronze-128.webp",
   ]));
   expect(sceneManifest("play").critical.map((a) => a.url)).toEqual(expect.arrayContaining([
-    "/assets/njambo/ui/icons/bot-64.webp",
+    "/assets/njambo/ui/icons/bot-128.webp",
     "/assets/njambo/books/card-back-128.webp",
   ]));
 });

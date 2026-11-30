@@ -9,9 +9,16 @@ import {
   checkInstantWin,
   lastCardDoubles,
   legalCards,
+  nextTrickSeat,
   trickWinner,
 } from "@/engine/rules";
 import { botChooseCard } from "@/engine/bot";
+import {
+  botPowerActivationChance,
+  botPowerTargetCount,
+  isBotPlayablePower,
+  selectBotPowerLoadout,
+} from "@/engine/botPowers";
 import { canActivatePower } from "@/engine/power/canActivate";
 import { pushPowerHistory, revealedHandsOf, runPowerActivation, type PowerHistoryEntry } from "@/engine/power/activate";
 import { bluffHand } from "@/engine/power/bluff";
@@ -23,7 +30,8 @@ import {
 } from "@/engine/power/rewards";
 import type { PowerChoices, PowerStateAdapter } from "@/engine/power";
 import { POWER_CARDS_BY_ID } from "@/config/powerCards";
-import { getPowerModule, powerScriptOf } from "@/config/powers";
+import { getPowerModule, listPowerModules, powerScriptOf } from "@/config/powers";
+import { powerDrawPool } from "@/engine/power/draw";
 import { powerAnimationBudgetMs } from "@/engine/power/animBudget";
 import { DEV } from "@/config/devConfig";
 import { dealDurationMs, matchCountFor, seriesWinner } from "@/domain/gameplayConfig";
@@ -68,6 +76,7 @@ export class LocalGameSync implements GameSyncActions {
   private trickNo = 1;
   private leader = 0;
   private turnIdx = 0;
+  private turnDirection: 1 | -1 = 1;
   private trickPlays: TrickPlay[] = [];
   private pot = 0;
   private dominantIdx: number | null = null;
@@ -84,7 +93,8 @@ export class LocalGameSync implements GameSyncActions {
   private powerRuntime = new PowerRuntimeState();
   /** Pouvoirs joués pendant la manche (Écho du Tam-tam). */
   private powerHistory: PowerHistoryEntry[] = [];
-  private botPowerUsed = new Set<number>();
+  /** Graine incrémentée à chaque nouvelle partie/donne pour varier les cartes IA. */
+  private roundSeed = 0;
   /** Animations actives (TableScreen) : cadence la pause après le pouvoir d'un bot. */
   private motionEnabled = true;
 
@@ -101,6 +111,10 @@ export class LocalGameSync implements GameSyncActions {
         const ps = this.players.map((p) => ({ ...p }));
         if (ps[seat]) ps[seat].hand = hand;
         this.players = ps;
+      },
+      setTurnDirection: (direction) => { this.turnDirection = direction; },
+      setTemporaryPowers: (seat, temporaryPowers) => {
+        this.players = this.players.map((player, index) => index === seat ? { ...player, temporaryPowers } : player);
       },
       addPot: (amount) => {
         this.pot += amount;
@@ -218,13 +232,20 @@ export class LocalGameSync implements GameSyncActions {
 
   /* ═══════════════ Logique de jeu ═══════════════ */
 
-  private botPowerLoadout(playerIdx: number): PowerCardId[] {
-    const difficulty = this.opts.difficulty ?? "normal";
-    if (playerIdx === 0 || difficulty === "easy" || this.opts.cfg.maxEquippedPowers === 0) return [];
-    const normal: PowerCardId[] = ["tambour_appel", "feu_camp", "coupe_circuit"];
-    const hard: PowerCardId[] = ["eclair_mfoundi", "filet_pecheur", "cauris_chanceux", "feu_camp"];
-    const pool = difficulty === "hard" ? hard : normal;
-    return [pool[playerIdx % pool.length]];
+  private botPowerLoadout(playerIdx: number, humanEquippedCount: number): PowerCardId[] {
+    if (playerIdx === 0) return [];
+    const targetCount = botPowerTargetCount(humanEquippedCount, this.opts.cfg.maxEquippedPowers);
+    if (targetCount === 0) return [];
+    const availableCards = listPowerModules()
+      .filter(isBotPlayablePower)
+      .map((mod) => mod.def.id);
+    return selectBotPowerLoadout({
+      count: targetCount,
+      difficulty: this.opts.difficulty ?? "normal",
+      seatIndex: playerIdx,
+      availableCards,
+      seed: this.roundSeed,
+    });
   }
 
   private dealRound(basePlayers: Player[], leaderIdx: number, continuing = false) {
@@ -232,12 +253,19 @@ export class LocalGameSync implements GameSyncActions {
     // Annuler tout timer/distribution/pli précédent (évite un double deal ou bot résiduel)
     this.stopAllTimers();
     const { cfg, mise } = this.opts;
+    if (!continuing) this.roundSeed += 1;
+    const humanEquippedCount = (basePlayers.find((p) => p.isYou)?.equippedPowers ?? []).length;
     const ps: Player[] = basePlayers.map((p, index) => ({
       ...p,
       hand: [],
       deposit: [],
       powerActivations: continuing ? p.powerActivations : [],
-      equippedPowers: p.isYou ? p.equippedPowers : this.botPowerLoadout(index),
+      temporaryPowers: [],
+      equippedPowers: p.isYou
+        ? p.equippedPowers
+        : continuing && p.equippedPowers
+          ? p.equippedPowers
+          : this.botPowerLoadout(index, humanEquippedCount),
     }));
     if (!continuing) ps.forEach((p) => (p.balance -= mise));
     const deck = shuffle(buildDeck(cfg));
@@ -252,8 +280,8 @@ export class LocalGameSync implements GameSyncActions {
     this.deck = deck; // Garder la pioche restante pour Vent du Nord
     this.activePowerEffects = [];
     this.powerRuntime.reset();
+    this.turnDirection = 1;
     this.powerHistory = [];
-    if (!continuing) this.botPowerUsed.clear();
     this.botAfterPlayUntil = 0;
     this.leader = leaderIdx;
     this.phase = "dealing";
@@ -325,7 +353,7 @@ export class LocalGameSync implements GameSyncActions {
 
     // Vérifier que la carte est équipée
     const equipped = me.equippedPowers ?? [];
-    if (!equipped.includes(cardId)) return;
+    if (!equipped.includes(cardId) && !me.temporaryPowers?.includes(cardId)) return;
 
     // Vérifier qu'elle n'est pas déjà utilisée (bypass en dev : usage illimité)
     const activations = me.powerActivations ?? [];
@@ -351,6 +379,7 @@ export class LocalGameSync implements GameSyncActions {
       if (activatedBy === 0) this.flashBanner("Cette carte est temporairement désactivée.", 2000);
       return false;
     }
+    const isTemporary = this.players[activatedBy]?.temporaryPowers?.includes(cardId) ?? false;
     const script = powerScriptOf(cardId);
     const targets = resolveTargets(script.target, {
       activatedBy,
@@ -363,6 +392,7 @@ export class LocalGameSync implements GameSyncActions {
       targets,
       deck: this.deck,
       maxValue: this.opts.cfg.ranks.max,
+      drawPool: powerDrawPool(listPowerModules()),
       choices,
     };
 
@@ -416,8 +446,10 @@ export class LocalGameSync implements GameSyncActions {
       ...(outcome.echoOfCardId ? { echoOfCardId: outcome.echoOfCardId } : {}),
       // Je suis l'attaquant : je ne sais pas que j'ai été trompé (même règle que le serveur).
       bluffedByCardId: activatedBy === 0 ? undefined : bluffedByCardId,
-      consumedCardIds: consumed ? [cardId] : [],
-      resolved: outcome.resolved,
+      consumedCardIds: consumed && !isTemporary ? [cardId] : [],
+      resolved: activatedBy !== 0 && outcome.resolved?.drawnPowerIds
+        ? { ...outcome.resolved, drawnPowerIds: undefined }
+        : outcome.resolved,
       scriptVersion: 1,
       ...revealed,
     };
@@ -425,6 +457,9 @@ export class LocalGameSync implements GameSyncActions {
     const ps = this.players.map((p) => ({ ...p }));
     if (!ps[activatedBy].powerActivations) ps[activatedBy].powerActivations = [];
     ps[activatedBy].powerActivations!.push(activation);
+    if (consumed && isTemporary) {
+      ps[activatedBy].temporaryPowers = ps[activatedBy].temporaryPowers?.filter((id) => id !== cardId);
+    }
     this.players = ps;
 
     // Activation secrète d'un bot (Masque du Bluffeur) : je ne la vois pas.
@@ -539,7 +574,8 @@ export class LocalGameSync implements GameSyncActions {
       // Leader courant en direct sur le pli : la couronne suit la carte dominante à chaque pose.
       const led = this.trickPlays[0].card.suit;
       this.dominantIdx = trickWinner(this.trickPlays, led);
-      this.turnIdx = (playerIdx + 1) % ps.length;
+      this.turnIdx = nextTrickSeat(playerIdx, ps.length, this.turnDirection, (seat) =>
+        !this.trickPlays.some((play) => play.playerIdx === seat));
       const afterPlay = this.botAfterPlayUntil - Date.now();
       if (afterPlay > 0) {
         this.phase = "trickEnd";
@@ -572,6 +608,7 @@ export class LocalGameSync implements GameSyncActions {
       trickPlays: [...this.trickPlays],
       leaderIdx: this.leader,
       turnIdx: this.turnIdx,
+      turnDirection: this.turnDirection,
       pot: this.pot,
       dominantIdx: this.dominantIdx,
       banner: "",
@@ -744,29 +781,38 @@ export class LocalGameSync implements GameSyncActions {
   private maybeUseBotPower(): number {
     const botIdx = this.turnIdx;
     const difficulty = this.opts.difficulty ?? "normal";
-    if (difficulty === "easy" || botIdx <= 0 || this.botPowerUsed.has(botIdx)) return 0;
-    const chance = difficulty === "hard" ? 0.72 : 0.36;
-    if (Math.random() > chance) return 0;
+    if (botIdx <= 0) return 0;
 
     const powers = this.players[botIdx]?.equippedPowers ?? [];
-    const cardId = powers.find((id) => !POWER_CARDS_BY_ID[id]?.disabled && !(this.players[botIdx].powerActivations ?? []).some((a) => a.cardId === id && a.used));
-    if (!cardId) return 0;
+    const unused = powers.filter(
+      (id) => !POWER_CARDS_BY_ID[id]?.disabled
+        && !(this.players[botIdx].powerActivations ?? []).some((a) => a.cardId === id && a.used),
+    );
+    if (unused.length === 0) return 0;
 
-    // Cible : si le script attend un choix de l'activateur, le bot tire un
-    // adversaire au hasard (l'humain n'est plus systématiquement visé).
-    const script = powerScriptOf(cardId);
-    let targetIdx: number | undefined;
-    if (script.target.count !== "none" && script.target.chooser !== "engine") {
-      const opponents = this.players.map((_, i) => i).filter((i) => i !== botIdx);
-      targetIdx = opponents[Math.floor(Math.random() * opponents.length)];
+    const chance = botPowerActivationChance(difficulty);
+    if (Math.random() > chance) return 0;
+
+    const start = (this.trickNo + botIdx) % unused.length;
+    const ordered = [...unused.slice(start), ...unused.slice(0, start)];
+
+    for (const cardId of ordered) {
+      // Cible : si le script attend un choix de l'activateur, le bot tire un
+      // adversaire au hasard (l'humain n'est plus systématiquement visé).
+      const script = powerScriptOf(cardId);
+      let targetIdx: number | undefined;
+      if (script.target.count !== "none" && script.target.chooser !== "engine") {
+        const opponents = this.players.map((_, i) => i).filter((i) => i !== botIdx);
+        targetIdx = opponents[Math.floor(Math.random() * opponents.length)];
+      }
+
+      const activated = this.activatePower(cardId, botIdx, targetIdx);
+      if (!activated) continue;
+      // Activation secrète : rien n'est montré, simple beat. Animations coupées : idem.
+      if (script.secret || !this.motionEnabled) return this.opts.cfg.anim.powerBeat;
+      return powerAnimationBudgetMs(script, this.opts.cfg.anim.powerMax);
     }
-
-    const activated = this.activatePower(cardId, botIdx, targetIdx);
-    if (!activated) return 0;
-    this.botPowerUsed.add(botIdx);
-    // Activation secrète : rien n'est montré, simple beat. Animations coupées : idem.
-    if (script.secret || !this.motionEnabled) return this.opts.cfg.anim.powerBeat;
-    return powerAnimationBudgetMs(script, this.opts.cfg.anim.powerMax);
+    return 0;
   }
 
   private scheduleBotTurn() {
@@ -841,6 +887,7 @@ export class LocalGameSync implements GameSyncActions {
       trickPlays: [...this.trickPlays],
       leaderIdx: this.leader,
       turnIdx: this.turnIdx,
+      turnDirection: this.turnDirection,
       pot: this.pot,
       dominantIdx: this.dominantIdx,
       banner: "",

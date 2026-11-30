@@ -16,6 +16,7 @@ import { attachRealtime } from "./realtime/server";
 import { mountUploads } from "./uploads";
 import { mountAudioUploads } from "./audioUploads";
 import { mountPowerPackUploads } from "./powerPackUploads";
+import { mountSystemPackUploads } from "./systemPackUploads";
 
 /* Charge server/.env s'il existe (DATABASE_URL, PORT, GOOGLE_APPLICATION_
    CREDENTIALS…). Les variables déjà présentes dans l'environnement priment —
@@ -46,6 +47,7 @@ mountAuthRoutes(app);
 mountUploads(app);
 mountAudioUploads(app);
 mountPowerPackUploads(app);
+mountSystemPackUploads(app);
 
 app.post("/api/:command", async (req, res) => {
   const handler = commands[req.params.command];

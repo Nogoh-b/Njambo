@@ -23,7 +23,7 @@
  */
 
 import type { ComponentType } from "react";
-import type { Card, GameState, PowerCardDef, PowerCardId } from "../../types/game";
+import type { Card, GameState, PowerCardDef, PowerCardId, PowerRarity, TurnDirection } from "../../types/game";
 import type { Choreography } from "./choreography";
 
 /**
@@ -75,7 +75,9 @@ export type PowerCondition =
   | { kind: "ledSuitKnown" }
   | { kind: "activatorLacksLedSuit" }
   /** Il reste au moins 2 plis : interdit au dernier pli, quand l'issue de la manche est déjà connue (Cauris Chanceux). */
-  | { kind: "notLastTrick" };
+  | { kind: "notLastTrick" }
+  | { kind: "atLeastThreePlayers" }
+  | { kind: "noTemporaryPowers" };
 
 /**
  * Tags DÉRIVÉS automatiquement d'un script (jamais écrits à la main) :
@@ -86,6 +88,9 @@ export type PowerCondition =
  * Un `grantShield` déclare quels tags il intercepte via `blocks`.
  */
 export type PowerScriptTag = "targeted" | "reveal" | "restrict" | "timer_attack";
+
+export type PowerDrawTier = "common" | "notable" | "chief";
+export interface PowerDrawCandidate { id: PowerCardId; rarity: PowerRarity }
 
 /** Volet MOTEUR d'une étape — mutations appliquées atomiquement (host/local). */
 export type PowerOp =
@@ -147,7 +152,9 @@ export type PowerOp =
    *  celui de l'écho) ; les cartes à clic et les activations secrètes ne se copient pas. */
   | { op: "echoLastPower" }
   /** Oracle des Cauris : le lanceur voit les `count` cartes du dessus de la pioche (affichage seul). */
-  | { op: "peekDeck"; count: number; durationMs: number };
+  | { op: "peekDeck"; count: number; durationMs: number }
+  | { op: "reverseTurnOrder" }
+  | { op: "drawPowerCards"; tier: PowerDrawTier };
 
 /**
  * Étape interactive : la table passe en « mode sélection » et attend un clic
@@ -298,6 +305,9 @@ export interface PowerModule {
  * destinataire — pour une main adverse, vol `hidden` sans identités.
  */
 export interface PowerResolved {
+  turnDirection?: TurnDirection;
+  /** Destiné au lanceur seulement. */
+  drawnPowerIds?: PowerCardId[];
   /** Cibles résolues (y compris tirage random côté moteur). */
   targetSeats: number[];
   moves?: {
@@ -337,6 +347,9 @@ export type ResolvedCards = Record<string, Card[]>;
  * (Firestore) avant d'appeler le moteur.
  */
 export interface PowerRunContext {
+  activePlayerCount?: number;
+  drawPool?: readonly PowerDrawCandidate[];
+  randomIndex?: (length: number) => number;
   state: GameState;
   /** Seat de l'activateur. */
   activatedBy: number;

@@ -18,7 +18,14 @@ export interface Price {
   amount: number;
 }
 
-export type OfferType = "cauris_pack" | "nkap_conversion" | "energy_pass" | "ticket" | "element_pack" | "power_card";
+export type OfferType =
+  | "cauris_pack"
+  | "nkap_conversion"
+  | "energy_pass"
+  | "ticket"
+  | "element_pack"
+  | "power_card"
+  | "cosmetic";
 
 export interface OfferDefinition {
   id: string;

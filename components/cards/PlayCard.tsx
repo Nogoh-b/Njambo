@@ -3,8 +3,11 @@
 import { memo, type CSSProperties } from "react";
 import { GAME_CONFIG } from "@/config/gameConfig";
 import { RAFFIA_WEAVE, T } from "@/config/theme";
+import type { CardFaceId } from "@/domain/cardFaces";
 import { DEFAULT_CARD_BACK_ASSET } from "@/lib/assets/manifests";
+import { useCardFaceConfig } from "@/lib/cardFaceStore";
 import type { Card } from "@/types/game";
+import { CardFaceArt, suitColorForFace } from "./CardFaceArt";
 
 const CARD_BASE_STYLE: CSSProperties = {
   flexShrink: 0,
@@ -88,6 +91,10 @@ export interface PlayCardProps {
   dealDuration?: number;
   /** Vecteur local (pioche → emplacement carte) mesuré pour la donne. */
   dealOrigin?: DealOrigin | null;
+  /** Surcharge de face de carte (aperçu admin). */
+  faceOverride?: CardFaceId;
+  /** Surcharge du mode 4 couleurs (aperçu admin). */
+  fourColorOverride?: boolean;
 }
 
 export const PlayCard = memo(function PlayCard({
@@ -102,7 +109,12 @@ export const PlayCard = memo(function PlayCard({
   dealDelay,
   dealDuration = GAME_CONFIG.anim.dealFlight,
   dealOrigin,
+  faceOverride,
+  fourColorOverride,
 }: PlayCardProps) {
+  const activeFaceConfig = useCardFaceConfig();
+  const faceId = faceOverride ?? activeFaceConfig.face;
+  const fourColor = fourColorOverride ?? activeFaceConfig.fourColor;
   const h = w * 1.45;
   const anim: CSSProperties =
     dealDelay != null
@@ -155,9 +167,16 @@ export const PlayCard = memo(function PlayCard({
 
   if (!card) return null;
 
-  const red = card.color === "#c1292e";
-  const suitColor = red ? T.pink : T.ink;
-  const face = (
+  const isCustomFace = faceId !== "classique";
+  const red = card.color === "#c1292e" || card.suit === "♥" || card.suit === "♦";
+  const suitColor = fourColor
+    ? suitColorForFace("classique", card.suit, true)
+    : red
+      ? T.pink
+      : T.ink;
+  const face = isCustomFace ? (
+    <CardFaceArt face={faceId} rank={card.rank} suit={card.suit} fourColor={fourColor} />
+  ) : (
     <>
       <div style={RAFFIA_WEAVE_STYLE} />
       <Corner rank={card.rank} suit={card.suit} size={w} color={suitColor} />
@@ -171,8 +190,8 @@ export const PlayCard = memo(function PlayCard({
           borderRadius: "50%",
           display: "grid",
           placeItems: "center",
-          background: red ? `${T.pink}18` : "rgba(27,16,16,.08)",
-          border: `1.5px solid ${red ? T.pink : T.ink}33`,
+          background: fourColor ? `${suitColor}1a` : red ? `${T.pink}18` : "rgba(27,16,16,.08)",
+          border: `1.5px solid ${suitColor}33`,
           fontSize: w * 0.45,
           fontFamily: "Georgia, serif",
           lineHeight: 1,
@@ -186,17 +205,26 @@ export const PlayCard = memo(function PlayCard({
     </>
   );
 
-  const faceStyle: CSSProperties = {
-    ...base,
-    ...CARD_FACE_STYLE,
-    color: suitColor,
-    padding: `${w * 0.1}px`,
-  };
+  const faceStyle: CSSProperties = isCustomFace
+    ? {
+        ...base,
+        background: "transparent",
+        border: "none",
+        padding: 0,
+        display: "block",
+      }
+    : {
+        ...base,
+        ...CARD_FACE_STYLE,
+        color: suitColor,
+        padding: `${w * 0.1}px`,
+      };
 
   if (onClick) {
     return (
       <button
         data-nj-skin="none"
+        data-card-face={faceId}
         type="button"
         onClick={onClick}
         className={className}
@@ -210,6 +238,7 @@ export const PlayCard = memo(function PlayCard({
 
   return (
     <div
+      data-card-face={faceId}
       className={className}
       style={faceStyle}
     >

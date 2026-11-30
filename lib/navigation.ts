@@ -16,12 +16,14 @@ import type { BotDifficulty, GameMode, SceneName, SocialTarget } from "@/types/g
 
 /* ── Types ── */
 
+export type CollectionTab = "powers" | "items" | "cosmetics";
+
 export interface NavEntry {
   key: string;
   scene: SceneName;
   eventDetailId?: string | null;
   socialTarget?: SocialTarget;
-  collectionTab?: "powers" | "items";
+  collectionTab?: CollectionTab;
   roomId?: string | null;
 }
 
@@ -218,7 +220,7 @@ export interface ParsedHashRoute {
   scene: SceneName;
   eventDetailId?: string | null;
   socialTarget?: SocialTarget;
-  collectionTab?: "powers" | "items";
+  collectionTab?: CollectionTab;
   roomId?: string | null;
 }
 
@@ -245,7 +247,7 @@ export function parseRouteHash(rawHash: string): ParsedHashRoute | null {
     if (playerUid) parsed.socialTarget = { playerUid };
   } else if (sceneRaw === "power_collection") {
     const tab = params.get("tab");
-    if (tab === "items" || tab === "powers") parsed.collectionTab = tab;
+    if (tab === "items" || tab === "powers" || tab === "cosmetics") parsed.collectionTab = tab;
   } else if (sceneRaw === "lobby") {
     const room = params.get("room");
     if (room) parsed.roomId = room;
@@ -265,7 +267,14 @@ function sanitizeEntry(raw: unknown): NavEntry | null {
     scene: candidate.scene,
     eventDetailId: typeof candidate.eventDetailId === "string" ? candidate.eventDetailId : null,
     socialTarget: candidate.socialTarget && typeof candidate.socialTarget === "object" ? candidate.socialTarget : undefined,
-    collectionTab: candidate.collectionTab === "items" ? "items" : candidate.collectionTab === "powers" ? "powers" : undefined,
+    collectionTab:
+      candidate.collectionTab === "items"
+        ? "items"
+        : candidate.collectionTab === "cosmetics"
+          ? "cosmetics"
+          : candidate.collectionTab === "powers"
+            ? "powers"
+            : undefined,
     roomId: typeof candidate.roomId === "string" ? candidate.roomId : null,
   };
 }

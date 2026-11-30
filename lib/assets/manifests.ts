@@ -221,9 +221,9 @@ const MENU_BACKGROUND = [
 /** Accueil (Salon) : préchargé pendant le SplashScreen avant le premier rendu. */
 export function menuManifest(): AssetManifest {
   return {
-    critical: MENU_CRITICAL.map((url) => imageAsset(url)!),
+    critical: MENU_CRITICAL.map((url) => imageAsset(sysAsset(url))!),
     background: [
-      ...MENU_BACKGROUND.map((url) => imageAsset(url)!),
+      ...MENU_BACKGROUND.map((url) => imageAsset(sysAsset(url))!),
       ...MENU_SFX_URLS.map((url) => audioAsset(url)!),
     ],
   };
@@ -381,18 +381,18 @@ export function sceneManifest(scene: string): AssetManifest {
     case "bot_setup":
     case "online_setup":
     case "friends_invite":
-      return { critical: PLAY_STATIC.map((url) => imageAsset(url)!), background: [] };
+      return { critical: PLAY_STATIC.map((url) => imageAsset(sysAsset(url))!), background: [] };
     case "minigames":
       return {
-        critical: MINIGAMES_STATIC.map((url) => imageAsset(url)!),
+        critical: MINIGAMES_STATIC.map((url) => imageAsset(sysAsset(url))!),
         background: MINIGAMES_IN_GAME.map((url) => imageAsset(sysAsset(url))!),
       };
     case "wallet":
-      return { critical: WALLET_STATIC.map((url) => imageAsset(url)!), background: [] };
+      return { critical: WALLET_STATIC.map((url) => imageAsset(sysAsset(url))!), background: [] };
     case "profile":
     case "leaderboard":
     case "friends":
-      return { critical: PROFILE_STATIC.map((url) => imageAsset(url)!), background: [] };
+      return { critical: PROFILE_STATIC.map((url) => imageAsset(sysAsset(url))!), background: [] };
     case "shop":
     case "power_shop":
       return { critical: SHOP_STATIC_PATHS.map((url) => imageAsset(sysAsset(url))!), background: catalogPowerAssets() };

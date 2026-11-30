@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { AdminSectionContent } from "@/components/admin/AdminConsole";
 import { ADMIN_NAV, ADMIN_SECTIONS } from "@/components/admin/adminRoutes";
 
-const sections = ADMIN_NAV.filter((key) => key !== "dashboard" && key !== "packs");
+const sections = ADMIN_NAV.filter((key) => key !== "dashboard" && key !== "packs" && key !== "systemPacks");
 const sectionFromSlug = (slug: string) => sections.find((key) => ADMIN_SECTIONS[key].slug === slug);
 
 type Props = { params: Promise<{ section: string }> };

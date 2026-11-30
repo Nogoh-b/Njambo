@@ -7,8 +7,10 @@
 
 import { buildDeck } from "../deck";
 import { GAME_CONFIG } from "../../config/gameConfig";
-import type { ActivePowerEffect, Card, DepositedCard, GameState, Player } from "../../types/game";
+import type { ActivePowerEffect, Card, DepositedCard, GameState, Player, TurnDirection } from "../../types/game";
 import type { PlayRestriction, PowerStateAdapter } from "./adapter";
+import { getPowerModule, listPowerModules } from "../../config/powers";
+import { powerDrawPool } from "./draw";
 import { runPowerActivation, type PowerHistoryEntry } from "./activate";
 import { canActivatePower } from "./canActivate";
 import type { ResolvedOp } from "./interpret";
@@ -108,6 +110,10 @@ class MemoryAdapter implements PowerStateAdapter {
   setHand(seat: number, hand: Card[]) {
     this.table.state.players = this.table.state.players.map((player, index) => (index === seat ? { ...player, hand } : player));
   }
+  setTurnDirection(direction: TurnDirection) { this.table.state.turnDirection = direction; }
+  setTemporaryPowers(seat: number, temporaryPowers: PowerCardId[]) {
+    this.table.state.players = this.table.state.players.map((player, index) => index === seat ? { ...player, temporaryPowers } : player);
+  }
   addPot(amount: number) { this.table.state.pot += amount; }
   multiplyPot(factor: number) { this.table.state.pot = Math.round(this.table.state.pot * factor); }
   pushEffect(effect: ActivePowerEffect) { this.table.state.activePowerEffects = [...(this.table.state.activePowerEffects ?? []), effect]; }
@@ -181,6 +187,8 @@ function describe(op: ResolvedOp, before: SandboxTable): string {
     case "refundOnLoss": return `${name(op.seat)} : ${Math.round(op.ratio * 100)} % de la mise remboursés en cas de défaite.`;
     case "preventDoublePenalty": return `${name(op.seat)} : pas de double pénalité.`;
     case "counterNextPower": return `${name(op.seat)} : le prochain pouvoir d'un adversaire sera annulé.`;
+    case "drawPowerCards": return `${name(op.seat)} tire ${op.cards.map((id) => getPowerModule(id)?.def.name ?? id).join(", ")} pour cette manche.`;
+    case "reverseTurnOrder": return op.direction === -1 ? "Sens du jeu inversé." : "Sens normal rétabli.";
     case "peekDeck": return `${name(op.seat)} lit les ${op.count} cartes du dessus de la pioche : ${before.deck.slice(0, op.count).map(cardLabel).join(", ")}.`;
     default: return "Opération.";
   }
@@ -209,7 +217,11 @@ export function runSandboxActivation(
     table.state.activePowerEffects = [...(table.state.activePowerEffects ?? []), { cardId: "bouclier_sandbox", activatedBy: targets[0], scopeTrickNo: table.state.trickNo, shield: true, blocks: ["targeted", "restrict", "timer_attack"] }];
   }
   const choices = options.choices ?? autoChoices(script, table, activatedBy, targets);
-  const ctx = { state: table.state, activatedBy, targets, deck: table.deck, maxValue: GAME_CONFIG.ranks.max, choices };
+  const random = rng(table.seed);
+  const ctx = {
+    state: table.state, activatedBy, targets, deck: table.deck, maxValue: GAME_CONFIG.ranks.max, choices,
+    drawPool: powerDrawPool(listPowerModules()), randomIndex: (length: number) => Math.floor(random() * length),
+  };
   const base = { targets, choices, before, plan: [] as ResolvedOp[], resolved: null as PowerResolved | null };
 
   const refusal = canActivatePower(script, ctx);

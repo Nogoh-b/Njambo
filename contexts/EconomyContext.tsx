@@ -32,6 +32,7 @@ export interface InventoryState {
   energyPasses?: Record<string, number>;
   packs?: StoredPack[];
   equippedCards?: string[];
+  cosmetics?: string[];
   [key: string]: unknown;
 }
 

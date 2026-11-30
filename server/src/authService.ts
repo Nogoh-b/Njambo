@@ -78,6 +78,9 @@ let pool: Pool | null = null;
 
 export async function initAuthStore(connectionString: string): Promise<void> {
   pool = new Pool({ connectionString, max: 5 });
+  pool.on("error", (error) => {
+    console.warn("Postgres auth idle connection error:", error.message);
+  });
   await pool.query(SCHEMA_SQL);
 }
 

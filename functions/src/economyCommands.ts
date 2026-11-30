@@ -235,6 +235,12 @@ export async function purchaseOfferHandler(request: CallableRequest<unknown>) {
       const ownedCards = (state.inventory.cards ?? {}) as Record<string, unknown>;
       if (ownedCards[cardReward.cardId]) throw new HttpsError("already-exists", "CARD_ALREADY_OWNED");
     }
+    if (offer.type === "cosmetic") {
+      const cosReward = offer.rewards.find((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic");
+      if (!cosReward) throw new HttpsError("not-found", "UNKNOWN_COSMETIC");
+      const ownedCosmetics = Array.isArray(state.inventory.cosmetics) ? (state.inventory.cosmetics as string[]) : [];
+      if (ownedCosmetics.includes(cosReward.cosmeticId)) throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
+    }
     const rewards = resolveOfferRewards(offer);
     let nextEconomy =
       price.currency === "nkap"
@@ -908,6 +914,11 @@ export async function createPaymentIntentHandler(request: CallableRequest<unknow
       const cardReward = offer.rewards.find((r): r is Extract<Reward, { type: "card" }> => r.type === "card");
       const ownedCards = (inventorySnap.get("cards") ?? {}) as Record<string, unknown>;
       if (cardReward && ownedCards[cardReward.cardId]) throw new HttpsError("already-exists", "CARD_ALREADY_OWNED");
+    }
+    if (offer.type === "cosmetic") {
+      const cosReward = offer.rewards.find((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic");
+      const ownedCosmetics = Array.isArray(inventorySnap.get("cosmetics")) ? (inventorySnap.get("cosmetics") as string[]) : [];
+      if (cosReward && ownedCosmetics.includes(cosReward.cosmeticId)) throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
     }
     const orderId = stableId(uid, offerId, String(data.idempotencyKey)).slice(0, 40);
     const rewards = resolveOfferRewards(offer);

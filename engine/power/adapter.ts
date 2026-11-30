@@ -3,7 +3,7 @@
    Toutes les méthodes travaillent en SEATS ; chaque sync fait ses conversions
    (idx local, uid Firestore) et sa persistance (mutation directe / updates doc). */
 
-import type { ActivePowerEffect, Card, GameState, PowerCardId } from "../../types/game";
+import type { ActivePowerEffect, Card, GameState, PowerCardId, TurnDirection } from "../../types/game";
 import type { CardSelector } from "./types";
 
 export interface PlayRestriction {
@@ -19,6 +19,8 @@ export interface PowerStateAdapter {
   getDeck(): Card[];
   setDeck(deck: Card[]): void;
   setHand(seat: number, hand: Card[]): void;
+  setTurnDirection(direction: TurnDirection): void;
+  setTemporaryPowers(seat: number, cards: PowerCardId[]): void;
   addPot(amount: number): void;
   multiplyPot(factor: number): void;
   pushEffect(effect: ActivePowerEffect): void;

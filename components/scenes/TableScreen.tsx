@@ -20,6 +20,7 @@ import type { AnimStyle } from "@/engine/anim/style";
 import { useMotifCatalogRevision } from "@/hooks/useMotifCatalog";
 import { useDefaultCosmetics } from "@/hooks/useDefaultCosmetics";
 import { useMyCosmetics } from "@/hooks/useMyCosmetics";
+import { useCosmeticIdentityConfig } from "@/hooks/useCosmeticIdentityConfig";
 import { useResolvedTableFeatures } from "@/hooks/useTableExperience";
 import { getEmotesForPack } from "@/domain/tableExperience";
 import { PowerTargetPicker } from "@/components/power/PowerTargetPicker";
@@ -780,9 +781,11 @@ export function TableScreen({
   const yourHand = you?.hand;
   const authoritativePowers = you?.equippedPowers
     ?? ((serverInventory.equippedCards ?? []) as PowerCardId[]).slice(0, powerLimit);
-  const equippedPowers: PowerCardId[] = isLocalSync
+  const permanentPowers = isLocalSync
     ? you?.equippedPowers ?? fallbackEquippedPowers
     : devEquippedPowers(authoritativePowers);
+  const temporaryPowers = you?.temporaryPowers;
+  const equippedPowers = useMemo(() => [...new Set([...permanentPowers, ...(temporaryPowers ?? [])])], [permanentPowers, temporaryPowers]);
   const ledSuit: string | null = trickPlays[0]?.card.suit ?? null;
   const ledInfo: Suit | undefined = ledSuit ? cfg.suits.find((s) => s.s === ledSuit) : undefined;
   const motionEnabled = motion.enabled;
@@ -1270,6 +1273,8 @@ export function TableScreen({
   /* Style d'animation de chaque joueur (phase G5) : le mien (essayé, reçu avec la partie, ou équipé),
      celui des autres reçu avec la partie. Il colore ses propres mouvements, sans en changer le rythme. */
   const myCosmetics = useMyCosmetics();
+  const identityConfig = useCosmeticIdentityConfig();
+  const hasPersonalTableSkin = Boolean(identityConfig.allowPersonalTableSkinAlways && myCosmetics.tableSkin?.imageUrl);
   const { defaultHandArcUrl, defaultTableSkinUrl } = useDefaultCosmetics();
   const animStyleOf = (ui: number): AnimStyle | null => {
     const player = playersRef.current[ui];
@@ -2179,6 +2184,7 @@ export function TableScreen({
           return next;
         });
         consumeConfirmedPowerInventory(activation.consumedCardIds ?? [activation.cardId]);
+        if (activation.resolved?.drawnPowerIds?.length) setTestCategoryFilter("all");
       } else if (!mine && activation.used) {
         const actorIdx = uiIndexFromPowerUid(activation.activatedByUid);
         if (actorIdx !== null && actorIdx > 0) {
@@ -2986,7 +2992,7 @@ export function TableScreen({
         inset={tableInset}
         ceremony={motionEnabled && premiumFxAllowed && roundIntro}
         finalTrick={isFinalTrick}
-        textured={tableExp.skinTextures}
+        textured={tableExp.skinTextures || hasPersonalTableSkin}
         portrait={portrait}
         skinImageUrl={myCosmetics.tableSkin?.imageUrl ?? defaultTableSkinUrl}
         parallax25D={tableExp.parallax25D && !liteMotion}
@@ -3310,7 +3316,9 @@ export function TableScreen({
               const total =
                 p.equippedPowers !== undefined
                   ? Math.max(p.equippedPowers.length, played.length)
-                  : Math.max(powerLimit, played.length);
+                  : p.equippedPowerCount !== undefined
+                    ? Math.max(p.equippedPowerCount, played.length)
+                    : Math.max(powerLimit, played.length);
               if (total <= 0) return undefined;
               return Array.from({ length: total }, (_, idx) =>
                 played[idx] ? { revealedCardId: played[idx], used: true } : { used: false },
@@ -3383,6 +3391,7 @@ export function TableScreen({
                   Hors <b className={suitClass}>{ledSuit}</b> · Défausse libre
                 </span>
               )}
+              {gameState.turnDirection === -1 && <span>· Sens inversé</span>}
             </div>
           </TableTurnStatus>
         );
@@ -3585,7 +3594,7 @@ export function TableScreen({
                 <span className={styles.testTriggerMini} />
               </span>
               <span className={styles.testTriggerCopy}>
-                <small>Mon deck</small>
+                <small>{temporaryPowers?.length ? `${temporaryPowers.length} temporaire(s)` : "Mon deck"}</small>
                 <strong>{equippedPowers.length} pouvoirs</strong>
               </span>
             </button>
@@ -3649,7 +3658,7 @@ export function TableScreen({
           >
             <div className={styles.testDrawerHead}>
               <div className={styles.testDrawerTitle}>
-                <span className={styles.testBadge}>Mon deck</span>
+                <span className={styles.testBadge}>{temporaryPowers?.length ? `${temporaryPowers.length} pour cette manche` : "Mon deck"}</span>
                 <span>{filteredTestPowers.length} / {equippedPowers.length} cartes</span>
               </div>
               <button

@@ -40,6 +40,14 @@ import { miroirMarabout } from "./miroir_marabout";
 import { echoTamtam } from "./echo_tamtam";
 import { silenceSorcier } from "./silence_sorcier";
 import { oracleCauris } from "./oracle_cauris";
+import { boussoleCarrefour } from "./boussole_carrefour";
+import { coffreChefferie, coffreNotable, sacCauris } from "./power_draws";
+import { chasseAuTrois } from "./chasse_au_trois";
+import { trocDesBraves } from "./troc_des_braves";
+import { clocheDuMarche } from "./cloche_du_marche";
+import { pariDuCauris } from "./pari_du_cauris";
+import { veilleDuVillage } from "./veille_du_village";
+import { sceauDesPetitsCoups } from "./sceau_des_petits_coups";
 
 /**
  * Cartes pouvoir livrées avec le code : catalogue de SECOURS (base vide) et
@@ -90,6 +98,16 @@ export const CODE_POWER_MODULES: Record<PowerCardId, PowerModule> = {
   echo_tamtam: echoTamtam,
   silence_sorcier: silenceSorcier,
   oracle_cauris: oracleCauris,
+  boussole_carrefour: boussoleCarrefour,
+  sac_cauris: sacCauris,
+  coffre_notable: coffreNotable,
+  coffre_chefferie: coffreChefferie,
+  chasse_au_trois: chasseAuTrois,
+  troc_des_braves: trocDesBraves,
+  cloche_du_marche: clocheDuMarche,
+  pari_du_cauris: pariDuCauris,
+  veille_du_village: veilleDuVillage,
+  sceau_des_petits_coups: sceauDesPetitsCoups,
 };
 
 /** Palier de livre historique des cartes du code (ancienne table CARD_POOL du serveur). */
@@ -103,6 +121,9 @@ export const CODE_BOOSTER_TIERS: Record<PowerCardId, PowerBoosterTier> = {
   gris_gris: "notable", rugissement_panthere: "notable", offrande_ngondo: "notable", oracle_cauris: "notable",
   ngam_araignee: "chef", liane_fon: "chef", vent_harmattan: "chef", njangi_tontine: "chef", echo_tamtam: "chef", silence_sorcier: "chef",
   mvet_conteur: "ancetre", miroir_marabout: "ancetre",
+  pari_du_cauris: "village", sceau_des_petits_coups: "village",
+  boussole_carrefour: "notable", sac_cauris: "notable", troc_des_braves: "notable", cloche_du_marche: "notable", veille_du_village: "notable",
+  coffre_notable: "chef", chasse_au_trois: "chef", coffre_chefferie: "ancetre",
 };
 
 export {

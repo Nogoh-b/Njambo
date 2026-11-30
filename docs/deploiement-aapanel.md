@@ -21,7 +21,7 @@ navigateur ──► https://njambo.bisoft-solutions.com         Nginx → njamb
 | Secrets générés (mot de passe Postgres, `NJAMBO_GRID_SECRET`, `AUTH_JWT_SECRET`) + clé de service Firebase | `/www/njambo-secrets/` (700) |
 | Uploads admin | `/www/njambo-uploads` |
 | Base | PostgreSQL 16 (apt), base et rôle `njambo`, écoute en local seulement |
-| Nginx en plus du proxy aaPanel (`/uploads/`, `client_max_body_size`) | aaPanel → projet `njambo_server` → Pseudo-statique (`vhost/rewrite/node_njambo_server.conf`) |
+| Nginx en plus du proxy aaPanel (`/uploads/`, `client_max_body_size 14m` : musiques jusqu'à 12 Mo) | aaPanel → projet `njambo_server` → Pseudo-statique (`vhost/rewrite/node_njambo_server.conf`) |
 | SSL | Let's Encrypt via aaPanel, HTTP → HTTPS forcé, renouvellement par aaPanel |
 | Logs | `/www/wwwlogs/nodejs/njambo_server.log`, `njambo_web.log` |
 

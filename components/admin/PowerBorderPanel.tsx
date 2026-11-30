@@ -19,7 +19,7 @@ import {
   type PowerBorderParticlesMode,
   type PowerCardTextLayout,
 } from "@/domain/powerBorders";
-import { setPowerBorderConfig, usePowerBorderConfig } from "@/lib/powerBorderStore";
+import { setPowerBorderConfig, useGlobalPowerBorderConfig } from "@/lib/powerBorderStore";
 import type { PowerCardDef, PowerRarity } from "@/types/game";
 import { adminApi, adminErrorText } from "./adminApi";
 import styles from "./AdminConsole.module.css";
@@ -42,7 +42,7 @@ const PREVIEW_RARITIES: Array<{ id: PowerRarity; label: string }> = [
 ];
 
 export function PowerBorderPanel() {
-  const active = usePowerBorderConfig();
+  const active = useGlobalPowerBorderConfig();
   const [saving, setSaving] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [sampleCardId, setSampleCardId] = useState<(typeof SAMPLE_CARD_IDS)[number]>("pluie_etoiles");
