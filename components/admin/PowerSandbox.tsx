@@ -16,6 +16,7 @@ import { getAnimV2 } from "@/engine/anim/v2/registry";
 import { choreographyFromCues, type ChoreoViewer, type Choreography } from "@/engine/power/choreography";
 import { createSandboxTable, runSandboxActivation, SANDBOX_NAMES, type SandboxOutcome } from "@/engine/power/sandbox";
 import type { AnimCue, PowerModule, PowerScript } from "@/engine/power/types";
+import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import { playPowerSound } from "@/lib/powerSounds";
 import type { Card } from "@/types/game";
 import styles from "./AdminConsole.module.css";
@@ -87,7 +88,13 @@ export function PowerSandbox({ card, hasIssues }: { card: EditedCard; hasIssues:
   const targetOptions = SANDBOX_NAMES.map((name, seat) => ({ name, seat })).filter((entry) => entry.seat !== 0 || card.script.target.allowSelf);
 
   const animate = async (result: SandboxOutcome | null) => {
-    if (card.def.sound?.ref) playPowerSound(card.def.sound.ref, card.def.sound.volume ?? 1);
+    if (card.def.sound?.ref) {
+      void playPowerSound(card.def.sound.ref, card.def.sound.volume ?? 1).then((played) => {
+        if (!played) playGameSound("power_play", { maxLoadDelayMs: 3000 });
+      });
+    } else {
+      playGameSound("power_play", { maxLoadDelayMs: 3000 });
+    }
     const cards = resolvedCards(result);
     // Annonce (overlay d'activation du jeu) : affichée ici le temps qu'elle dure en partie.
     const frame = frameRef.current?.getBoundingClientRect();
@@ -102,12 +109,12 @@ export function PowerSandbox({ card, hasIssues }: { card: EditedCard; hasIssues:
     // Animation V2 de la carte : ses vols de cartes passent par le lecteur V2, comme en jeu (étapes sans chorégraphie).
     const animV2 = card.def.animV2 ? getAnimV2(card.def.animV2) : null;
     if (!animV2) {
-      for (const choreo of stepChoreographies(card.script)) await stageRef.current?.play(choreo, cards, viewer, card.def.animV2, result?.resolved?.highlight?.reason);
+      for (const choreo of stepChoreographies(card.script)) await stageRef.current?.play(choreo, cards, viewer, card.def.animV2, result?.resolved?.highlight?.reason, card.def.id);
       return;
     }
     const pending = new Map<number, number>();
     for (const step of card.script.steps) {
-      if (step.choreo) { if (step.choreo.tracks.length) await stageRef.current?.play(step.choreo, cards, viewer, card.def.animV2, result?.resolved?.highlight?.reason); continue; }
+      if (step.choreo) { if (step.choreo.tracks.length) await stageRef.current?.play(step.choreo, cards, viewer, card.def.animV2, result?.resolved?.highlight?.reason, card.def.id); continue; }
       // Dans l'ordre du script : les autres cues gardent leur mise en scène, les vols passent en V2.
       let others: AnimCue[] = [];
       const flushOthers = async () => {

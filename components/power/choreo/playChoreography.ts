@@ -8,6 +8,7 @@
 
 import type { ZoneRegistry } from "@/components/table/zones/ZoneRegistry";
 import { zonePoseOf, type ZoneRef } from "@/components/table/zones/zonePose";
+import type { GameSoundId } from "@/domain/audioCatalog";
 import { DEFAULT_ANIMS_V2 } from "@/engine/anim/v2/defaults";
 import type { ZonePose } from "@/engine/anim/v2/pose";
 import { getAnimV2 } from "@/engine/anim/v2/registry";
@@ -45,6 +46,10 @@ export interface ChoreoContext {
   burst(preset: PowerFxPreset, rect: DOMRect | null, tone: PowerFxTone, intensity: PowerFxIntensity, durationMs: number): void;
   impactShake(intensity?: number): void;
   playSound?(sound: string, volume: number): void;
+  /** Joue un effet sonore du catalogue global « Sons & Audio » (tonnerre, Œil du Sorcier, sceau…). */
+  playEffectSound?(id: GameSoundId, volume?: number): void;
+  /** Identifiant de la carte pouvoir en cours (permet d'associer les pistes génériques à leur effet). */
+  cardId?: string;
   defaultTone: PowerFxTone;
   /** Zone de référence des repères d'écran (défaut : la fenêtre). La table de démonstration de l'admin passe son cadre. */
   viewport?(): DOMRect;
@@ -381,6 +386,7 @@ async function playHandRead(ctx: ChoreoContext, ui: number, durationMs: number, 
   Object.assign(band.style, { position: "absolute", top: "-20%", bottom: "-20%", left: "0", width: "38%", background: `linear-gradient(90deg, transparent, ${color}66 35%, #fff8 50%, ${color}66 65%, transparent)`, filter: "blur(6px)", transform: "skewX(-14deg)" });
   clip.appendChild(band);
   host.appendChild(clip);
+  ctx.playEffectSound?.("power_fx_griot_read");
   const sweepMs = durationMs * 0.85;
   // De sa largeur à gauche du cadre jusqu'au-delà du bord droit (bande = 38 % du cadre).
   const sweep = band.animate([{ transform: "translateX(-120%) skewX(-14deg)" }, { transform: "translateX(300%) skewX(-14deg)" }], { duration: sweepMs, easing: "cubic-bezier(.45,0,.35,1)", fill: "forwards" });
@@ -487,6 +493,7 @@ async function playHandStrike(ctx: ChoreoContext, ui: number, durationMs: number
   const bolt = svg.animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 0.35, offset: 0.3 }, { opacity: 1, offset: 0.45 }, { opacity: 0 }], { duration: boltMs, fill: "forwards" });
   const flashAnim = flash.animate([{ opacity: 0 }, { opacity: 0.18 + intensity * 0.08, offset: 0.12 }, { opacity: 0 }], { duration: boltMs * 0.9, fill: "forwards" });
   setTimeout(() => {
+    ctx.playEffectSound?.("power_fx_lightning_strike");
     ctx.impactShake(intensity * 2);
     ctx.burst("boost", new DOMRect(tx - 40, ty - 40, 80, 80), ctx.defaultTone, intensity >= 3 ? "spectacular" : "standard", 900);
   }, boltMs * 0.12);
@@ -519,6 +526,7 @@ async function playHandDye(ctx: ChoreoContext, ui: number, durationMs: number, c
   });
   clip.appendChild(cloth);
   host.appendChild(clip);
+  ctx.playEffectSound?.("power_fx_pagne_dye");
   const glide = cloth.animate([{ transform: "translateX(-100%)" }, { transform: "translateX(-25%)", offset: 0.55 }, { transform: "translateX(0%)" }], { duration: durationMs, easing: "cubic-bezier(.3,0,.25,1)", fill: "forwards" });
   const fade = clip.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: durationMs, fill: "forwards" });
   const el = hand.getElement?.();
@@ -560,6 +568,7 @@ async function playHandCut(ctx: ChoreoContext, ui: number, durationMs: number, c
   const steps = Math.max(8, Math.round(Math.hypot(tx - sx, ty - sy) / 34));
   const redraw = () => { const points = zigzag(sx, sy, tx, ty, steps, 10 + intensity * 4); lines.forEach((line) => line.setAttribute("points", points)); };
   redraw();
+  ctx.playEffectSound?.("power_fx_circuit_cut");
   const timer = setInterval(redraw, 70);
   const fadeIn = svg.animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 0.6, offset: 0.5 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], { duration: arcMs, fill: "forwards" });
   setTimeout(() => {
@@ -614,6 +623,7 @@ async function playHandNet(ctx: ChoreoContext, ui: number, durationMs: number, c
     { transform: "translate(0, 0) scale(1.08) rotate(0deg)", opacity: 1 },
   ], { duration: flyMs, easing: "cubic-bezier(.3,.6,.4,1)", fill: "forwards" });
   await finished(throwNet);
+  ctx.playEffectSound?.("power_fx_net_cast");
   ctx.impactShake(intensity);
   ctx.burst("lock", rect, ctx.defaultTone, intensity >= 3 ? "spectacular" : "standard", 900);
   const el = hand.getElement?.();
@@ -669,7 +679,11 @@ async function playHandStamp(ctx: ChoreoContext, ui: number, durationMs: number,
       const flash = easeOut(seg(t, at(1500), at(1880)));
       const fade = 1 - seg(t, durationMs - 140, durationMs);
       const shake = jolt(t, at(500), 2.4 * s) + jolt(t, at(1510), 1.8 * s);
-      if (!landed && t >= at(500)) { landed = true; ctx.impactShake(intensity); }
+      if (!landed && t >= at(500)) {
+        landed = true;
+        ctx.playEffectSound?.("power_fx_seal_stamp");
+        ctx.impactShake(intensity);
+      }
       if (!closedHit && t >= at(1510)) {
         closedHit = true;
         ctx.burst("lock", new DOMRect(box.x - box.width / 2, box.y - box.height / 2, box.width, box.height), ctx.defaultTone, intensity >= 3 ? "spectacular" : "standard", 900);
@@ -748,6 +762,7 @@ async function playTimerDrain(ctx: ChoreoContext, ui: number, durationMs: number
   // Le sable coule : haut qui baisse, bas qui monte, filet de sable et grains vers l'anneau du minuteur.
   const flowMs = durationMs - flipMs - 260;
   stream?.setAttribute("opacity", "1");
+  ctx.playEffectSound?.("power_fx_sand_drain");
   const grains = document.createElement("div");
   Object.assign(grains.style, { position: "absolute", left: "0", top: "0", width: "100vw", height: "100vh", pointerEvents: "none" });
   host.appendChild(grains);
@@ -806,6 +821,7 @@ async function playTimerShout(ctx: ChoreoContext, ui: number, durationMs: number
   const el = source.getElement?.();
   // Propriétés `scale` / `translate` séparées : le placement de l'avatar (souvent un `transform`) reste intact.
   if (el && !ctx.lite) void el.animate([{ scale: "1" }, { scale: "1.18", offset: 0.25 }, { scale: "1" }], { duration: 520, easing: "ease-out" });
+  ctx.playEffectSound?.("power_fx_chief_shout");
   ctx.impactShake(intensity);
   const waves: Promise<void>[] = [];
   for (let i = 0; i < 3; i++) {
@@ -862,6 +878,7 @@ async function playTimerDrum(ctx: ChoreoContext, ui: number, durationMs: number,
   const gap = Math.max(220, (durationMs - 260 - 420) / beats);
   const ringEl = timer.getElement?.();
   for (let i = 0; i < beats; i++) {
+    if (i === 0) ctx.playEffectSound?.("power_fx_drum");
     // Coup : le tambour s'écrase, la peau se creuse, anneau doré depuis l'avatar, le minuteur gagne en éclat.
     void drum.animate([{ transform: "scaleY(1)" }, { transform: "scaleY(.86) scaleX(1.06)", offset: 0.25 }, { transform: "scaleY(1)" }], { duration: 220, easing: "ease-out" });
     if (skin) void skin.animate([{ transform: "translateY(0)" }, { transform: "translateY(2px)", offset: 0.25 }, { transform: "translateY(0)" }], { duration: 220 });
@@ -910,6 +927,7 @@ async function playAvatarCowrie(ctx: ChoreoContext, ui: number, durationMs: numb
     { transform: `translateY(${-size * 0.45}px) rotate(18deg) scale(1)`, offset: 0.8 },
     { transform: "translateY(0) rotate(0deg) scale(1)" },
   ], { duration: fallMs, easing: "cubic-bezier(.45,0,.6,1)", fill: "forwards" }));
+  ctx.playEffectSound?.("power_fx_cowrie");
   ctx.impactShake(1);
   timer.showAura("lucky");
   // Bulle d'assurance : elle enveloppe l'avatar, puis se fond dans son aura.
@@ -974,6 +992,7 @@ async function playAvatarTotem(ctx: ChoreoContext, ui: number, durationMs: numbe
   const ring = timer.getElement?.();
   host.insertBefore(totem, host.firstChild);
   const riseMs = Math.min(650, durationMs * 0.33);
+  ctx.playEffectSound?.("power_fx_totem");
   ctx.impactShake(1);
   // Sortie de terre, avec un léger tremblement.
   await finished(totem.animate([
@@ -1058,6 +1077,7 @@ async function playAvatarShield(ctx: ChoreoContext, ui: number, durationMs: numb
     { transform: "translateY(0) perspective(300px) rotateY(0deg) scale(1.08)", offset: 0.85 },
     { transform: "translateY(0) perspective(300px) rotateY(0deg) scale(1)" },
   ], { duration: raiseMs, easing: "cubic-bezier(.3,.9,.4,1)", fill: "forwards" }));
+  ctx.playEffectSound?.("power_fx_shield_raise");
   ctx.impactShake(1);
   // Le dôme s'ouvre depuis le bouclier et recouvre l'avatar.
   const r = rect.width * 0.95;
@@ -1123,6 +1143,7 @@ async function playAvatarMask(ctx: ChoreoContext, ui: number, durationMs: number
     { transform: "translateY(4px) rotate(-3deg) scale(1.06)", offset: 0.8 },
     { transform: "translateY(0) rotate(0deg) scale(1)" },
   ], { duration: dropMs, easing: "cubic-bezier(.3,.9,.4,1)", fill: "forwards" }));
+  ctx.playEffectSound?.("power_fx_mask_equip");
   mask.querySelectorAll<SVGPathElement>(".eye").forEach((eye) => {
     void eye.animate([{ fill: "#1a0b05" }, { fill: color }], { duration: 300, fill: "forwards" });
   });
@@ -1147,7 +1168,12 @@ async function playAvatarMask(ctx: ChoreoContext, ui: number, durationMs: number
 
 /** Bluff réussi : le masque réapparaît sur l'avatar de la cible et rit (il se balance, la bouche s'ouvre), des « Ha ! »
  *  s'envolent. Joué chez la cible et les autres, jamais chez l'attaquant (il croit avoir vu la vraie main). */
-export async function playMaskBluff(host: HTMLElement, to: DOMRect, color: string): Promise<void> {
+export async function playMaskBluff(
+  host: HTMLElement,
+  to: DOMRect,
+  color: string,
+  onEffectSound?: (id: GameSoundId) => void,
+): Promise<void> {
   const cx = to.left + to.width / 2, cy = to.top + to.height / 2;
   const w = Math.max(34, Math.min(56, to.width * 0.95)), h = w * 1.28;
   const mask = document.createElement("div");
@@ -1158,6 +1184,7 @@ export async function playMaskBluff(host: HTMLElement, to: DOMRect, color: strin
   mask.querySelectorAll<SVGPathElement>(".eye").forEach((eye) => { eye.style.fill = color; });
   // La bouche s'ouvre en rire.
   mask.querySelector<SVGPathElement>(".mouth")?.setAttribute("d", "M16 45 Q25 58 34 45 Q25 50 16 45 Z");
+  onEffectSound?.("power_fx_mask_bluff");
   await finished(mask.animate([{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1.12)", opacity: 1, offset: 0.7 }, { transform: "scale(1)", opacity: 1 }], { duration: 300, easing: "ease-out", fill: "forwards" }));
   const laughs = ["Ha !", "Ha !", "Ha !"].map((text, index) => {
     const puff = document.createElement("span");
@@ -1186,7 +1213,12 @@ export async function playMaskBluff(host: HTMLElement, to: DOMRect, color: strin
 
 /** Œil du sorcier : un grand œil s'ouvre au-dessus de la main visée et la balaie d'un rayon (`opened`), puis reste
  *  ouvert pendant la révélation et se referme sur `close()`. Joué chez tous les joueurs. */
-export function openSorcererEye(host: HTMLElement, hand: DOMRect, color: string): { opened: Promise<void>; close(): Promise<void> } {
+export function openSorcererEye(
+  host: HTMLElement,
+  hand: DOMRect,
+  color: string,
+  onEffectSound?: (id: GameSoundId) => void,
+): { opened: Promise<void>; close(): Promise<void> } {
   const w = Math.max(64, Math.min(110, hand.width * 0.55)), h = w * 0.5;
   // Main au bord de l'écran (sièges latéraux) : l'œil reste entier à l'écran.
   const cx = Math.max(w / 2 + 8, Math.min(window.innerWidth - w / 2 - 8, hand.left + hand.width / 2));
@@ -1213,6 +1245,7 @@ export function openSorcererEye(host: HTMLElement, hand: DOMRect, color: string)
   host.appendChild(beam);
   const iris = eye.querySelector<SVGGElement>(".iris");
   const opened = (async () => {
+    onEffectSound?.("power_fx_sorcerer_eye");
     await finished(eye.animate([{ transform: "scaleY(0)", opacity: 0 }, { transform: "scaleY(1.15)", opacity: 1, offset: 0.7 }, { transform: "scaleY(1)", opacity: 1 }], { duration: 380, easing: "ease-out", fill: "forwards" }));
     const sweepMs = 900;
     if (iris) void iris.animate([{ transform: "translateX(-10px)" }, { transform: "translateX(10px)" }, { transform: "translateX(0)" }], { duration: sweepMs, easing: "ease-in-out", fill: "forwards" });
@@ -1234,7 +1267,13 @@ export function openSorcererEye(host: HTMLElement, hand: DOMRect, color: string)
 
 /** Blocage par un bouclier : un trait d'énergie part de l'attaquant et s'écrase sur un dôme autour de la cible ; le dôme
  *  flashe, se fissure puis éclate en morceaux. Jouée hors chorégraphie (l'activation bloquée n'en a pas). */
-export async function playShieldBlock(host: HTMLElement, from: DOMRect, to: DOMRect, color: string): Promise<void> {
+export async function playShieldBlock(
+  host: HTMLElement,
+  from: DOMRect,
+  to: DOMRect,
+  color: string,
+  onEffectSound?: (id: GameSoundId) => void,
+): Promise<void> {
   const sx = from.left + from.width / 2, sy = from.top + from.height / 2;
   const cx = to.left + to.width / 2, cy = to.top + to.height / 2;
   const r = to.width * 0.95;
@@ -1254,6 +1293,7 @@ export async function playShieldBlock(host: HTMLElement, from: DOMRect, to: DOMR
     { transform: `translate(${ix - sx}px, ${iy - sy}px) scale(1.3)`, opacity: 1 },
   ], { duration: 520, easing: "cubic-bezier(.5,0,.9,.6)", fill: "forwards" }));
   orb.remove();
+  onEffectSound?.("power_fx_shield_block");
   // Le dôme apparaît sous le choc, flashe et se fissure depuis le point d'impact.
   const dome = document.createElement("div");
   Object.assign(dome.style, {
@@ -1358,6 +1398,7 @@ async function playPotCampfire(ctx: ChoreoContext, durationMs: number, label?: s
   // Les bûches tombent en place, puis le feu prend.
   if (logs) await finished(logs.animate([{ transform: "translateY(-14px)", opacity: 0 }, { transform: "translateY(0)", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.3,1.4,.5,1)", fill: "both" }));
   if (flames) {
+    ctx.playEffectSound?.("power_fx_campfire");
     await finished(flames.animate([{ transform: "scale(0.1, 0)", opacity: 0 }, { transform: "scale(1.1, 1.2)", opacity: 1, offset: 0.7 }, { transform: "scale(1, 1)", opacity: 1 }], { duration: 420, easing: "ease-out", fill: "both" }));
     // Les flammes dansent pendant tout le feu.
     void flames.animate([{ transform: "scale(1, 1) skewX(0deg)" }, { transform: "scale(.95, 1.08) skewX(-4deg)" }, { transform: "scale(1.04, .96) skewX(3deg)" }, { transform: "scale(1, 1) skewX(0deg)" }], { duration: 520, iterations: Infinity });
@@ -1402,6 +1443,7 @@ async function playPotBless(ctx: ChoreoContext, durationMs: number, color: strin
     { transform: "translate(0, 0) scale(1.15) rotateX(60deg) rotateZ(360deg)", opacity: 1 },
   ], { duration: flyMs, easing: "cubic-bezier(.4,0,.3,1)", fill: "forwards" }));
   // Le halo se pose : le pot enfle et rayonne, éclat doré, montant du bonus.
+  ctx.playEffectSound?.("power_fx_pot_bless");
   const potEl = pot.getElement?.();
   if (potEl && !ctx.lite) void potEl.animate([{ scale: "1", filter: "none" }, { scale: "1.16", filter: `brightness(1.35) drop-shadow(0 0 16px ${color})`, offset: 0.3 }, { scale: "1", filter: "none" }], { duration: 700, easing: "ease-out" });
   ctx.burst("goldRain", potRect, ctx.defaultTone, "spectacular", 1100);
@@ -1505,7 +1547,13 @@ async function playElement(ctx: ChoreoContext, track: ChoreoTrack & { kind: "ele
       if (effect.startsWith("aura")) timer?.showAura(effect.slice(4).toLowerCase() as "shield" | "mask" | "totem" | "lucky");
     }
     if (target.element === "pot" && (effect === "flash" || effect === "label")) ctx.registry.pot()?.flash(track.label);
-    if (target.element === "pot" && effect === "coinRain") ctx.burst("goldRain", hit.rect, "gold", INTENSITY[intensity], track.durationMs);
+    if (target.element === "pot" && effect === "coinRain") {
+      ctx.playEffectSound?.("power_fx_star_rain");
+      ctx.burst("goldRain", hit.rect, "gold", INTENSITY[intensity], track.durationMs);
+    }
+    if (ctx.cardId === "filet_pecheur" && target.element === "hand" && effect === "glow") {
+      ctx.playEffectSound?.("power_fx_net_cast");
+    }
     if (target.element === "deck" && effect === "spit" && hit.rect) {
       // Une carte fantôme jaillit de la pioche.
       jobs.push(playCardPath(ctx, {
@@ -1525,11 +1573,20 @@ async function playElement(ctx: ChoreoContext, track: ChoreoTrack & { kind: "ele
   await Promise.all(jobs);
 }
 
-async function playScreen(ctx: ChoreoContext, track: ChoreoTrack & { kind: "screen" }) {
+async function playScreen(ctx: ChoreoContext, track: ChoreoTrack & { kind: "screen" }, hasCroisementTrack = false) {
   const intensity = track.intensity ?? 2;
   const color = TONE_COLORS[track.tone ?? ctx.defaultTone];
   if (track.effect === "shake") { ctx.impactShake(intensity); await sleep(track.durationMs); return; }
   if (track.effect === "particles") {
+    if (track.preset === "wind") {
+      ctx.playEffectSound?.("power_fx_wind_swap");
+    } else if (ctx.cardId === "pluie_etoiles" || (track.preset === "goldRain" && track.at?.kind === "zone" && track.at.zone === "pot")) {
+      ctx.playEffectSound?.("power_fx_star_rain");
+    } else if (ctx.cardId === "marche_nuit") {
+      ctx.playEffectSound?.("power_fx_night_market");
+    } else if (ctx.cardId === "pacte_mains" && (track.id === "croisement" || !hasCroisementTrack)) {
+      ctx.playEffectSound?.("power_fx_pact_swap");
+    }
     const rect = track.at ? (() => { const p = anchorPoint(ctx, track.at!); return new DOMRect(p.x - 40, p.y - 40, 80, 80); })() : viewportOf(ctx);
     ctx.burst(track.preset ?? "mystic", rect, track.tone ?? ctx.defaultTone, INTENSITY[intensity], track.durationMs);
     await sleep(track.durationMs);
@@ -1715,7 +1772,17 @@ function scopedLayer(layer: ChoreoLayerHandle): ChoreoLayerHandle {
 }
 
 export async function playChoreography(baseCtx: ChoreoContext, choreo: Choreography, fill: (text: string) => string = (t) => t): Promise<void> {
-  const ctx: ChoreoContext = baseCtx.motionEnabled ? { ...baseCtx, layer: scopedLayer(baseCtx.layer) } : baseCtx;
+  const playedEffects = new Set<GameSoundId>();
+  const playEffectOnce = baseCtx.playEffectSound
+    ? (id: GameSoundId, volume?: number) => {
+        if (playedEffects.has(id)) return;
+        playedEffects.add(id);
+        baseCtx.playEffectSound?.(id, volume);
+      }
+    : undefined;
+  const ctx: ChoreoContext = baseCtx.motionEnabled
+    ? { ...baseCtx, layer: scopedLayer(baseCtx.layer), playEffectSound: playEffectOnce }
+    : { ...baseCtx, playEffectSound: playEffectOnce };
   if (!ctx.motionEnabled) {
     // Animations coupées : on ne garde que les pistes qui accompagnent un vrai déplacement (pour libérer l'état).
     choreo.tracks.filter((track): track is MovingTrack => track.kind === "v2" || ((track.kind === "cardPath" || track.kind === "motif") && track.mode === "move")).forEach((track) => {
@@ -1724,6 +1791,7 @@ export async function playChoreography(baseCtx: ChoreoContext, choreo: Choreogra
     });
     return;
   }
+  const hasCroisementTrack = choreo.tracks.some((track) => track.kind === "screen" && track.id === "croisement");
   const spriteEls = new Map<string, HTMLElement[]>();
   const pendingHand = new Map<number, number>();
   const ordered = [...choreo.tracks].sort((a, b) => a.startMs - b.startMs);
@@ -1752,7 +1820,7 @@ export async function playChoreography(baseCtx: ChoreoContext, choreo: Choreogra
       case "element":
         if (track.target.element === "card") await pathStarted.get(track.target.trackId);
         return playElement(ctx, track, spriteEls);
-      case "screen": return playScreen(ctx, track);
+      case "screen": return playScreen(ctx, track, hasCroisementTrack);
       case "text": return playText(ctx, track, fill);
       case "sound":
         ctx.playSound?.(track.sound, track.volume ?? 1);

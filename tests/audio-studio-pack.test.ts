@@ -130,6 +130,8 @@ describe("export / import de pack audio complet (audioPack)", () => {
         ui_button: { url: "https://api.example/uploads/audio/click.mp3", volume: 0.7 },
         ui_tab: { url: "https://api.example/uploads/audio/click.mp3", volume: 0.5 }, // même fichier partagé
         ui_error: { enabled: false },
+        power_fx_lightning_strike: { url: "https://api.example/uploads/audio/click.mp3", volume: 1.1 },
+        power_fx_sorcerer_eye: { url: "https://api.example/uploads/audio/feu.mp3", volume: 0.85 },
       },
     };
 
@@ -151,7 +153,14 @@ describe("export / import de pack audio complet (audioPack)", () => {
     expect(exported.warnings).toEqual([]);
 
     const inspection = await inspectAudioPackZip(exported.zipBytes);
-    expect(inspection.slotIds.sort()).toEqual(["music_table", "ui_button", "ui_error", "ui_tab"]);
+    expect(inspection.slotIds.sort()).toEqual([
+      "music_table",
+      "power_fx_lightning_strike",
+      "power_fx_sorcerer_eye",
+      "ui_button",
+      "ui_error",
+      "ui_tab",
+    ]);
     expect(inspection.powerCardIds).toEqual(["feu_camp"]);
     expect(inspection.audioFiles.length).toBe(3);
 

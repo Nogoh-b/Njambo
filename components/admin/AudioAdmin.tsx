@@ -11,6 +11,7 @@ import {
   AUDIO_CATEGORIES,
   GAME_SOUND_BY_ID,
   GAME_SOUND_SLOTS,
+  POWER_CARD_EFFECT_SOUND_IDS,
   normalizeAudioCatalogConfig,
   type AudioCatalogConfig,
   type AudioCategoryId,
@@ -56,6 +57,22 @@ function formatBytes(bytes?: number): string {
 
 function isAudioFile(file: File): boolean {
   return file.type.startsWith("audio/") || /\.(wav|mp3|ogg|m4a|aac)$/i.test(file.name);
+}
+
+function normalizeSearch(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function matchesSearch(haystack: string, query: string): boolean {
+  const tokens = normalizeSearch(query).trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+  const normalized = normalizeSearch(haystack);
+  return tokens.every((token) => normalized.includes(token));
 }
 
 type StudioTarget =
@@ -367,16 +384,12 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
     return { total: GAME_SOUND_SLOTS.length, customized, muted };
   }, [draft]);
 
-  const needle = search.trim().toLowerCase();
+  const needle = search.trim();
   const visibleSlots = useMemo(() => {
     return GAME_SOUND_SLOTS.filter((slot) => {
       if (category !== "all" && slot.category !== category) return false;
       if (!needle) return true;
-      return (
-        slot.label.toLowerCase().includes(needle) ||
-        slot.description.toLowerCase().includes(needle) ||
-        slot.id.toLowerCase().includes(needle)
-      );
+      return matchesSearch(`${slot.label} ${slot.description} ${slot.id}`, needle);
     });
   }, [category, needle]);
 
@@ -390,6 +403,31 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
     if (livePowerCards && livePowerCards.length > 0) return livePowerCards;
     return listPowerModules();
   }, [livePowerCards]);
+
+  const visiblePowerCards = useMemo(() => {
+    if (!needle) return powerCards;
+    return powerCards.filter((entry) => {
+      const effectSlots = (POWER_CARD_EFFECT_SOUND_IDS[entry.def.id] ?? [])
+        .map((id) => GAME_SOUND_BY_ID[id])
+        .filter(Boolean);
+      const haystack = [
+        entry.def.name,
+        entry.def.id,
+        entry.def.description,
+        ...effectSlots.map((slot) => `${slot.label} ${slot.description} ${slot.id}`),
+      ].join(" ");
+      return matchesSearch(haystack, needle);
+    });
+  }, [powerCards, needle]);
+
+  const focusEffectSlot = (slotId: GameSoundId) => {
+    setCategory("powers");
+    setSearch("");
+    setSelectedSlotId(slotId);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`audio-slot-${slotId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
 
   return (
     <div>
@@ -451,7 +489,7 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher un moment (bouton, boutique, modal, deck, dépôt, chargement…)"
+            placeholder="Rechercher un son ou un effet de carte (tonnerre, Œil du Sorcier, bouclier, bouton, dépôt…)"
             style={{
               flex: "1 1 260px",
               padding: "8px 12px",
@@ -497,7 +535,7 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
         </div>
       </section>
 
-      {groupedSlots.length === 0 ? (
+      {groupedSlots.length === 0 && !((category === "all" || category === "powers") && visiblePowerCards.length > 0) ? (
         <section className={styles.panel}>
           <p className={styles.empty}>Aucun emplacement sonore ne correspond à « {search} ».</p>
         </section>
@@ -539,6 +577,7 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
                 return (
                   <div
                     key={slot.id}
+                    id={`audio-slot-${slot.id}`}
                     className={cardClasses}
                     onClick={() => setSelectedSlotId(slot.id)}
                     onDragOver={(e) => {
@@ -734,14 +773,14 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
         ))
       )}
 
-      {/* Récapitulatif interactif dédié aux cartes pouvoir (drag & drop + Studio directs) */}
-      {(category === "all" || category === "powers") && (
+      {/* Récapitulatif interactif dédié aux cartes pouvoir (drag & drop + Studio directs + accès aux effets) */}
+      {(category === "all" || category === "powers") && visiblePowerCards.length > 0 && (
         <section className={styles.panel}>
           <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
             <div>
-              <h2 style={{ marginBottom: 4 }}>Effets propres aux cartes de pouvoir (multi-sons)</h2>
+              <h2 style={{ marginBottom: 4 }}>Sons d&apos;activation par carte de pouvoir</h2>
               <p className={styles.hint} style={{ marginTop: 0 }}>
-                Tu peux glisser-déposer un <code>.wav</code>/<code>.mp3</code> directement sur une ligne de carte ci-dessous ou cliquer sur <strong>✂ Studio</strong> pour éditer son son d&apos;activation. Les pistes multi-sons synchronisées se gèrent dans <em>Cartes de pouvoir → Chorégraphie</em>.
+                Les effets visuels de chaque carte (tonnerre, Œil du Sorcier, bouclier, masque, sceau, sablier…) se règlent dans <strong>Cartes pouvoir &amp; effets</strong> ci-dessus. Ici, tu peux surcharger le son d&apos;activation propre à une carte (glisser-déposer ou <strong>✂ Studio</strong>) ou accéder à ses effets.
               </p>
             </div>
             {onOpenSection && (
@@ -757,13 +796,14 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
                 <tr>
                   <th>Carte pouvoir</th>
                   <th>Son d&apos;activation</th>
+                  <th>Effets (Sons &amp; Audio)</th>
                   <th>Forme d&apos;onde</th>
                   <th>Chorégraphie</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {powerCards.map((entry) => {
+                {visiblePowerCards.map((entry) => {
                   const activationRef = entry.def.sound?.ref;
                   const resolvedUrl = activationRef
                     ? resolvePowerSoundUrl(activationRef)
@@ -773,6 +813,7 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
                     : isPresetSound(activationRef)
                       ? `Preset : ${POWER_SOUND_PRESETS[activationRef.slice(7)]?.label ?? activationRef}`
                       : fileLabelOf(activationRef);
+                  const linkedEffectIds = POWER_CARD_EFFECT_SOUND_IDS[entry.def.id] ?? [];
                   const choreoSounds = (entry.script?.steps ?? []).flatMap((step) =>
                     (step.choreo?.tracks ?? []).filter((track) => track.kind === "sound"),
                   );
@@ -797,6 +838,38 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
                     >
                       <td><strong>{entry.def.name}</strong> <code style={{ fontSize: 11, opacity: 0.6 }}>{entry.def.id}</code></td>
                       <td>{activationLabel}</td>
+                      <td>
+                        {linkedEffectIds.length === 0 ? (
+                          <span className={styles.hint}>Son commun</span>
+                        ) : (
+                          <div className={styles.row} style={{ gap: 4, flexWrap: "wrap" }}>
+                            {linkedEffectIds.map((effectId) => {
+                              const effectSlot = GAME_SOUND_BY_ID[effectId];
+                              const effectOv = draft.slots[effectId];
+                              const muted = effectOv?.enabled === false;
+                              const custom = Boolean(effectOv?.url || effectOv?.volume !== undefined);
+                              return (
+                                <button
+                                  key={effectId}
+                                  type="button"
+                                  className={`${styles.btn} ${styles.small}`}
+                                  title={`${effectSlot.label} — cliquer pour aller à l'emplacement`}
+                                  style={{
+                                    fontSize: 11,
+                                    padding: "2px 7px",
+                                    borderColor: muted ? "#7c2d35" : custom ? "#f2bb45" : undefined,
+                                    opacity: muted ? 0.65 : 1,
+                                  }}
+                                  onClick={() => focusEffectSlot(effectId)}
+                                >
+                                  {muted ? "🔇 " : custom ? "★ " : "♪ "}
+                                  {effectSlot.label.split(" (")[0]}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </td>
                       <td>
                         <AudioWaveformThumb
                           url={resolvedUrl}

@@ -1,8 +1,9 @@
 /* ═══════════════ Export / Import de Pack Audio NJAMBO (.zip) ═══════════════
-   Permet à l'admin d'exporter toute sa configuration audio (37 emplacements
-   « Sons & Audio » + sons d'activation & chorégraphies des cartes pouvoir)
-   AVEC tous les fichiers audio embarqués et dédupliqués, puis de réimporter
-   l'archive sur n'importe quel environnement (local, préprod, prod). */
+   Permet à l'admin d'exporter toute sa configuration audio (tous les
+   emplacements « Sons & Audio » + effets et sons d'activation/chorégraphies
+   des cartes pouvoir) AVEC tous les fichiers audio embarqués et dédupliqués,
+   puis de réimporter l'archive sur n'importe quel environnement (local,
+   préprod, prod). */
 
 import {
   GAME_SOUND_BY_ID,

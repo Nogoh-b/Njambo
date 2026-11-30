@@ -1,9 +1,10 @@
 "use client";
 
 /* ═══════════════ Modale Export / Import Pack Audio (.zip) ═══════════════
-   Permet d'exporter la configuration audio complète (37 emplacements + cartes
-   pouvoir, avec tous les fichiers audio embarqués) dans une archive `.zip`,
-   ou d'importer un `.zip` existant avec aperçu et barre de progression. */
+   Permet d'exporter la configuration audio complète (tous les emplacements
+   Sons & Audio, effets des cartes pouvoir et sons d'activation, avec tous les
+   fichiers audio embarqués) dans une archive `.zip`, ou d'importer un `.zip`
+   existant avec aperçu et barre de progression. */
 
 import { useRef, useState } from "react";
 import type { AudioCatalogConfig } from "@/domain/audioCatalog";

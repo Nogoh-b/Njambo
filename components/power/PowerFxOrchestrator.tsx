@@ -27,6 +27,7 @@ import { FUNCTIONAL_CUES, fillCardPlaceholders, swapDelta, type ChoreoViewer } f
 import { withPowerFlightFloor } from "@/engine/power/animBudget";
 import { deriveScriptTags } from "@/engine/power/blocking";
 import { reflectScript } from "@/engine/power/activate";
+import { POWER_CARD_START_EFFECT_SOUND_IDS } from "@/domain/audioCatalog";
 import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import { playPowerSound } from "@/lib/powerSounds";
 import { ChoreoLayer, type ChoreoLayerHandle } from "@/components/power/choreo/ChoreoLayer";
@@ -217,7 +218,9 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
     }
     const hand = d.registry.hand(ui)?.getRect() ?? null;
     const host = choreoLayerRef.current?.container();
-    const eye = host && hand ? openSorcererEye(host, hand, BLOCK_COLORS.pink) : null;
+    const onEffectSound = (soundId: Parameters<typeof playGameSound>[0]) => playGameSound(soundId, { maxLoadDelayMs: 3000 });
+    const eye = host && hand ? openSorcererEye(host, hand, BLOCK_COLORS.pink, onEffectSound) : null;
+    if (!eye) onEffectSound("power_fx_sorcerer_eye");
     await eye?.opened;
     const shown = reveal.showOnTable({ playerName: ui === 0 ? "toi" : name, cards, faceUp, from: hand, durationMs });
     if (onHold) burstTimersRef.current.push(setTimeout(onHold, cards.length * 130 + 900));
@@ -317,12 +320,13 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
       const color = BLOCK_COLORS[blocker?.tone ?? "teal"] ?? BLOCK_COLORS.teal;
       if (d.motionEnabled && host && from && to) {
         const timer = setTimeout(() => {
-          void playShieldBlock(host, from, to, color)
+          void playShieldBlock(host, from, to, color, (soundId) => playGameSound(soundId, { maxLoadDelayMs: 3000 }))
             .then(() => (reflected ? playReflectBounce(host, to, from, color) : undefined))
             .finally(dropAura);
         }, Math.round(d.overlayMs * 0.6));
         burstTimersRef.current.push(timer);
       } else {
+        playGameSound("power_fx_shield_block", { maxLoadDelayMs: 3000 });
         dropAura();
       }
       if (reflected && activatorUi != null) {
@@ -384,11 +388,16 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         const laugh = () => {
           const host = choreoLayerRef.current?.container();
           const to = d.registry.timer(targetUi)?.getRect();
-          if (host && to) void playMaskBluff(host, to, BLOCK_COLORS[bluffer.tone] ?? BLOCK_COLORS.pink).finally(dropAura);
-          else dropAura();
+          if (host && to) {
+            void playMaskBluff(host, to, BLOCK_COLORS[bluffer.tone] ?? BLOCK_COLORS.pink, (soundId) => playGameSound(soundId, { maxLoadDelayMs: 3000 })).finally(dropAura);
+          } else {
+            playGameSound("power_fx_mask_bluff", { maxLoadDelayMs: 3000 });
+            dropAura();
+          }
         };
         burstTimersRef.current.push(setTimeout(() => { void revealOnTable(def.name, targetUi, target.hand, targetUi === 0, 5000, laugh); }, d.overlayMs));
       } else {
+        playGameSound("power_fx_mask_bluff", { maxLoadDelayMs: 3000 });
         dropAura();
       }
       return;
@@ -799,6 +808,8 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
     };
     try {
       if (beats.introMs) await sleep(beats.introMs);
+      const startEffectSound = POWER_CARD_START_EFFECT_SOUND_IDS[def.id];
+      if (startEffectSound) playGameSound(startEffectSound, { maxLoadDelayMs: 3000 });
 
       for (const step of script.steps) {
         for (const cue of step.anim ?? []) {
@@ -890,6 +901,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
             };
             const durationMs = cue.durationMs ?? 5000;
             if (!d.motionEnabled) {
+              playGameSound("power_fx_sorcerer_eye", { maxLoadDelayMs: 3000 });
               if (mine) void d.registry.reveal()?.open({ title: def.name, playerName: players[revealUis[0]].name, cards: handFor(revealUis[0], 0), durationMs });
               break;
             }
@@ -1039,6 +1051,8 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
             burst: (preset, rect, tone, intensity, durationMs) => emitBurst(preset, rect, tone, intensity, durationMs),
             impactShake: (intensity) => d.impactShake(intensity),
             playSound: (sound, volume) => playPowerSound(sound, volume),
+            playEffectSound: (soundId, volume) => playGameSound(soundId, { maxLoadDelayMs: 3000, ...(volume !== undefined ? { volume } : {}) }),
+            cardId: def.id,
             defaultTone: (def.tone as PowerFxTone) ?? "gold",
             motionEnabled: d.motionEnabled,
             lite: d.liteMotion,

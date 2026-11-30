@@ -752,7 +752,7 @@ export function StepsEditor({ script, onChange, errorFor, issueCount, mode, tone
                     <p className={styles.hint} style={{ marginTop: 0 }}>
                       La chorégraphie remplace les animations visuelles ci-dessus. Restent jouées : la fenêtre de révélation, la carte conseillée et les auras (ce sont de vraies informations de jeu).
                     </p>
-                    <ChoreographyEditor choreo={step.choreo} tone={tone} errorFor={errorFor} path={`${base}.choreo`} onChange={(choreo) => setStep(index, { ...step, choreo })} />
+                    <ChoreographyEditor choreo={step.choreo} tone={tone} cardId={script.id} errorFor={errorFor} path={`${base}.choreo`} onChange={(choreo) => setStep(index, { ...step, choreo })} />
                     <button type="button" className={`${styles.btn} ${styles.small} ${styles.danger}`} style={{ marginTop: 8 }} onClick={() => { if (window.confirm("Retirer la chorégraphie de cette étape ?")) setStep(index, { ...step, choreo: undefined }); }}>Retirer la chorégraphie</button>
                   </>
                 ) : (

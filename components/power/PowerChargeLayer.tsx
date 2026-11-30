@@ -18,6 +18,7 @@ import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ZoneRegistry } from "@/components/table/zones/ZoneRegistry";
 import { legalCards } from "@/engine/rules";
 import { drawSealedRest, seg, sineInOut } from "@/components/power/choreo/sealArt";
+import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import type { Card, GameState } from "@/types/game";
 import styles from "./PowerChargeLayer.module.css";
 
@@ -145,6 +146,7 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
             continue;
           }
           done.add(charge.key);
+          playGameSound(won ? "power_fx_pot_bonus_win" : "power_fx_pot_bonus_lost", { maxLoadDelayMs: 3000 });
           if (potRect && motion) {
             const strike: Strike = { key: charge.key, x: potRect.left, y: potRect.top, w: potRect.width, h: potRect.height, color, landing: won ? "potWin" : "potLost", text: won ? `${NKAP(before)} → ${NKAP(potNow)}` : "Bonus perdu" };
             setStrikes((current) => [...current, strike]);
@@ -167,10 +169,20 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
           continue;
         }
         const deposit = players[charge.ui]?.deposit ?? [];
-        // Carte jouée (ou nouvelle manche) : la charge est consommée ; effet sur la carte posée.
+        // Carte jouée (ou nouvelle manche) : la charge est consommée ; effet et son sur la carte posée.
         if (deposit.length !== charge.depositLen) {
           done.add(charge.key);
-          const top = deposit.length > charge.depositLen ? registry.deposit(charge.ui)?.getTopCardRect() : null;
+          const playedCard = deposit.length > charge.depositLen;
+          const top = playedCard ? registry.deposit(charge.ui)?.getTopCardRect() : null;
+          if (playedCard) {
+            if (charge.landing === "bolt") {
+              playGameSound("power_fx_lightning_impact", { maxLoadDelayMs: 3000 });
+            } else if (charge.landing === "dye") {
+              playGameSound("power_fx_pagne_impact", { maxLoadDelayMs: 3000 });
+            } else if (charge.force || charge.lockedCardId || charge.lockedIndex !== undefined) {
+              playGameSound("power_fx_forced_spark", { maxLoadDelayMs: 3000 });
+            }
+          }
           if (top && motion) {
             const strike = { key: charge.key, x: top.left, y: top.top, w: top.width, h: top.height, color, landing: charge.landing };
             setStrikes((current) => [...current, strike]);
@@ -229,7 +241,11 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
         if (charge.force && forced != null && intro < SPOT_MS) {
           const box = cardBox(registry, forced);
           if (box) {
-            if (!lifted.has(charge.key)) { lifted.add(charge.key); registry.hand(0)?.highlightCards({ cardIdx: forced, style: "recommend", durationMs: SPOT_MS }); }
+            if (!lifted.has(charge.key)) {
+              lifted.add(charge.key);
+              registry.hand(0)?.highlightCards({ cardIdx: forced, style: "recommend", durationMs: SPOT_MS });
+              playGameSound("power_fx_forced_spotlight", { maxLoadDelayMs: 3000 });
+            }
             const out = 1 - seg(intro, 1100, SPOT_MS);
             nextSpot = { x: box.x, y: box.y, h: box.height, dark: sineInOut(seg(intro, 0, 450)) * out, beam: sineInOut(seg(intro, 200, 700)) * out, color };
           }

@@ -37,7 +37,9 @@ import {
 import { isSoundRef } from "../engine/power/validate";
 import {
   AUDIO_CATEGORIES,
+  GAME_SOUND_BY_ID,
   GAME_SOUND_SLOTS,
+  POWER_CARD_EFFECT_SOUND_IDS,
   normalizeAudioCatalogConfig,
   validateAudioCatalogConfig,
 } from "../domain/audioCatalog";
@@ -104,7 +106,7 @@ describe("catalogue sonore pro NJAMBO", () => {
     expect(resolvePowerSoundUrl(undefined)).toBeNull();
   });
 
-  it("chacune des 21 cartes pouvoir du code possède un son IA valide par défaut", () => {
+  it("chaque carte pouvoir du code possède un son IA valide par défaut", () => {
     for (const card of Object.values(CODE_POWER_MODULES)) {
       const ref = defaultPowerSoundRef(card.def.id);
       expect(DEFAULT_CARD_POWER_SOUNDS[card.def.id], card.def.id).toBeDefined();
@@ -198,6 +200,51 @@ describe("catalogue audio administrable (Admin → Sons & Audio)", () => {
     const salon = resolveMusicTrack("music_salon", customConfig);
     expect(salon.enabled).toBe(false);
     expect(salon.trackUrl).toBeNull();
+  });
+
+  it("représente tous les effets des cartes pouvoir dans Sons & Audio (tonnerre, Œil du Sorcier, bouclier, masque…)", () => {
+    const publicRoot = path.resolve(process.cwd(), "public");
+    // Chaque carte pouvoir active (hors cartes dev) possède au moins un effet représenté dans le catalogue
+    for (const card of Object.values(CODE_POWER_MODULES)) {
+      if (card.dev) continue;
+      const effectIds = POWER_CARD_EFFECT_SOUND_IDS[card.def.id];
+      expect(effectIds && effectIds.length > 0, `effets audio manquants pour ${card.def.id}`).toBe(true);
+      for (const id of effectIds ?? []) {
+        const slot = GAME_SOUND_BY_ID[id];
+        expect(slot, `slot inexistant : ${id}`).toBeDefined();
+        expect(slot.category).toBe("powers");
+        expect(slot.defaultUrl, `defaultUrl manquant pour ${id}`).toBeTruthy();
+        const fullPath = path.join(publicRoot, slot.defaultUrl!.replace(/^\//, ""));
+        expect(existsSync(fullPath), `${id} → ${slot.defaultUrl}`).toBe(true);
+      }
+    }
+
+    // Surcharges sur les effets tonnerre & Œil du Sorcier : validation, normalisation et résolution
+    const customEffects = {
+      slots: {
+        power_fx_lightning_strike: { url: "https://cdn.example/tonnerre-main.mp3", volume: 1.15 },
+        power_fx_lightning_impact: { url: "https://cdn.example/tonnerre-tapis.mp3", volume: 1.05 },
+        power_fx_sorcerer_eye: { url: "https://cdn.example/oeil-sorcier.mp3", volume: 0.9 },
+        power_fx_sorcerer_reveal: { enabled: false },
+        power_fx_shield_block: { url: "https://cdn.example/bouclier-eclat.mp3" },
+        power_fx_mask_bluff: { url: "https://cdn.example/masque-rire.mp3" },
+      },
+    };
+    expect(validateAudioCatalogConfig(customEffects)).toBe(true);
+    const normalized = normalizeAudioCatalogConfig(customEffects);
+    expect(resolveGameSound("power_fx_lightning_strike", normalized)).toMatchObject({
+      url: "https://cdn.example/tonnerre-main.mp3",
+      volume: 1.15,
+      enabled: true,
+      customized: true,
+    });
+    expect(resolveGameSound("power_fx_sorcerer_eye", normalized)).toMatchObject({
+      url: "https://cdn.example/oeil-sorcier.mp3",
+      volume: 0.9,
+      enabled: true,
+      customized: true,
+    });
+    expect(resolveGameSound("power_fx_sorcerer_reveal", normalized).enabled).toBe(false);
   });
 
   it("playPowerSound tolère le chargement d'un fichier custom (≥ 3 s) et retourne le résultat de lecture", async () => {

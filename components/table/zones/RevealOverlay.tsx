@@ -10,6 +10,7 @@ import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { PlayCard } from "@/components/cards/PlayCard";
 import { displayFont } from "@/components/ui/Shell";
 import { T } from "@/config/theme";
+import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import type { Card } from "@/types/game";
 import { useRegisterZone } from "./ZoneRegistry";
 
@@ -193,6 +194,9 @@ function TableRevealView({ reveal, onDone }: { reveal: TableReveal; onDone(): vo
     let cancelled = false;
     const run = async () => {
       if (titleRef.current) void titleRef.current.animate([{ opacity: 0, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: 300, fill: "forwards" });
+      if (slots.length > 0) {
+        playGameSound("power_fx_sorcerer_reveal", { maxLoadDelayMs: 3000 });
+      }
       // Aller : chaque carte quitte la main de la cible (petite, de dos) et rejoint sa place au centre ; chez le lanceur,
       // elle se retourne à l'arrivée.
       await Promise.all(slots.map((slot, index) => {

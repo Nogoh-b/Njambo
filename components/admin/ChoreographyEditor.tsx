@@ -410,7 +410,7 @@ function newTrack(kind: ChoreoTrack["kind"], tracks: ChoreoTrack[], at: number):
   }
 }
 
-export function ChoreographyEditor({ choreo, onChange, errorFor, path, tone }: { choreo: Choreography; onChange: (choreo: Choreography) => void; errorFor: ErrorFor; path: string; tone: PowerFxTone }) {
+export function ChoreographyEditor({ choreo, onChange, errorFor, path, tone, cardId }: { choreo: Choreography; onChange: (choreo: Choreography) => void; errorFor: ErrorFor; path: string; tone: PowerFxTone; cardId?: string }) {
   const [selected, setSelected] = useState<string | null>(choreo.tracks[0]?.id ?? null);
   const stage = useRef<ChoreoDemoHandle>(null);
   const laneRef = useRef<HTMLDivElement>(null);
@@ -494,7 +494,7 @@ export function ChoreographyEditor({ choreo, onChange, errorFor, path, tone }: {
       </div>
       <aside style={{ flex: "0 0 auto", display: "grid", gap: 8, justifyItems: "center", position: "sticky", top: 16 }}>
         <ChoreoDemoStage ref={stage} choreo={choreo} tone={tone} width={260} />
-        <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => void stage.current?.play()}>▶ Rejouer l’aperçu</button>
+        <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => void stage.current?.play(undefined, undefined, "activator", undefined, undefined, cardId)}>▶ Rejouer l’aperçu</button>
         <span className={styles.hint} style={{ maxWidth: 260, textAlign: "center" }}>Table de démonstration : « la cible » est en haut, toi en bas. Durée : {(choreographyDuration(choreo) / 1000).toFixed(2)} s</span>
       </aside>
     </div>

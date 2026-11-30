@@ -85,6 +85,16 @@ export const DEFAULT_CARD_POWER_SOUNDS: Record<string, string> = {
   echo_tamtam: "preset:tambour",
   silence_sorcier: "preset:souffle",
   oracle_cauris: "preset:magie",
+  boussole_carrefour: "preset:souffle",
+  sac_cauris: "preset:magie",
+  coffre_notable: "preset:magie",
+  coffre_chefferie: "preset:magie",
+  chasse_au_trois: "preset:vent",
+  troc_des_braves: "preset:vent",
+  cloche_du_marche: "preset:gong",
+  pari_du_cauris: "preset:pieces",
+  veille_du_village: "preset:magie",
+  sceau_des_petits_coups: "preset:sceau",
 };
 
 export const isPresetSound = (ref: string) => ref.startsWith("preset:");

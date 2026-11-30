@@ -21,6 +21,7 @@ import { playMotif } from "./playMotif";
 import { playAnimV2, type AnimV2Move } from "./playAnimV2";
 import type { AnimV2 } from "@/engine/anim/v2/model";
 import type { PoseZone } from "@/components/table/zones/zonePose";
+import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import { playPowerSound } from "@/lib/powerSounds";
 
 const card = (id: string, rank: string, value: number, suit: string): Card => ({ id, rank, value, suit, color: suit === "♥" || suit === "♦" ? "#c0392b" : "#1e1e1e" });
@@ -241,7 +242,7 @@ function DemoCenter() {
 export interface ChoreoDemoHandle {
   /** Rejoue la chorégraphie (ou celle passée en paramètre). `cards` remplace
    *  les cartes de démonstration par les cartes calculées (bac à sable). */
-  play(override?: Choreography | null, cards?: Partial<Record<string, Card[]>>, viewer?: ChoreoViewer, animV2?: string, reason?: string): Promise<void>;
+  play(override?: Choreography | null, cards?: Partial<Record<string, Card[]>>, viewer?: ChoreoViewer, animV2?: string, reason?: string, cardId?: string): Promise<void>;
   /** Joue un modèle de l'atelier seul (même brouillon non publié), puis remet la table en place. */
   playMotif(motif: AnimMotif): Promise<void>;
   /** Joue un modèle V2 sur un trajet d'essai, puis remet la table en place. */
@@ -284,6 +285,7 @@ export const ChoreoDemoStage = forwardRef<ChoreoDemoHandle, { choreo: Choreograp
         void ring.animate([{ opacity: 0.9, transform: "scale(.4)" }, { opacity: 0, transform: "scale(1.3)" }], { duration: 650 }).finished.then(() => ring.remove(), () => ring.remove());
       },
       playSound: (sound, volume) => playPowerSound(sound, volume),
+      playEffectSound: (soundId, volume) => playGameSound(soundId, { maxLoadDelayMs: 3000, ...(volume !== undefined ? { volume } : {}) }),
       impactShake: () => { void stageRef.current?.animate([0, -6, 6, -4, 4, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 380 }); },
       defaultTone: tone,
       viewport: () => stageRef.current?.getBoundingClientRect() ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight),
@@ -297,7 +299,7 @@ export const ChoreoDemoStage = forwardRef<ChoreoDemoHandle, { choreo: Choreograp
     return ctx;
   }, [hide, registry, tone]);
 
-  const play = useCallback(async (override?: Choreography | null, cards?: Partial<Record<string, Card[]>>, viewer: ChoreoViewer = "activator", animV2?: string, reason?: string) => {
+  const play = useCallback(async (override?: Choreography | null, cards?: Partial<Record<string, Card[]>>, viewer: ChoreoViewer = "activator", animV2?: string, reason?: string, cardId?: string) => {
     const current = override ?? choreo;
     if (!current || busy.current || !layerRef.current) return;
     busy.current = true;
@@ -320,6 +322,7 @@ export const ChoreoDemoStage = forwardRef<ChoreoDemoHandle, { choreo: Choreograp
       const count = allCardsOf("resolved:outgoing").ids.length;
       ctx.verdict = swapDelta(outgoing, incoming);
       ctx.animV2 = animV2;
+      if (cardId) ctx.cardId = cardId;
       // {reason} : raison du conseil (Main du Griot), lanceur seulement ; exemple hors bac à sable.
       const advice = viewer === "activator" ? reason ?? "Bats le 7♣ au plus juste" : "";
       await playChoreography(ctx, current, (text) => fillCardPlaceholders(text.replace("{activator}", viewer === "activator" ? "Toi" : "Le lanceur").replace("{target}", viewer === "target" ? "Toi" : "La cible").replace("{reason}", advice).replace("{suit}", "♥"), outgoing, incoming, count));
