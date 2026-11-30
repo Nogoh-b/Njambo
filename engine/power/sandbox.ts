@@ -9,13 +9,13 @@ import { buildDeck } from "../deck";
 import { GAME_CONFIG } from "../../config/gameConfig";
 import type { ActivePowerEffect, Card, DepositedCard, GameState, Player } from "../../types/game";
 import type { PlayRestriction, PowerStateAdapter } from "./adapter";
-import { applyResolvedOps } from "./apply";
-import { findBlockingEffect } from "./blocking";
+import { runPowerActivation, type PowerHistoryEntry } from "./activate";
 import { canActivatePower } from "./canActivate";
-import { interpretPowerScript, type ResolvedOp } from "./interpret";
+import type { ResolvedOp } from "./interpret";
 import { selectInHand } from "./selectors";
 import { resolvePlayerRef, resolveTargets } from "./targets";
 import type { PowerChoices, PowerResolved, PowerScript, PowerScriptTag } from "./types";
+import type { PowerCardId } from "../../types/game";
 
 /** Ce que bloque un bouclier, en clair (le moteur ne dépend pas des libellés de l'admin). */
 const SHIELD_TAG_TEXT: Record<PowerScriptTag, string> = {
@@ -177,18 +177,27 @@ function describe(op: ResolvedOp, before: SandboxTable): string {
     case "boostNextCard": return `${name(op.seat)} : prochaine carte${op.valueBonus ? ` +${op.valueBonus}` : ""}${op.suitOverride ? ", prend la couleur demandée" : ""}.`;
     case "potBonus": return `Pot +${op.amount} Nkap${op.when === "winTrick" ? " si le pli est gagné" : op.when === "winRound" ? " si la manche est gagnée" : ""}.`;
     case "potMultiplier": return `Pot ×${op.factor} si ${op.when === "winRound" ? "la manche" : "le pli"} est gagné${op.when === "winRound" ? "e" : ""}.`;
-    case "grantShield": return `${name(op.seat)} protégé (bloque : ${op.blocks.map((tag) => SHIELD_TAG_TEXT[tag] ?? tag).join(", ") || "tout"}).`;
+    case "grantShield": return `${name(op.seat)} protégé (${op.reflect ? "renvoie" : "bloque"} : ${op.blocks.map((tag) => SHIELD_TAG_TEXT[tag] ?? tag).join(", ") || "tout"}).`;
     case "refundOnLoss": return `${name(op.seat)} : ${Math.round(op.ratio * 100)} % de la mise remboursés en cas de défaite.`;
     case "preventDoublePenalty": return `${name(op.seat)} : pas de double pénalité.`;
+    case "counterNextPower": return `${name(op.seat)} : le prochain pouvoir d'un adversaire sera annulé.`;
+    case "peekDeck": return `${name(op.seat)} lit les ${op.count} cartes du dessus de la pioche : ${before.deck.slice(0, op.count).map(cardLabel).join(", ")}.`;
     default: return "Opération.";
   }
 }
 
-/** Active un script sur la table (le tableau d'origine n'est jamais muté). */
+/** Active un script sur la table (le tableau d'origine n'est jamais muté). `history` : pouvoirs déjà joués (Écho). */
 export function runSandboxActivation(
   source: SandboxTable,
   script: PowerScript,
-  options: { activatedBy?: number; requestedTarget?: number; targetShield?: boolean; choices?: PowerChoices } = {},
+  options: {
+    activatedBy?: number;
+    requestedTarget?: number;
+    targetShield?: boolean;
+    choices?: PowerChoices;
+    history?: PowerHistoryEntry[];
+    scriptOf?(cardId: PowerCardId): PowerScript | undefined;
+  } = {},
 ): SandboxOutcome {
   const activatedBy = options.activatedBy ?? 0;
   const before = cloneTable(source);
@@ -196,7 +205,8 @@ export function runSandboxActivation(
   table.state.turnIdx = activatedBy;
   const targets = resolveTargets(script.target, { activatedBy, playerCount: table.state.players.length, requested: options.requestedTarget });
   if (options.targetShield && targets[0] !== undefined) {
-    table.state.activePowerEffects = [...(table.state.activePowerEffects ?? []), { cardId: "bouclier_sandbox", activatedBy: targets[0], scopeTrickNo: table.state.trickNo, shield: true, blocks: ["targeted", "reveal", "restrict", "timer_attack"] }];
+    // Bouclier « tout » (sans masque : il bloque une révélation au lieu de la tromper).
+    table.state.activePowerEffects = [...(table.state.activePowerEffects ?? []), { cardId: "bouclier_sandbox", activatedBy: targets[0], scopeTrickNo: table.state.trickNo, shield: true, blocks: ["targeted", "restrict", "timer_attack"] }];
   }
   const choices = options.choices ?? autoChoices(script, table, activatedBy, targets);
   const ctx = { state: table.state, activatedBy, targets, deck: table.deck, maxValue: GAME_CONFIG.ranks.max, choices };
@@ -205,21 +215,43 @@ export function runSandboxActivation(
   const refusal = canActivatePower(script, ctx);
   if (refusal) return { ...base, refusal, blocked: false, impact: false, after: table, log: [] };
 
-  if (targets.length > 0) {
-    const blocker = findBlockingEffect(script, targets[0], table.state.activePowerEffects ?? []);
-    if (blocker) {
-      table.state.activePowerEffects = (table.state.activePowerEffects ?? []).filter((effect) => effect !== blocker);
-      return { ...base, refusal: null, blocked: true, impact: false, after: table, log: [`Contrée par le bouclier de ${SANDBOX_NAMES[targets[0]]} : carte consommée, aucun effet.`] };
+  const outcome = runPowerActivation({
+    cardId: script.id,
+    script,
+    ctx,
+    effects: [...(table.state.activePowerEffects ?? [])],
+    adapter: new MemoryAdapter(table),
+    trickNo: table.state.trickNo,
+    history: options.history,
+    scriptOf: options.scriptOf,
+  });
+  const name = (seat: number) => SANDBOX_NAMES[seat] ?? `Joueur ${seat + 1}`;
+  const echo = outcome.echoOfCardId ? [`Écho : rejoue ${outcome.echoOfCardId}.`] : [];
+  if (outcome.blockedBy) {
+    const owner = name(outcome.blockedBy.activatedBy);
+    if (outcome.blockMode === "counter") {
+      return { ...base, refusal: null, blocked: true, impact: false, after: table, log: [...echo, `Annulée par le silence de ${owner} : carte consommée, aucun effet.`] };
     }
+    if (outcome.blockMode === "reflect") {
+      return {
+        ...base, refusal: null, blocked: true, impact: false, resolved: outcome.resolved ?? null, plan: outcome.plan, after: table,
+        log: [...echo, `Renvoyée par le miroir de ${owner} : le lanceur subit l'attaque.`, ...outcome.plan.map((op) => describe(op, before))],
+      };
+    }
+    return { ...base, refusal: null, blocked: true, impact: false, after: table, log: [...echo, `Contrée par le bouclier de ${owner} : carte consommée, aucun effet.`] };
   }
-
-  const outcome = interpretPowerScript(script, ctx);
-  if (!outcome.resolved.impact) {
-    return { ...base, refusal: null, blocked: false, impact: false, resolved: outcome.resolved, plan: outcome.plan, after: table, log: ["Aucun effet concret dans cette position : la carte ne serait pas consommée."] };
+  if (outcome.bluffedBy) {
+    return { ...base, refusal: null, blocked: false, impact: false, resolved: outcome.resolved ?? null, after: table, log: [`Trompée par le masque de ${name(outcome.bluffedBy.activatedBy)} : fausse main montrée, aucun effet.`] };
   }
-  applyResolvedOps(outcome.plan, { cardId: script.id, activatedBy, trickNo: table.state.trickNo }, new MemoryAdapter(table));
+  if (!outcome.used) {
+    return {
+      ...base, refusal: null, blocked: false, impact: false, resolved: outcome.resolved ?? null, plan: outcome.plan, after: table,
+      log: [outcome.noEffectReason ?? "Aucun effet concret dans cette position : la carte ne serait pas consommée."],
+    };
+  }
+  const spared = (outcome.resolved?.protectedSeats ?? []).map((seat) => `${name(seat)} est protégé : épargné.`);
   return {
-    ...base, refusal: null, blocked: false, impact: true, resolved: outcome.resolved, plan: outcome.plan, after: table,
-    log: outcome.plan.map((op) => describe(op, before)),
+    ...base, targets: outcome.targets, refusal: null, blocked: false, impact: true, resolved: outcome.resolved ?? null, plan: outcome.plan, after: table,
+    log: [...echo, ...outcome.plan.map((op) => describe(op, before)), ...spared],
   };
 }

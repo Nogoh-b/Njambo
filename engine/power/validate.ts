@@ -34,8 +34,9 @@ export const SHIELD_TAGS = ["targeted", "reveal", "restrict", "timer_attack"] as
 export const OP_KINDS = [
   "moveCards", "revealHand", "highlightCard", "exchangeCards", "blockNextLegalCard", "restrictNextPlay",
   "timerFreeze", "timerDelta", "boostNextCard", "potBonus", "potMultiplier", "grantShield", "refundOnLoss", "preventDoublePenalty",
+  "counterNextPower", "echoLastPower", "peekDeck",
 ] as const;
-export const CUE_KINDS = ["flyCards", "revealOverlay", "highlightHandCard", "timerFx", "deckPulse", "potFlash", "avatarAura", "toast"] as const;
+export const CUE_KINDS = ["flyCards", "revealOverlay", "highlightHandCard", "timerFx", "deckPulse", "potFlash", "avatarAura", "toast", "deckPeek"] as const;
 export const FX_PRESETS = ["mystic", "wind", "frost", "time", "goldRain", "shield", "revealMist", "lock", "boost"] as const;
 
 /** Bornes de sécurité (modifiables ici seulement, par un développeur). */
@@ -54,6 +55,7 @@ export const POWER_LIMITS = {
   costCauris: 100_000,
   costNkap: 10_000_000,
   toastLength: 80,
+  peekCards: 5,
 } as const;
 
 const ID = /^[a-z0-9_]{3,48}$/;
@@ -207,6 +209,8 @@ function validateOp(value: unknown, path: string, issues: PowerValidationIssue[]
     case "grantShield":
       validatePlayer(op.player, `${path}.player`, issues);
       if (!Array.isArray(op.blocks) || op.blocks.length === 0 || op.blocks.some((tag) => !has(SHIELD_TAGS, tag))) issues.push({ path: `${path}.blocks`, message: "Choisir ce que le bouclier bloque." });
+      if (op.reflect !== undefined && typeof op.reflect !== "boolean") issues.push({ path: `${path}.reflect`, message: "Renvoi : oui ou non." });
+      if (op.reflect && Array.isArray(op.blocks) && !op.blocks.includes("targeted")) issues.push({ path: `${path}.reflect`, message: "Le renvoi ne vaut que contre les attaques ciblées." });
       break;
     case "refundOnLoss":
       validatePlayer(op.player, `${path}.player`, issues);
@@ -214,6 +218,13 @@ function validateOp(value: unknown, path: string, issues: PowerValidationIssue[]
       break;
     case "preventDoublePenalty":
       validatePlayer(op.player, `${path}.player`, issues);
+      break;
+    case "counterNextPower":
+    case "echoLastPower":
+      break;
+    case "peekDeck":
+      if (!isInt(op.count, 1, POWER_LIMITS.peekCards)) issues.push({ path: `${path}.count`, message: `Cartes lues : 1 à ${POWER_LIMITS.peekCards}.` });
+      validateDuration(op.durationMs, `${path}.durationMs`, issues);
       break;
   }
 }
@@ -258,6 +269,9 @@ function validateCue(value: unknown, path: string, issues: PowerValidationIssue[
     case "toast":
       if (typeof cue.text !== "string" || cue.text.trim().length === 0 || cue.text.length > POWER_LIMITS.toastLength) issues.push({ path: `${path}.text`, message: `Message : 1 à ${POWER_LIMITS.toastLength} caractères.` });
       break;
+    case "deckPeek":
+      validateDuration(cue.durationMs, `${path}.durationMs`, issues, true);
+      break;
     default:
       break;
   }
@@ -297,6 +311,12 @@ export function validatePowerCard(card: Pick<PowerModule, "def" | "script">): Po
     anim.forEach((cue, cueIndex) => validateCue(cue, `${base}.anim.${cueIndex}`, issues, choiceIds));
   });
   if (steps.length > 0 && !hasEffect) issues.push({ path: "script.steps", message: "La carte doit avoir au moins une brique d'effet." });
+  // Écho : la carte rejoue un autre pouvoir à la place du sien ; seule, sans cible ni autre brique.
+  const allOps = steps.flatMap((step) => (Array.isArray(obj(step).ops) ? obj(step).ops as unknown[] : []));
+  if (allOps.some((op) => obj(op).op === "echoLastPower")) {
+    if (allOps.length > 1) issues.push({ path: "script.steps", message: "L'écho se suffit à lui-même : aucune autre brique." });
+    if (target.count !== "none") issues.push({ path: "script.target.count", message: "L'écho ne choisit pas de cible : il reprend celle du pouvoir rejoué." });
+  }
   if (script.secret !== undefined && typeof script.secret !== "boolean") issues.push({ path: "script.secret", message: "Activation secrète : oui ou non." });
   const beats = obj(script.beats);
   if (beats.introMs !== undefined) validateDuration(beats.introMs, "script.beats.introMs", issues);

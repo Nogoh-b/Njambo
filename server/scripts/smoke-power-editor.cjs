@@ -10,6 +10,8 @@ const eco = require(path.join(dist, "functions/src/economyCommands.js"));
 const match = require(path.join(dist, "functions/src/matchCommands.js"));
 const powers = require(path.join(dist, "functions/src/powerCommands.js"));
 const registry = require(path.join(dist, "config/powers/registry.js"));
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const CODE_COUNT = Object.keys(require(path.join(dist, "config/powers/index.js")).CODE_POWER_MODULES).length;
 const key = () => "k_" + Math.random().toString(36).slice(2) + Date.now();
 const as = (uid, data, isAdmin = false) => ({ auth: { uid, token: isAdmin ? { admin: true } : {} }, data: { idempotencyKey: key(), ...data } });
 const assert = (cond, msg) => { if (!cond) { console.error("ÉCHEC:", msg); process.exit(1); } console.log("ok -", msg); };
@@ -43,7 +45,7 @@ if (!process.env.DATABASE_URL) { console.error("DATABASE_URL requis (base jetabl
   assert(pub.revision === 1, "carte inédite publiée (révision 1)");
   assert(registry.getPowerModule(id).def.name === "Souffle du Baobab" && eco.boosterCardPool("chef").includes(id), "présente au catalogue et dans les livres « Chef »");
   const catalog = (await core.db.doc("power_catalog/current").get()).data();
-  assert(catalog.cards.some((c) => c.def.id === id) && catalog.cards.length === 22, "catalogue publié : 22 cartes");
+  assert(catalog.cards.some((c) => c.def.id === id) && catalog.cards.length === CODE_COUNT + 1, `catalogue publié : ${CODE_COUNT + 1} cartes`);
   assert((await core.db.doc(`power_card_versions/${id}_v1`).get()).exists, "révision immuable conservée");
 
   // Archivage puis republication : le statut n'est pas écrasé

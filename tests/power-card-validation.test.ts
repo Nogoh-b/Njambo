@@ -12,7 +12,8 @@ const oeil = () => clone({ def: CODE_POWER_MODULES.oeil_sorcier.def, script: COD
 afterEach(() => resetPowerCatalog());
 
 describe("validatePowerCard", () => {
-  it("accepte les 21 cartes du code", () => {
+  it("accepte les 39 cartes du code", () => {
+    expect(Object.keys(CODE_POWER_MODULES)).toHaveLength(39);
     for (const card of Object.values(CODE_POWER_MODULES)) {
       expect(validatePowerCard(card), card.def.id).toEqual([]);
     }
@@ -59,7 +60,7 @@ describe("validatePowerCard", () => {
 describe("registre dynamique", () => {
   it("démarre avec les cartes du code puis bascule sur le catalogue publié", () => {
     expect(powerCatalogSource()).toBe("code");
-    expect(listPowerModules()).toHaveLength(21);
+    expect(listPowerModules()).toHaveLength(Object.keys(CODE_POWER_MODULES).length);
     const nouvelle = oeil();
     nouvelle.def = { ...nouvelle.def, id: "regard_du_baobab", name: "Regard du Baobab" };
     nouvelle.script.id = "regard_du_baobab";
@@ -76,6 +77,6 @@ describe("registre dynamique", () => {
 
   it("ignore un catalogue vide (repli sur le code)", () => {
     expect(setPowerCatalog([], 3)).toBe(false);
-    expect(listPowerModules()).toHaveLength(21);
+    expect(listPowerModules()).toHaveLength(Object.keys(CODE_POWER_MODULES).length);
   });
 });

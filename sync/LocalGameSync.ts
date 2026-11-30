@@ -13,19 +13,17 @@ import {
 } from "@/engine/rules";
 import { botChooseCard } from "@/engine/bot";
 import { canActivatePower } from "@/engine/power/canActivate";
-import { interpretPowerScript } from "@/engine/power/interpret";
-import { applyResolvedOps } from "@/engine/power/apply";
-import { findBlockingEffect } from "@/engine/power/blocking";
-import { bluffHand, isBluff } from "@/engine/power/bluff";
+import { pushPowerHistory, revealedHandsOf, runPowerActivation, type PowerHistoryEntry } from "@/engine/power/activate";
+import { bluffHand } from "@/engine/power/bluff";
 import { resolveTargets } from "@/engine/power/targets";
 import { PowerRuntimeState } from "@/engine/power/runtimeState";
 import {
   applyTrickPowerRewards,
   consumeNextCardModifiers,
 } from "@/engine/power/rewards";
-import type { PowerChoices, PowerResolved, PowerStateAdapter } from "@/engine/power";
+import type { PowerChoices, PowerStateAdapter } from "@/engine/power";
 import { POWER_CARDS_BY_ID } from "@/config/powerCards";
-import { powerScriptOf } from "@/config/powers";
+import { getPowerModule, powerScriptOf } from "@/config/powers";
 import { powerAnimationBudgetMs } from "@/engine/power/animBudget";
 import { DEV } from "@/config/devConfig";
 import { dealDurationMs, matchCountFor, seriesWinner } from "@/domain/gameplayConfig";
@@ -84,6 +82,8 @@ export class LocalGameSync implements GameSyncActions {
   private activePowerEffects: ActivePowerEffect[] = [];
   /** Restrictions de jeu, timers gelés et pénalités différées (moteur partagé). */
   private powerRuntime = new PowerRuntimeState();
+  /** Pouvoirs joués pendant la manche (Écho du Tam-tam). */
+  private powerHistory: PowerHistoryEntry[] = [];
   private botPowerUsed = new Set<number>();
   /** Animations actives (TableScreen) : cadence la pause après le pouvoir d'un bot. */
   private motionEnabled = true;
@@ -252,6 +252,7 @@ export class LocalGameSync implements GameSyncActions {
     this.deck = deck; // Garder la pioche restante pour Vent du Nord
     this.activePowerEffects = [];
     this.powerRuntime.reset();
+    this.powerHistory = [];
     if (!continuing) this.botPowerUsed.clear();
     this.botAfterPlayUntil = 0;
     this.leader = leaderIdx;
@@ -367,63 +368,58 @@ export class LocalGameSync implements GameSyncActions {
 
     if (canActivatePower(script, ctx)) return false;
 
-    // Interception : un effet actif de la cible (bouclier, masque…) contre ce script
-    // Masque du Bluffeur contre une révélation : pas de blocage, une fausse main (bluffedByCardId).
-    let blockedByCardId: PowerCardId | undefined;
-    let bluffedByCardId: PowerCardId | undefined;
-    if (targets.length > 0) {
-      const blocker = findBlockingEffect(script, targets[0], this.activePowerEffects);
-      if (blocker) {
-        this.activePowerEffects = this.activePowerEffects.filter((e) => e !== blocker);
-        if (isBluff(blocker, script)) bluffedByCardId = blocker.cardId;
-        else blockedByCardId = blocker.cardId;
-      }
-    }
-
-    let used = true;
-    let resolved: PowerResolved | undefined;
-    let revealedHand: Card[] | undefined;
-    if (!blockedByCardId) {
-      const outcome = interpretPowerScript(script, ctx);
-      resolved = outcome.resolved;
-      if (bluffedByCardId) {
-        // Bluff : rien n'est appliqué ; l'attaquant voit une fausse main.
-        revealedHand = bluffHand(ctx.state, activatedBy, targets[0]);
-      } else if (outcome.resolved.impact) {
+    // Écho → Silence → interception (bouclier, masque, miroir) → interprétation → application (moteur partagé).
+    const outcome = runPowerActivation({
+      cardId,
+      script,
+      ctx,
+      effects: this.activePowerEffects,
+      adapter: this.getAdapter(),
+      trickNo: this.trickNo,
+      history: this.powerHistory,
+      scriptOf: (id) => getPowerModule(id)?.script,
+    });
+    const blocked = Boolean(outcome.blockedBy);
+    const bluffedByCardId = outcome.bluffedBy?.cardId;
+    if (!blocked && !outcome.bluffedBy) {
+      if (outcome.used) {
         const def = POWER_CARDS_BY_ID[cardId];
         if (def) this.flashBanner(`${def.name} !`, 2000);
-        applyResolvedOps(
-          outcome.plan,
-          { cardId, activatedBy, trickNo: this.trickNo },
-          this.getAdapter(),
-        );
-      } else {
+      } else if (activatedBy === 0) {
         // Sans effet réel (ex: Marché de Nuit sans carte plus forte dans la
-        // pioche) → la carte n'est PAS consommée, on informe juste le joueur.
-        used = false;
-        if (activatedBy === 0) {
-          this.flashBanner(`${POWER_CARDS_BY_ID[cardId]?.name ?? "Pouvoir"} — aucun effet, carte non consommée`, 2000);
-        }
+        // pioche, Écho sans pouvoir à copier) → la carte n'est PAS consommée, on informe juste le joueur.
+        const name = POWER_CARDS_BY_ID[cardId]?.name ?? "Pouvoir";
+        this.flashBanner(outcome.noEffectReason ? `${name} — ${outcome.noEffectReason}` : `${name} — aucun effet, carte non consommée`, 2000);
       }
     }
+    this.powerHistory = pushPowerHistory(this.powerHistory, outcome.historyEntry);
+    const revealed = revealedHandsOf(
+      outcome,
+      (seat) => this.players[seat]?.hand ?? [],
+      (seat) => bluffHand(ctx.state, activatedBy, seat),
+    );
 
     // Bloquée = consommée quand même (elle a été contrée)
-    const consumed = blockedByCardId ? true : used;
+    const consumed = outcome.used;
     const uidOf = (seat: number) => (seat === 0 ? "local" : `bot-${seat}`);
+    const blockedBy = outcome.blockedBy;
     const activation: PowerCardActivation = {
       cardId,
       activatedByUid: uidOf(activatedBy),
-      targetUid: targets[0] !== undefined ? uidOf(targets[0]) : undefined,
+      targetUid: outcome.targets[0] !== undefined ? uidOf(outcome.targets[0]) : undefined,
       trickNo: this.trickNo,
       used: consumed,
       playId: `local-${Date.now()}-${Math.random()}`,
-      blockedByCardId,
+      blockedByCardId: blockedBy?.cardId,
+      ...(blockedBy && outcome.blockMode === "counter" ? { counteredByCardId: blockedBy.cardId, blockedByUid: uidOf(blockedBy.activatedBy) } : {}),
+      ...(blockedBy && outcome.blockMode === "reflect" ? { reflectedByCardId: blockedBy.cardId } : {}),
+      ...(outcome.echoOfCardId ? { echoOfCardId: outcome.echoOfCardId } : {}),
       // Je suis l'attaquant : je ne sais pas que j'ai été trompé (même règle que le serveur).
       bluffedByCardId: activatedBy === 0 ? undefined : bluffedByCardId,
       consumedCardIds: consumed ? [cardId] : [],
-      resolved,
+      resolved: outcome.resolved,
       scriptVersion: 1,
-      ...(revealedHand ? { revealedHand } : {}),
+      ...revealed,
     };
 
     const ps = this.players.map((p) => ({ ...p }));
@@ -432,7 +428,7 @@ export class LocalGameSync implements GameSyncActions {
     this.players = ps;
 
     // Activation secrète d'un bot (Masque du Bluffeur) : je ne la vois pas.
-    if (!(script.secret && activatedBy !== 0)) this.powerActivatedListeners.forEach((cb) => cb(activation));
+    if (!(outcome.script.secret && activatedBy !== 0)) this.powerActivatedListeners.forEach((cb) => cb(activation));
     this.emitState();
     return true;
   }

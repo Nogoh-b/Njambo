@@ -412,7 +412,7 @@ export function choreographyDuration(choreo: Choreography): number {
 /** Cues FONCTIONNELS : toujours joués, même si l'étape a une chorégraphie
  *  (ils donnent une vraie information de jeu : main révélée, carte conseillée,
  *  protection active). Les autres cues ne sont que de la mise en scène. */
-export const FUNCTIONAL_CUES = ["revealOverlay", "highlightHandCard", "avatarAura"] as const;
+export const FUNCTIONAL_CUES = ["revealOverlay", "highlightHandCard", "avatarAura", "deckPeek"] as const;
 
 type CueLike = { cue: string; [key: string]: unknown };
 

@@ -34,6 +34,8 @@ function cueVisibleMs(cue: AnimCue): number {
     case "potFlash": return 1_300;
     case "avatarAura": return 1_500;
     case "toast": return 1_800;
+    // Comme une révélation : les cartes lues restent au centre sans bloquer la lecture du jeu.
+    case "deckPeek": return Math.min(cue.durationMs ?? 4_000, 2_500);
   }
 }
 

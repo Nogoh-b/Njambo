@@ -810,6 +810,7 @@ prend la nouvelle mise en scène, sans déploiement ni carte en double.
 
 | Date | Phase | Changement |
 | --- | --- | --- |
+| 2026-11-29 | — | Deuxième vague : 18 cartes (39 au total), chemin d'activation commun `engine/power/activate.ts`, 3 nouvelles briques (contre-sort, écho, lecture de la pioche) et le renvoi du bouclier, protections individuelles contre les effets de groupe, illustrations déclinées dans les 9 packs ; 16 tests et intégration 29/29. Voir [`cartes-pouvoir-vague2.md`](cartes-pouvoir-vague2.md). |
 | 2026-11-21 | G | Prototype de l'atelier d'animations (19 modèles, schéma à poignées, courbe de vitesse, pistes de propriétés, réactions, matrice des transitions) vérifié dans le navigateur ; décisions : tout le jeu, modèles réutilisables, publiés depuis l'admin, styles des joueurs prévus. |
 | 2026-11-20 | — | Plan créé ; décisions : éditeur de briques, son upload + bibliothèque, 21 cartes migrées et éditables, chargeur hybride. |
 | 2026-11-20 | F | Bac à sable dans l'éditeur (vrai moteur sur une donne reproductible, avant/après, journal, animation et son avec les vraies cartes), interrupteur d'urgence étendu au mode local, 7 tests du domaine dont la migration à l'identique des 21 cartes, cycle de vie complet en base (19/19), vérification visuelle. **Plan terminé.** |

@@ -199,8 +199,16 @@ function OpEditor({ op, onChange, errorFor, path, choiceIds }: { op: PowerOp; on
               ))}
             </div>
           </Field>
+          <label className={styles.check}><input type="checkbox" checked={Boolean(op.reflect)} onChange={(ev) => onChange({ ...op, reflect: ev.target.checked || undefined })} />Renvoyer l&apos;attaque ciblée à son lanceur (temps retiré, carte imposée ou scellée)</label>
+          {e("reflect") && <span className={styles.fieldError}>{e("reflect")}</span>}
         </div>
       );
+    case "counterNextPower":
+      return <span className={styles.hint}>Le prochain pouvoir joué par un adversaire pendant la manche sera annulé (consommé sans effet).</span>;
+    case "echoLastPower":
+      return <span className={styles.hint}>Rejoue le dernier pouvoir joué par un adversaire pendant la manche. S&apos;il visait quelqu&apos;un, il vise son lanceur. Les cartes à clic et secrètes ne se rejouent pas.</span>;
+    case "peekDeck":
+      return <div className={styles.grid3}><Field label="Cartes lues" error={e("count")}><input type="number" min={1} max={5} value={op.count} onChange={(ev) => onChange({ ...op, count: int(ev.target.value) })} /></Field><DurationField value={op.durationMs} error={e("durationMs")} onChange={(durationMs) => onChange({ ...op, durationMs })} /></div>;
   }
 }
 
@@ -271,6 +279,9 @@ function CueEditor({ cue, onChange, errorFor, path, choiceIds }: { cue: AnimCue;
       break;
     case "avatarAura":
       body = <div className={styles.grid3}><PlayerField value={cue.player} error={e("player")} onChange={(player) => onChange({ ...cue, player })} /><Field label="Aura" error={e("style")}><select value={cue.style} onChange={(ev) => onChange({ ...cue, style: ev.target.value as typeof cue.style })}><option value="shield">Bouclier</option><option value="mask">Masque</option><option value="totem">Totem</option><option value="lucky">Chance</option></select></Field></div>;
+      break;
+    case "deckPeek":
+      body = <div className={styles.grid3}><DurationField value={cue.durationMs} error={e("durationMs")} onChange={(durationMs) => onChange({ ...cue, durationMs })} /></div>;
       break;
     case "toast":
       body = (
@@ -455,6 +466,16 @@ export function summarizeOp(op: PowerOp): string {
       break;
     case "grantShield":
       parts.push(PLAYER_LABELS[op.player], op.blocks.map((tag) => SHIELD_LABELS[tag]).join(", ") || "aucun");
+      if (op.reflect) parts.push("renvoi");
+      break;
+    case "counterNextPower":
+      parts.push("prochain pouvoir adverse annulé");
+      break;
+    case "echoLastPower":
+      parts.push("dernier pouvoir adverse");
+      break;
+    case "peekDeck":
+      parts.push(`${op.count} carte${op.count > 1 ? "s" : ""}`, formatSec(op.durationMs));
       break;
   }
   return parts.filter(Boolean).join(" · ");

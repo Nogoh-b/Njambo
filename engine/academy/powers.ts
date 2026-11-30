@@ -28,6 +28,12 @@ const GESTURE_BY_CARD: Record<PowerCardId, PowerGesture> = {
   troc_cible: "choice", pacte_mains: "choice",
   bouclier_village: "defense", masque_bluffeur: "defense", totem_ancetres: "defense", cauris_chanceux: "defense",
   feu_camp: "defense", pluie_etoiles: "defense", benediction_chef: "defense",
+  // Deuxième vague. Ngam, Regard du Hibou, Danse du Bikutsi : le jeu choisit les cibles, la carte se joue d'un geste.
+  baton_lutteur: "direct", ngam_araignee: "direct", regard_hibou: "direct", danse_bikutsi: "direct",
+  oracle_cauris: "direct", echo_tamtam: "direct", offrande_ngondo: "direct",
+  liane_fon: "targeted", vent_harmattan: "targeted", main_leste: "targeted", mvet_conteur: "targeted",
+  noix_kola: "defense", gris_gris: "defense", miroir_marabout: "defense", silence_sorcier: "defense",
+  njangi_tontine: "defense", calebasse_vin: "defense", rugissement_panthere: "defense",
 };
 
 /** Geste d'une carte ; une carte ajoutée par l'admin est classée d'après son script. */

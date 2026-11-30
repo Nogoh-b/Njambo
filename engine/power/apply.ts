@@ -55,6 +55,7 @@ export function applyResolvedOps(
 
       case "revealHand":
       case "highlightCard":
+      case "peekDeck":
         // Affichage seul — rejoué côté UI depuis activation.resolved.
         break;
 
@@ -111,7 +112,12 @@ export function applyResolvedOps(
           // Champs legacy maintenus pour compatibilité (docs Firestore, UI).
           ...(op.blocks.includes("targeted") ? { shield: true } : {}),
           ...(op.blocks.includes("reveal") ? { cancelReveal: true } : {}),
+          ...(op.reflect ? { reflect: true } : {}),
         });
+        break;
+
+      case "counterNextPower":
+        adapter.pushEffect({ ...base, activatedBy: op.seat, counterNext: true });
         break;
 
       case "refundOnLoss":

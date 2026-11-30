@@ -72,7 +72,10 @@ export const OP_LABELS: Record<PowerOp["op"], { label: string; family: string; h
   potMultiplier: { label: "Multiplier le pot", family: "Pot", help: "Multiplie le pot si la manche (ou le pli) est gagnée." },
   refundOnLoss: { label: "Remboursement en cas de défaite", family: "Pot", help: "Rend une part de la mise si la manche est perdue." },
   preventDoublePenalty: { label: "Annuler la double pénalité", family: "Pot", help: "Protège contre la pénalité de doublé." },
-  grantShield: { label: "Bouclier", family: "Défense", help: "Bloque les attaques choisies jusqu'à la fin de la manche." },
+  grantShield: { label: "Bouclier", family: "Défense", help: "Bloque la prochaine attaque choisie (jusqu'à la fin de la manche) ; peut aussi la renvoyer à son lanceur." },
+  counterNextPower: { label: "Contre-sort (silence)", family: "Défense", help: "Le prochain pouvoir joué par un adversaire pendant la manche est annulé." },
+  echoLastPower: { label: "Rejouer le dernier pouvoir adverse", family: "Tactique", help: "Rejoue à ton profit le dernier pouvoir joué par un adversaire (seule brique de la carte, sans cible)." },
+  peekDeck: { label: "Lire la pioche", family: "Information", help: "Le lanceur voit les cartes du dessus de la pioche." },
 };
 
 export const CUE_LABELS: Record<AnimCue["cue"], string> = {
@@ -84,6 +87,7 @@ export const CUE_LABELS: Record<AnimCue["cue"], string> = {
   potFlash: "Éclat du pot",
   avatarAura: "Aura sur l'avatar",
   toast: "Message flottant",
+  deckPeek: "Cartes lues dans la pioche",
 };
 
 const handOf = (player: "self" | "target"): ZoneRef => ({ zone: "hand", player });
@@ -105,6 +109,9 @@ export function defaultOp(kind: PowerOp["op"]): PowerOp {
     case "refundOnLoss": return { op: "refundOnLoss", player: "self", ratio: 0.5 };
     case "preventDoublePenalty": return { op: "preventDoublePenalty", player: "self" };
     case "grantShield": return { op: "grantShield", player: "self", blocks: ["targeted"] };
+    case "counterNextPower": return { op: "counterNextPower" };
+    case "echoLastPower": return { op: "echoLastPower" };
+    case "peekDeck": return { op: "peekDeck", count: 3, durationMs: 4000 };
   }
 }
 
@@ -119,6 +126,7 @@ export function defaultCue(kind: AnimCue["cue"]): AnimCue {
     case "potFlash": return { cue: "potFlash", amountLabel: "+200" };
     case "avatarAura": return { cue: "avatarAura", player: "self", style: "shield" };
     case "toast": return { cue: "toast", text: "{activator} frappe {target} !", tone: "gold" };
+    case "deckPeek": return { cue: "deckPeek", durationMs: 4000 };
   }
 }
 

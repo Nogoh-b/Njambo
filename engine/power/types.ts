@@ -135,9 +135,19 @@ export type PowerOp =
    *  `winTrick` (historique) : appliqué au pot si l'activateur gagne le pli en cours, même si un autre rafle le pot. */
   | { op: "potBonus"; amount: number; when: "now" | "winTrick" | "winRound" }
   | { op: "potMultiplier"; factor: number; when: "winTrick" | "winRound" }
-  | { op: "grantShield"; player: PlayerRef; blocks: PowerScriptTag[] }
+  /** `reflect` (Miroir du Marabout) : au lieu de seulement bloquer une attaque ciblée, la renvoie à son lanceur
+   *  quand elle s'y prête (temps retiré, carte imposée ou scellée) ; sinon simple blocage. */
+  | { op: "grantShield"; player: PlayerRef; blocks: PowerScriptTag[]; reflect?: boolean }
   | { op: "refundOnLoss"; player: PlayerRef; ratio: number }
-  | { op: "preventDoublePenalty"; player: PlayerRef };
+  | { op: "preventDoublePenalty"; player: PlayerRef }
+  /** Silence du Sorcier : le prochain pouvoir joué par un AUTRE joueur pendant la manche est annulé (consommé sans effet). */
+  | { op: "counterNextPower" }
+  /** Écho du Tam-tam : rejoue le dernier pouvoir joué par un adversaire pendant la manche, au profit du lanceur ;
+   *  s'il visait quelqu'un, il vise son lanceur d'origine. Résolu par `runPowerActivation` (le script copié remplace
+   *  celui de l'écho) ; les cartes à clic et les activations secrètes ne se copient pas. */
+  | { op: "echoLastPower" }
+  /** Oracle des Cauris : le lanceur voit les `count` cartes du dessus de la pioche (affichage seul). */
+  | { op: "peekDeck"; count: number; durationMs: number };
 
 /**
  * Étape interactive : la table passe en « mode sélection » et attend un clic
@@ -229,7 +239,9 @@ type AnimCueCore =
   /** Aura persistante sur l'avatar (bouclier, masque, totem, chance…). */
   | { cue: "avatarAura"; player: PlayerRef; style: "shield" | "mask" | "totem" | "lucky" }
   /** Réaction de table. Placeholders : "{activator}" et "{target}" → noms des joueurs. */
-  | { cue: "toast"; text: string; tone?: "gold" | "teal" | "pink" };
+  | { cue: "toast"; text: string; tone?: "gold" | "teal" | "pink" }
+  /** Cartes du dessus de la pioche (`resolved.peek`, Oracle des Cauris) : de face pour le lanceur, de dos pour les autres. */
+  | { cue: "deckPeek"; durationMs?: number };
 
 export type AnimCue = AnimCueCore & {
   fx?: AnimFxSpec;
@@ -300,10 +312,18 @@ export interface PowerResolved {
     /** Indices physiques dans les collections avant/après mutation. */
     fromCardIndexes?: number[];
     toCardIndexes?: number[];
-    hiddenFor?: "others";
+    /** "others" : identités pour le lanceur seulement ; "all" : pour personne (main d'un adversaire vers la pioche,
+     *  Vent d'Harmattan — la cible relit sa main, le lanceur ne doit rien apprendre). */
+    hiddenFor?: "others" | "all";
   }[];
   /** `reason` : pourquoi cette carte (conseil de la Main du Griot), pour le lanceur seulement. */
   highlight?: { seat: number; cardIdx: number; cardId: string; reason?: string };
+  /** Cartes du dessus de la pioche lues par le lanceur (Oracle des Cauris) — expurgées à la diffusion. */
+  peek?: Card[];
+  /** Nombre de cartes lues dans la pioche (connu de tous, pour les animer de dos). */
+  peekCount?: number;
+  /** Effet de groupe : joueurs protégés par leur propre protection (exclus de l'effet). */
+  protectedSeats?: number[];
   /** false → aucun effet concret : la carte n'est PAS consommée. */
   impact: boolean;
 }
@@ -325,4 +345,7 @@ export interface PowerRunContext {
   deck: Card[];
   maxValue: number;
   choices?: PowerChoices;
+  /** Joueurs épargnés par l'effet (protégés, ou trompés par un masque) : retirés de toutes les références
+   *  de joueur sauf "self". */
+  excludedSeats?: number[];
 }

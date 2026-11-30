@@ -163,6 +163,7 @@ export const RevealOverlay = memo(function RevealOverlay() {
 interface TableReveal {
   key: string;
   playerName: string;
+  caption?: string;
   cards: Card[];
   faceUp: boolean;
   from: DOMRect | null;
@@ -233,7 +234,7 @@ function TableRevealView({ reveal, onDone }: { reveal: TableReveal; onDone(): vo
           ...displayFont, display: "inline-block", fontWeight: 900, fontSize: 14, color: "#ffd6e4", marginBottom: 10, opacity: 0,
           padding: "4px 12px", borderRadius: 999, background: "rgba(24,8,18,.88)", border: `1px solid ${T.pink}`, boxShadow: `0 0 12px ${T.pink}55`,
         }}>
-          {reveal.faceUp ? `Main de ${reveal.playerName}` : `L'œil lit la main de ${reveal.playerName}`}
+          {reveal.caption ?? (reveal.faceUp ? `Main de ${reveal.playerName}` : `L'œil lit la main de ${reveal.playerName}`)}
         </div>
         <div style={{ display: "flex", gap: 6, justifyContent: "center", flexWrap: "wrap", maxWidth: 360, padding: "0 12px" }}>
           {reveal.cards.map((card, index) => (
