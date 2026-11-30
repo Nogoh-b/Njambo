@@ -186,6 +186,14 @@ export const adminApi = {
     call<{ config: import("@/domain/audioCatalog").AudioCatalogConfig }>("saveAudioConfig", { config }),
   seasons: () => call<{ seasons: SeasonDefinition[]; now: number }>("listSeasons"),
   saveSeason: (season: SeasonDefinition) => call<{ season: SeasonDefinition }>("saveSeason", { season }),
+  shopAdmin: () =>
+    call<{ offers: import("@/domain").OfferDefinition[]; shopConfig: import("@/domain").ShopConfig; seeded: boolean }>("listShopAdmin"),
+  saveShopOffer: (offer: import("@/domain").OfferDefinition, featured?: boolean) =>
+    call<{ offer: import("@/domain").OfferDefinition; shopConfig: import("@/domain").ShopConfig }>("saveShopOffer", { offer, featured }),
+  deleteShopOffer: (offerId: string) =>
+    call<{ offerId: string; shopConfig: import("@/domain").ShopConfig }>("deleteShopOffer", { offerId }),
+  saveShopConfig: (config: import("@/domain").ShopConfig) =>
+    call<{ shopConfig: import("@/domain").ShopConfig }>("saveShopConfig", { config }),
   seasonStats: (seasonId: string) => call<{ players: number; premium: number; premiumRevenueXaf: number; averagePoints: number; tiers: Array<{ points: number; reached: number; claimedFree: number; claimedPremium: number }> }>("getSeasonStats", { seasonId }),
   powerCards: () => call<{ cards: AdminPowerCardRow[]; seeded: boolean }>("listAdminPowerCards"),
   powerCard: (cardId: string) => call<AdminPowerCardDetail>("getAdminPowerCard", { cardId }),

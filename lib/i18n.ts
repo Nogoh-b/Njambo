@@ -27,6 +27,7 @@ const fr = {
   "shop.dailyGrid": "Grille du jour",
   "shop.wheel": "Roulette",
   "shop.category.featured": "Sélection",
+  "shop.category.cards": "Cartes",
   "shop.category.cauris": "Cauris",
   "shop.category.nkap": "Nkap",
   "shop.category.energy": "Énergie",

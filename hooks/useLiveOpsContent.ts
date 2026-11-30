@@ -6,12 +6,16 @@ import {
   DEFAULT_BOOSTERS,
   DEFAULT_EVENTS,
   DEFAULT_OFFERS,
+  DEFAULT_SHOP_CONFIG,
+  SHOP_CONFIG_DOC,
   doualaDayKey,
   normalizeEventVersion,
+  normalizeShopConfig,
   type BoosterDefinition,
   type EventVersion,
   type OfferDefinition,
   type Reward,
+  type ShopConfig,
 } from "@/domain";
 import { db } from "@/lib/firebase";
 
@@ -19,6 +23,7 @@ export interface LiveOpsContent {
   offers: OfferDefinition[];
   boosters: BoosterDefinition[];
   events: EventVersion[];
+  shopConfig: ShopConfig;
   loading: boolean;
   eventsLoaded: boolean;
   error: string | null;
@@ -64,6 +69,7 @@ interface LiveOpsInternal {
   offers: OfferDefinition[];
   boosters: BoosterDefinition[];
   events: EventVersion[];
+  shopConfig: ShopConfig;
   loaded: { offers: boolean; boosters: boolean; events: boolean };
   error: string | null;
 }
@@ -72,6 +78,7 @@ const initialInternal: LiveOpsInternal = {
   offers: DEFAULT_OFFERS,
   boosters: DEFAULT_BOOSTERS,
   events: DEFAULT_EVENTS,
+  shopConfig: DEFAULT_SHOP_CONFIG,
   loaded: { offers: false, boosters: false, events: false },
   error: null,
 };
@@ -81,6 +88,7 @@ function toPublicSnapshot(state: LiveOpsInternal): LiveOpsContent {
     offers: state.offers,
     boosters: state.boosters,
     events: state.events,
+    shopConfig: state.shopConfig,
     loading: !state.loaded.offers || !state.loaded.boosters || !state.loaded.events,
     eventsLoaded: state.loaded.events,
     error: state.error,
@@ -188,12 +196,27 @@ function startLiveOpsSockets() {
     fail,
   );
 
+  const stopShopConfig = onSnapshot(
+    doc(db, "runtime_config", SHOP_CONFIG_DOC),
+    (snapshot) => {
+      if (!active) return;
+      updateLiveOps((current) => ({
+        ...current,
+        shopConfig: normalizeShopConfig(snapshot.exists() ? snapshot.data() : undefined),
+      }));
+    },
+    () => {
+      /* garde DEFAULT_SHOP_CONFIG si non configuré */
+    },
+  );
+
   stopLiveOpsSockets = () => {
     active = false;
     window.clearTimeout(fallbackTimer);
     stopOffers();
     stopBoosters();
     stopEvents();
+    stopShopConfig();
     stopLiveOpsSockets = null;
   };
 }

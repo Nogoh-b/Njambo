@@ -77,14 +77,55 @@
   cursor: pointer;
 }
 
-/* ── FILTRES (WRAP PROPRE SANS DÉBORDEMENT) ── */
-.filterRow {
+/* ── FILTRES + BOUTON GLOBAL « TOUT OUVRIR » ── */
+.toolbarRow {
   flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   width: 100%;
   min-width: 0;
+}
+
+.filterRow {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.openAllGlobalBtn {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1.5px solid #fff2b2;
+  background: linear-gradient(180deg, #ffe573, #e69210);
+  color: #241203;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 950;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 #703903, 0 6px 16px rgba(255, 207, 64, 0.28);
+  transition: transform 110ms ease, filter 140ms ease;
+}
+
+.openAllGlobalBtn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.openAllGlobalBtn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.openAllGlobalBtn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .filterPill {
@@ -310,18 +351,123 @@
   color: #fffaf0;
 }
 
+.cardInspectBtn {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.cardActions {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 2px;
+}
+
 .itemActionPill {
   position: relative;
   z-index: 2;
   width: 100%;
-  padding: 4px 8px;
+  padding: 6px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--tone) 18%, rgba(8, 14, 13, 0.85));
-  border: 1px solid color-mix(in srgb, var(--tone) 48%, transparent);
-  color: color-mix(in srgb, var(--tone) 88%, #ffffff);
-  font-size: 10.5px;
+  background: color-mix(in srgb, var(--tone) 24%, rgba(8, 14, 13, 0.92));
+  border: 1px solid color-mix(in srgb, var(--tone) 64%, transparent);
+  color: color-mix(in srgb, var(--tone) 92%, #ffffff);
+  font: inherit;
+  font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 110ms ease, filter 130ms ease, border-color 130ms ease;
+}
+
+.itemActionPill:hover:not(:disabled) {
+  filter: brightness(1.14);
+  border-color: color-mix(in srgb, var(--tone) 92%, #ffffff);
+}
+
+.itemActionPill:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.itemActionPill:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.itemActionAllPill {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid #ffe573;
+  background: linear-gradient(180deg, #ffe573, #e69210);
+  color: #241203;
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 950;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #703903;
+  transition: transform 110ms ease, filter 130ms ease;
+}
+
+.itemActionAllPill:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.itemActionAllPill:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.itemActionAllPill:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.modalFooterStack {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.secondaryActionBtn {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(255, 229, 115, 0.7);
+  background: rgba(255, 207, 64, 0.14);
+  color: #fff2b2;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 110ms ease;
+}
+
+.secondaryActionBtn:hover:not(:disabled) {
+  background: rgba(255, 207, 64, 0.24);
+  border-color: #ffe573;
+}
+
+.secondaryActionBtn:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .emptyState {
@@ -1076,6 +1222,119 @@
   font-size: 10px;
   color: #adc9bf;
   line-height: 1.3;
+}
+
+/* ── RÉCAPITULATIF OUVERTURE GROUPÉE (« TOUT OUVRIR ») ── */
+.batchRevealWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.batchSummaryBar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 214, 96, 0.35);
+  background: linear-gradient(160deg, rgba(44, 28, 18, 0.86), rgba(11, 18, 16, 0.94));
+}
+
+.batchStatPill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff6df;
+  font-size: 11.5px;
+  font-weight: 900;
+}
+
+.batchStatGold {
+  background: rgba(255, 207, 64, 0.2);
+  border-color: rgba(255, 229, 115, 0.65);
+  color: #ffe88a;
+}
+
+.batchStatPink {
+  background: rgba(255, 91, 130, 0.18);
+  border-color: rgba(255, 91, 130, 0.56);
+  color: #ffb8ca;
+}
+
+.batchSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.batchSection h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #ffe573;
+}
+
+.batchCardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.batchCardTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 6px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 214, 96, 0.24);
+  background: rgba(12, 20, 18, 0.88);
+  text-align: center;
+}
+
+.batchCardTileNew {
+  border-color: rgba(255, 229, 115, 0.72);
+  background: radial-gradient(circle at 50% 20%, rgba(255, 207, 64, 0.2), rgba(12, 20, 18, 0.94) 70%);
+}
+
+.batchNewTag,
+.batchDupTag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 950;
+  letter-spacing: 0.04em;
+}
+
+.batchNewTag {
+  background: linear-gradient(180deg, #ffe573, #e69210);
+  color: #241203;
+}
+
+.batchDupTag {
+  background: rgba(255, 91, 130, 0.18);
+  border: 1px solid rgba(255, 91, 130, 0.45);
+  color: #ffb8ca;
+}
+
+.batchPowerCard {
+  width: 92px;
+  max-width: 92px;
+}
+
+.batchCardName {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #f3e8cf;
+  line-height: 1.2;
 }
 
 /* Respect mouvement réduit */

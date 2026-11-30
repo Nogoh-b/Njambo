@@ -2,6 +2,12 @@ import { setGlobalOptions } from "firebase-functions/v2";
 import { onCall } from "firebase-functions/v2/https";
 import { saveGameplayConfigHandler } from "./gameplayCommands";
 import { saveTableExperienceConfigHandler } from "./tableExperienceCommands";
+import {
+  deleteShopOfferHandler,
+  listShopAdminHandler,
+  saveShopConfigHandler,
+  saveShopOfferHandler,
+} from "./shopAdminCommands";
 import { claimAcademyRewardHandler, saveAcademyRewardsHandler } from "./academyCommands";
 import { saveAudioConfigHandler } from "./audioCommands";
 import { deletePowerPackHandler, savePowerPackHandler } from "./powerPackCommands";
@@ -19,6 +25,8 @@ import {
   getPlayerEconomyHandler,
   joinEventHandler,
   leaveEventHandler,
+  openAllBoosterBooksHandler,
+  openAllPacksHandler,
   openBoosterBookHandler,
   openPackHandler,
   publishAdminDraftHandler,
@@ -143,7 +151,9 @@ export const claimAcademyReward = onCall(callable, claimAcademyRewardHandler);
 export const purchaseOffer = onCall(callable, purchaseOfferHandler);
 export const buyBoosterBook = onCall(callable, buyBoosterBookHandler);
 export const openBoosterBook = onCall(callable, openBoosterBookHandler);
+export const openAllBoosterBooks = onCall(callable, openAllBoosterBooksHandler);
 export const openPack = onCall(callable, openPackHandler);
+export const openAllPacks = onCall(callable, openAllPacksHandler);
 export const useEnergyPass = onCall(callable, useEnergyPassHandler);
 export const chooseBoosterCard = onCall(callable, chooseBoosterCardHandler);
 export const buyDailyGridSlot = onCall(callable, buyDailyGridSlotHandler);
@@ -157,6 +167,10 @@ export const finishSkillGame = onCall(callable, finishSkillGameHandler);
 export const equipPowerCards = onCall(callable, equipPowerCardsHandler);
 export const saveGameplayConfig = onCall(callable, saveGameplayConfigHandler);
 export const saveTableExperienceConfig = onCall(callable, saveTableExperienceConfigHandler);
+export const listShopAdmin = onCall(callable, listShopAdminHandler);
+export const saveShopOffer = onCall(callable, saveShopOfferHandler);
+export const deleteShopOffer = onCall(callable, deleteShopOfferHandler);
+export const saveShopConfig = onCall(callable, saveShopConfigHandler);
 export const saveAcademyRewards = onCall(callable, saveAcademyRewardsHandler);
 export const saveAudioConfig = onCall(callable, saveAudioConfigHandler);
 export const advanceMatchRound = onCall(callable, advanceMatchRoundHandler);

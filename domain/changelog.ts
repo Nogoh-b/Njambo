@@ -12,6 +12,7 @@ export type ChangelogAdminSection =
   | "events"
   | "gameplay"
   | "tableExperience"
+  | "shop"
   | "seasons"
   | "cosmetics"
   | "powers"
@@ -37,6 +38,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   /* ─── NOUVEAUTÉS CÔTÉ ADMIN (RÉGIE DU TER) ─── */
+  {
+    id: "admin-shop-selection",
+    side: "admin",
+    date: "2026-11-30",
+    title: "Boutique & Sélection administrables (Cartes Pouvoir + multi-devises)",
+    category: "Boutique & Économie",
+    status: "new",
+    summary: "Expose des Cartes Pouvoir et n'importe quelle offre dans la Sélection de la boutique avec prix configurables en Cauris, Nkap et Argent (XAF).",
+    highlights: [
+      "Nouvelle section « Boutique & Sélection » pour choisir, ordonner et mettre en vedette les offres de l'onglet Sélection en temps réel.",
+      "Exposition directe des Cartes Pouvoir (avec aperçu visuel réel en boutique et protection anti-doublon si déjà possédée).",
+      "Prix multi-devises configurables par offre : Cauris, Nkap et/ou Argent (XAF), avec paiement au choix côté joueur.",
+    ],
+    adminSection: "shop",
+  },
   {
     id: "admin-table-experience",
     side: "admin",

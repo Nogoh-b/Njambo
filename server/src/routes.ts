@@ -1,6 +1,12 @@
 import type { CallableRequest } from "firebase-functions/v2/https";
 import { saveGameplayConfigHandler } from "../../functions/src/gameplayCommands";
 import { saveTableExperienceConfigHandler } from "../../functions/src/tableExperienceCommands";
+import {
+  deleteShopOfferHandler,
+  listShopAdminHandler,
+  saveShopConfigHandler,
+  saveShopOfferHandler,
+} from "../../functions/src/shopAdminCommands";
 import { claimAcademyRewardHandler, saveAcademyRewardsHandler } from "../../functions/src/academyCommands";
 import { saveAudioConfigHandler } from "../../functions/src/audioCommands";
 import { deletePowerPackHandler, savePowerPackHandler } from "../../functions/src/powerPackCommands";
@@ -15,6 +21,8 @@ import {
   getPlayerEconomyHandler,
   joinEventHandler,
   leaveEventHandler,
+  openAllBoosterBooksHandler,
+  openAllPacksHandler,
   openBoosterBookHandler,
   openPackHandler,
   publishAdminDraftHandler,
@@ -138,6 +146,10 @@ type Handler = (request: CallableRequest<unknown>) => Promise<unknown>;
 export const commands: Record<string, Handler> = {
   saveGameplayConfig: saveGameplayConfigHandler,
   saveTableExperienceConfig: saveTableExperienceConfigHandler,
+  listShopAdmin: listShopAdminHandler,
+  saveShopOffer: saveShopOfferHandler,
+  deleteShopOffer: deleteShopOfferHandler,
+  saveShopConfig: saveShopConfigHandler,
   saveAcademyRewards: saveAcademyRewardsHandler,
   saveAudioConfig: saveAudioConfigHandler,
   // Assistant IA de la console admin (serveur seulement : clés des fournisseurs dans server/.env)
@@ -156,7 +168,9 @@ export const commands: Record<string, Handler> = {
   purchaseOffer: purchaseOfferHandler,
   buyBoosterBook: buyBoosterBookHandler,
   openBoosterBook: openBoosterBookHandler,
+  openAllBoosterBooks: openAllBoosterBooksHandler,
   openPack: openPackHandler,
+  openAllPacks: openAllPacksHandler,
   useEnergyPass: useEnergyPassHandler,
   chooseBoosterCard: chooseBoosterCardHandler,
   buyDailyGridSlot: buyDailyGridSlotHandler,

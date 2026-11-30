@@ -5,15 +5,18 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { useSfx } from "@gxe/react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  DEFAULT_FEATURED_OFFER_IDS,
   WHEEL_SPIN_CAURIS,
   countStoredCollectionItems,
   doualaDayKey,
   formatEnergyDuration,
   isStoredPackOffer,
   playsLeft,
+  primaryPowerCardReward,
   type BoosterDefinition,
   type OfferDefinition,
   type Reward,
+  type ShopCurrency,
   type TicketTier,
 } from "@/domain";
 import { useAuth } from "@/hooks/useAuth";
@@ -54,7 +57,7 @@ import { sysAsset } from "@/lib/assetPack";
 type ShopTab = "offers" | "boosters" | "grid" | "wheel";
 type OfferCategory = "featured" | OfferDefinition["type"];
 type CardReveal = {
-  source: "booster" | "daily-grid";
+  source: "booster" | "daily-grid" | "shop";
   cardId: string;
   rarity: string;
   duplicateCompensation: number;
@@ -81,6 +84,7 @@ const SHOP_TABS: Array<{ id: ShopTab; label: string; icon: NjamboIconName; toneC
 
 const OFFER_CATEGORIES: Array<{ id: OfferCategory; label: string }> = [
   { id: "featured", label: t("shop.category.featured") },
+  { id: "power_card", label: t("shop.category.cards") },
   { id: "cauris_pack", label: t("shop.category.cauris") },
   { id: "nkap_conversion", label: t("shop.category.nkap") },
   { id: "energy_pass", label: t("shop.category.energy") },
@@ -88,15 +92,20 @@ const OFFER_CATEGORIES: Array<{ id: OfferCategory; label: string }> = [
   { id: "element_pack", label: t("shop.category.packs") },
 ];
 
-const FEATURED_OFFER_IDS = ["pack_mboa", "cauris_110", "nkap_3000", "energy_120", "ticket_bronze"];
-
 const OFFER_TONE_CLASS: Record<OfferDefinition["type"], string> = {
+  power_card: "cardCobalt",
   cauris_pack: "cardPink",
   nkap_conversion: "cardGold",
   energy_pass: "cardTeal",
   ticket: "cardOrange",
   element_pack: "cardPurple",
 };
+
+function priceBtnToneClass(currency: ShopCurrency): string {
+  if (currency === "xaf") return styles.priceBtnGold;
+  if (currency === "nkap") return styles.priceBtnNkap;
+  return styles.priceBtnTeal;
+}
 
 const WHEEL_ODDS = [
   { label: "100 Nkap", weight: 35 },
@@ -118,7 +127,7 @@ export function ShopScreen() {
   const { navigateTo, goBack, backLabelFor, setCollectionTab } = useGame();
   const { user } = useAuth();
   const { economy, inventory, loading: economyLoading, command, pendingBoosterOpening } = useEconomy();
-  const { offers: publishedOffers, boosters, error: contentError } = useLiveOpsContent();
+  const { offers: publishedOffers, boosters, shopConfig, error: contentError } = useLiveOpsContent();
   const motionProfile = useMotionProfile();
   const { textLayout } = usePowerBorderConfig();
   const useCustomTextLayout = textLayout !== "classique";
@@ -187,15 +196,17 @@ export function ShopScreen() {
 
   const visibleOffers = useMemo(() => {
     if (offerCategory !== "featured") return offers.filter((offer) => offer.type === offerCategory);
-    const configuredSelection = FEATURED_OFFER_IDS
+    const featuredIds =
+      shopConfig.featuredOfferIds.length > 0 ? shopConfig.featuredOfferIds : DEFAULT_FEATURED_OFFER_IDS;
+    const configuredSelection = featuredIds
       .map((id) => offers.find((offer) => offer.id === id))
       .filter((offer): offer is OfferDefinition => Boolean(offer));
-    if (configuredSelection.length >= 3) return configuredSelection;
+    if (configuredSelection.length > 0) return configuredSelection;
     return OFFER_CATEGORIES
       .filter((category) => category.id !== "featured")
       .map((category) => offers.find((offer) => offer.type === category.id))
       .filter((offer): offer is OfferDefinition => Boolean(offer));
-  }, [offerCategory, offers]);
+  }, [offerCategory, offers, shopConfig.featuredOfferIds]);
 
   const storedObjects = useMemo(() => countStoredCollectionItems(inventory), [inventory]);
   const totalOwnedBooks = storedObjects.books;
@@ -211,8 +222,17 @@ export function ShopScreen() {
       ? `Il te faut ${WHEEL_SPIN_CAURIS} cauris`
       : `TOURNER · ${WHEEL_SPIN_CAURIS} cauris`;
 
+  const isPowerCardOfferOwned = (offer: OfferDefinition): boolean => {
+    if (guestBlocked || offer.type !== "power_card") return false;
+    const cardReward = primaryPowerCardReward(offer);
+    return Boolean(cardReward && inventory.cards?.[cardReward.cardId]);
+  };
+
   const ownedStockForOffer = (offer: OfferDefinition): string | null => {
     if (guestBlocked) return null;
+    if (offer.type === "power_card") {
+      return isPowerCardOfferOwned(offer) ? "Déjà dans tes Cartes Pouvoir" : "Non possédée · déblocage permanent";
+    }
     if (offer.type === "cauris_pack") return `Solde actuel : ${(economy?.cauris ?? 0).toLocaleString("fr-FR")} cauris`;
     if (offer.type === "nkap_conversion") return `Solde actuel : ${(economy?.nkap ?? 0).toLocaleString("fr-FR")} Nkap`;
     if (offer.type === "ticket") {
@@ -259,29 +279,52 @@ export function ShopScreen() {
       const reason = cause instanceof Error ? cause.message : "";
       const insufficient = /insufficient|solde|balance/i.test(reason);
       const adultConfirmation = /CHECKOUT_REQUIRES_ADULT_CONFIRMATION/i.test(reason);
+      const cardOwned = /CARD_ALREADY_OWNED/i.test(reason);
       setMessage({
-        severity: insufficient || adultConfirmation ? "warning" : "error",
-        text: insufficient
-          ? "Ton solde est insuffisant pour cet achat."
-          : adultConfirmation
-            ? "Confirme d’abord que tu as 18 ans ou plus dans ton profil pour payer en XAF."
-            : /unavailable|not-found/i.test(reason)
-              ? "Cette offre n’est plus disponible."
-              : "L’opération a été refusée. Réessaie dans un instant.",
+        severity: insufficient || adultConfirmation || cardOwned ? "warning" : "error",
+        text: cardOwned
+          ? "Tu possèdes déjà cette Carte Pouvoir."
+          : insufficient
+            ? "Ton solde est insuffisant pour cet achat."
+            : adultConfirmation
+              ? "Confirme d’abord que tu as 18 ans ou plus dans ton profil pour payer en XAF."
+              : /unavailable|not-found/i.test(reason)
+                ? "Cette offre n’est plus disponible."
+                : "L’opération a été refusée. Réessaie dans un instant.",
       });
     } finally {
       setBusy(null);
     }
   };
 
-  const purchase = async (offerId: string): Promise<{ text: string; openCollection?: boolean } | void> => {
+  const purchase = async (
+    offerId: string,
+    currency?: ShopCurrency,
+  ): Promise<{ text: string; openCollection?: boolean } | void> => {
     const offer = offers.find((candidate) => candidate.id === offerId);
     if (!offer) return;
     const delivery = offerDeliverySummary(offer);
-    if (offer.prices.some((price) => price.currency === "cauris")) {
-      await command("purchaseOffer", { offerId });
-      playGameSound("shop_purchase");
+    const cardReward = offer.type === "power_card" ? primaryPowerCardReward(offer) : null;
+    const chosenPrice =
+      (currency ? offer.prices.find((p) => p.currency === currency) : undefined) ??
+      offer.prices.find((p) => p.currency === "cauris") ??
+      offer.prices.find((p) => p.currency === "nkap") ??
+      offer.prices[0];
+    if (!chosenPrice) return;
+
+    if (chosenPrice.currency === "cauris" || chosenPrice.currency === "nkap") {
+      await command("purchaseOffer", { offerId, currency: chosenPrice.currency });
+      playGameSound(cardReward ? "card_reveal" : "shop_purchase");
       setSelectedOffer(null);
+      if (cardReward) {
+        setCardReveal({
+          source: "shop",
+          cardId: cardReward.cardId,
+          rarity: cardReward.rarity,
+          duplicateCompensation: 0,
+        });
+        return { text: `${offer.title} ajoutée à tes Cartes Pouvoir !` };
+      }
       return {
         text: delivery.storedInCollection
           ? `${offer.title} ajouté à Ma collection ! Clique dessus pour l’utiliser.`
@@ -291,8 +334,17 @@ export function ShopScreen() {
     }
     const intent = await command<{ orderId: string }>("createPaymentIntent", { offerId, provider: "simulated" });
     await command("verifyStorePurchase", { orderId: intent.orderId, simulationOutcome: "success" });
-    playGameSound("shop_purchase");
+    playGameSound(cardReward ? "card_reveal" : "shop_purchase");
     setSelectedOffer(null);
+    if (cardReward) {
+      setCardReveal({
+        source: "shop",
+        cardId: cardReward.cardId,
+        rarity: cardReward.rarity,
+        duplicateCompensation: 0,
+      });
+      return { text: `Achat confirmé : ${offer.title} ajoutée à tes Cartes Pouvoir !` };
+    }
     return {
       text: delivery.storedInCollection
         ? `Achat confirmé : ${offer.title} t’attend dans Ma collection !`
@@ -617,6 +669,10 @@ export function ShopScreen() {
                     const hasOdds = Boolean(offer.rewardGroups?.length || offer.randomRewards?.length);
                     const toneClass = OFFER_TONE_CLASS[offer.type] ?? "cardGold";
                     const isHeroFeatured = offerCategory === "featured" && idx === 0;
+                    const cardReward = primaryPowerCardReward(offer);
+                    const powerCardDef = cardReward ? POWER_CARDS_BY_ID[cardReward.cardId as PowerCardId] : undefined;
+                    const alreadyOwnedCard = isPowerCardOfferOwned(offer);
+                    const topTag = offer.badge || (isHeroFeatured ? shopConfig.heroLabel || "★ Vedette" : OFFER_KIND_LABEL[offer.type]);
 
                     return (
                       <motion.article
@@ -646,15 +702,13 @@ export function ShopScreen() {
                         <span className={styles.shelfTrim} aria-hidden="true" />
                         <span className={styles.holoSheen} aria-hidden="true" />
 
-                        {/* Piédestal lumineux 3D avec rayons & objet en lévitation */}
+                        {/* Piédestal lumineux 3D avec rayons & objet ou Carte Pouvoir en lévitation */}
                         <div className={styles.pedestal}>
                           <span className={styles.sunburstRays} aria-hidden="true" />
                           <span className={styles.pedestalDisc} aria-hidden="true" />
 
                           <div className={styles.pedestalTop}>
-                            <span className={styles.kindTag}>
-                              {isHeroFeatured ? "★ Vedette" : OFFER_KIND_LABEL[offer.type]}
-                            </span>
+                            <span className={styles.kindTag}>{topTag}</span>
                             <div className={styles.pedestalBadges}>
                               {xaf && <span className={styles.simTag}>Simulé</span>}
                               {hasOdds && (
@@ -675,24 +729,32 @@ export function ShopScreen() {
                           </div>
 
                           <div className={styles.itemFloat}>
-                            <Image
-                              src={offerArt(offer)}
-                              alt={offer.title}
-                              width={isHeroFeatured ? 124 : 104}
-                              height={isHeroFeatured ? 124 : 104}
-                              className={styles.itemImg}
-                            />
+                            {powerCardDef && offer.type === "power_card" ? (
+                              <div className={`${styles.shopPowerCard}${isHeroFeatured ? ` ${styles.shopPowerCardHero}` : ""}`}>
+                                <PowerCardView card={powerCardDef} showMeta />
+                              </div>
+                            ) : (
+                              <Image
+                                src={offerArt(offer)}
+                                alt={offer.title}
+                                width={isHeroFeatured ? 124 : 104}
+                                height={isHeroFeatured ? 124 : 104}
+                                className={styles.itemImg}
+                              />
+                            )}
                             <span className={styles.itemShadow} aria-hidden="true" />
                           </div>
                         </div>
 
-                        {/* Bas de carte : titre + récompenses 2,5D + bouton prix 3D */}
+                        {/* Bas de carte : titre + récompenses 2,5D + bouton(s) prix multi-devises */}
                         <div className={styles.shelfBody}>
                           <div className={styles.shelfTitleRow}>
                             <h2>{offer.title}</h2>
                             <span className={styles.detailHint}>Détails</span>
                           </div>
-                          {offer.rewards.length > 0 ? (
+                          {offer.type === "power_card" && powerCardDef ? (
+                            <p className={styles.shelfDesc}>{offer.description || powerCardDef.description}</p>
+                          ) : offer.rewards.length > 0 ? (
                             <div className={styles.rewardChips}>
                               {offer.rewards.slice(0, isHeroFeatured ? 3 : 2).map((r, i) => (
                                 <span key={i} className={styles.rewardChip}>
@@ -705,25 +767,51 @@ export function ShopScreen() {
                             <p className={styles.shelfDesc}>{offer.description}</p>
                           )}
 
-                          <button
-                            data-nj-skin="none"
-                            type="button"
-                            disabled={(!guestBlocked && blocked) || busy !== null}
-                            className={`${styles.priceBtn}${xaf ? ` ${styles.priceBtnGold}` : ` ${styles.priceBtnTeal}`}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void run(offer.id, () => purchase(offer.id));
-                            }}
-                          >
-                            <span className={styles.btnSheen} aria-hidden="true" />
-                            <span>
-                              {busy === offer.id
-                                ? "Validation…"
-                                : guestBlocked
-                                ? `Se connecter · ${offer.prices.map(priceLabel).join(" / ")}`
-                                : offer.prices.map(priceLabel).join(" / ")}
-                            </span>
-                          </button>
+                          {alreadyOwnedCard ? (
+                            <span className={styles.ownedCardPill}>Déjà possédée ✓</span>
+                          ) : offer.prices.length > 1 ? (
+                            <div className={styles.multiPriceRow}>
+                              {offer.prices.map((price) => {
+                                const key = `${offer.id}:${price.currency}`;
+                                return (
+                                  <button
+                                    key={price.currency}
+                                    data-nj-skin="none"
+                                    type="button"
+                                    disabled={(!guestBlocked && blocked) || busy !== null}
+                                    className={`${styles.priceBtn} ${priceBtnToneClass(price.currency)}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void run(key, () => purchase(offer.id, price.currency));
+                                    }}
+                                  >
+                                    <span className={styles.btnSheen} aria-hidden="true" />
+                                    <span>{busy === key ? "…" : priceLabel(price)}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <button
+                              data-nj-skin="none"
+                              type="button"
+                              disabled={(!guestBlocked && blocked) || busy !== null}
+                              className={`${styles.priceBtn} ${priceBtnToneClass(offer.prices[0]?.currency ?? "cauris")}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void run(offer.id, () => purchase(offer.id, offer.prices[0]?.currency));
+                              }}
+                            >
+                              <span className={styles.btnSheen} aria-hidden="true" />
+                              <span>
+                                {busy === offer.id
+                                  ? "Validation…"
+                                  : guestBlocked
+                                  ? `Se connecter · ${offer.prices.map(priceLabel).join(" / ")}`
+                                  : offer.prices.map(priceLabel).join(" / ")}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       </motion.article>
                     );
@@ -1203,26 +1291,32 @@ export function ShopScreen() {
         footer={
           selectedOffer ? (
             <div className={styles.detailFooter}>
-              <button
-                data-nj-skin="none"
-                type="button"
-                disabled={(!guestBlocked && blocked) || busy !== null}
-                className={`${styles.priceBtn}${
-                  selectedOffer.prices.some((p) => p.currency === "xaf")
-                    ? ` ${styles.priceBtnGold}`
-                    : ` ${styles.priceBtnTeal}`
-                }`}
-                onClick={() => void run(selectedOffer.id, () => purchase(selectedOffer.id))}
-              >
-                <span className={styles.btnSheen} aria-hidden="true" />
-                <span>
-                  {busy === selectedOffer.id
-                    ? "Validation…"
-                    : guestBlocked
-                    ? `Se connecter · ${selectedOffer.prices.map(priceLabel).join(" / ")}`
-                    : `Acheter · ${selectedOffer.prices.map(priceLabel).join(" / ")}`}
-                </span>
-              </button>
+              {isPowerCardOfferOwned(selectedOffer) ? (
+                <span className={styles.ownedCardPill}>Tu possèdes déjà cette Carte Pouvoir ✓</span>
+              ) : (
+                selectedOffer.prices.map((price) => {
+                  const key = `${selectedOffer.id}:${price.currency}`;
+                  return (
+                    <button
+                      key={price.currency}
+                      data-nj-skin="none"
+                      type="button"
+                      disabled={(!guestBlocked && blocked) || busy !== null}
+                      className={`${styles.priceBtn} ${priceBtnToneClass(price.currency)}`}
+                      onClick={() => void run(key, () => purchase(selectedOffer.id, price.currency))}
+                    >
+                      <span className={styles.btnSheen} aria-hidden="true" />
+                      <span>
+                        {busy === key
+                          ? "Validation…"
+                          : guestBlocked
+                          ? `Se connecter · ${priceLabel(price)}`
+                          : `Acheter · ${priceLabel(price)}${price.currency === "xaf" ? " (Simulé)" : ""}`}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
               {!guestBlocked && offerDeliverySummary(selectedOffer).storedInCollection && (
                 <button
                   data-nj-skin="none"
@@ -1245,6 +1339,8 @@ export function ShopScreen() {
           const stockLine = ownedStockForOffer(selectedOffer);
           const xaf = selectedOffer.prices.some((p) => p.currency === "xaf");
           const toneClass = OFFER_TONE_CLASS[selectedOffer.type] ?? "cardGold";
+          const detailCardReward = selectedOffer.type === "power_card" ? primaryPowerCardReward(selectedOffer) : null;
+          const detailPowerCard = detailCardReward ? POWER_CARDS_BY_ID[detailCardReward.cardId as PowerCardId] : undefined;
           return (
             <div className={`${styles.detailModalBody}${!loopsOn ? ` ${styles.motionReduced}` : ""}`}>
               <div className={`${styles.detailHeroStage} ${styles[toneClass]}`}>
@@ -1268,13 +1364,19 @@ export function ShopScreen() {
                   transition={{ type: "spring", stiffness: 280, damping: 18 }}
                   className={styles.detailVisualWrap}
                 >
-                  <Image
-                    src={offerArt(selectedOffer, 256)}
-                    alt={selectedOffer.title}
-                    width={116}
-                    height={116}
-                    className={`${styles.detailHeroImg} ${styles.detailHeroFloat}`}
-                  />
+                  {detailPowerCard ? (
+                    <div className={styles.shopPowerCardDetail}>
+                      <PowerCardView card={detailPowerCard} showMeta />
+                    </div>
+                  ) : (
+                    <Image
+                      src={offerArt(selectedOffer, 256)}
+                      alt={selectedOffer.title}
+                      width={116}
+                      height={116}
+                      className={`${styles.detailHeroImg} ${styles.detailHeroFloat}`}
+                    />
+                  )}
                   <span className={styles.detailPedestalDisc} aria-hidden="true" />
                 </motion.div>
 

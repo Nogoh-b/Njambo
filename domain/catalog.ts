@@ -11,14 +11,18 @@ export type Reward =
   /** Phase 5 : cosmétique (nom/image copiés pour l'affichage des gains). */
   | { type: "cosmetic"; cosmeticId: string; rarity: CosmeticRarity; name?: string; imageUrl?: string };
 
+export type ShopCurrency = "cauris" | "nkap" | "xaf";
+
 export interface Price {
-  currency: "cauris" | "xaf";
+  currency: ShopCurrency;
   amount: number;
 }
 
+export type OfferType = "cauris_pack" | "nkap_conversion" | "energy_pass" | "ticket" | "element_pack" | "power_card";
+
 export interface OfferDefinition {
   id: string;
-  type: "cauris_pack" | "nkap_conversion" | "energy_pass" | "ticket" | "element_pack";
+  type: OfferType;
   title: string;
   description: string;
   prices: Price[];
@@ -30,6 +34,8 @@ export interface OfferDefinition {
   startsAt?: number;
   endsAt?: number;
   ageRestrictedXaf?: boolean;
+  /** Ruban court affiché sur la carte en boutique (ex. « Vedette », « Promo », « Nouveau »). */
+  badge?: string;
 }
 
 export interface StoredPack {
@@ -43,6 +49,83 @@ export interface StoredPack {
   guaranteedRewards?: Reward[];
   /** Indique la présence de lots aléatoires révélés uniquement à l'ouverture. */
   hasRandomRewards?: boolean;
+}
+
+export interface StoredPackGroup {
+  key: string;
+  offerId: string;
+  title: string;
+  description?: string;
+  packs: StoredPack[];
+  count: number;
+  guaranteedRewards?: Reward[];
+  hasRandomRewards?: boolean;
+}
+
+/** Regroupe les packs/sacs identiques (même offre et même titre) en piles ×N dans Ma collection. */
+export function groupStoredPacks(packs?: readonly StoredPack[] | null): StoredPackGroup[] {
+  if (!Array.isArray(packs) || packs.length === 0) return [];
+  const groups = new Map<string, StoredPackGroup>();
+  for (const pack of packs) {
+    const key = `${pack.offerId}::${pack.title}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.packs.push(pack);
+      existing.count += 1;
+      if (!existing.description && pack.description) existing.description = pack.description;
+      if ((!existing.guaranteedRewards || existing.guaranteedRewards.length === 0) && pack.guaranteedRewards?.length) {
+        existing.guaranteedRewards = pack.guaranteedRewards;
+      }
+      if (pack.hasRandomRewards) existing.hasRandomRewards = true;
+    } else {
+      groups.set(key, {
+        key,
+        offerId: pack.offerId,
+        title: pack.title,
+        description: pack.description,
+        packs: [pack],
+        count: 1,
+        guaranteedRewards: pack.guaranteedRewards,
+        hasRandomRewards: pack.hasRandomRewards,
+      });
+    }
+  }
+  return Array.from(groups.values());
+}
+
+/** Consolide les récompenses cumulables (Nkap, Cauris, tickets, livres) lors d'une ouverture groupée. */
+export function aggregateRewards(rewards: readonly Reward[]): Reward[] {
+  let nkap = 0;
+  let cauris = 0;
+  const tickets = new Map<TicketTier, number>();
+  const books = new Map<string, number>();
+  const extras: Reward[] = [];
+
+  for (const reward of rewards) {
+    if (reward.type === "nkap") {
+      nkap += reward.amount;
+    } else if (reward.type === "cauris") {
+      cauris += reward.amount;
+    } else if (reward.type === "ticket") {
+      tickets.set(reward.tier, (tickets.get(reward.tier) ?? 0) + reward.amount);
+    } else if (reward.type === "booster_book") {
+      books.set(reward.boosterId, (books.get(reward.boosterId) ?? 0) + reward.amount);
+    } else {
+      extras.push(reward);
+    }
+  }
+
+  const merged: Reward[] = [];
+  if (nkap > 0) merged.push({ type: "nkap", amount: nkap });
+  if (cauris > 0) merged.push({ type: "cauris", amount: cauris });
+  for (const [tier, amount] of tickets) {
+    if (amount > 0) merged.push({ type: "ticket", tier, amount });
+  }
+  for (const [boosterId, amount] of books) {
+    if (amount > 0) merged.push({ type: "booster_book", boosterId, amount });
+  }
+  merged.push(...extras);
+  return merged;
 }
 
 export interface InventoryLike {

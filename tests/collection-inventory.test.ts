@@ -3,9 +3,11 @@ import {
   CHANGELOG_ENTRIES,
   DEFAULT_ECONOMY,
   DEFAULT_OFFERS,
+  aggregateRewards,
   applyRewardToInventory,
   countStoredCollectionItems,
   formatEnergyDuration,
+  groupStoredPacks,
   isStoredPackOffer,
   splitChangelogBySide,
   type OfferDefinition,
@@ -114,6 +116,40 @@ describe("stored collection items", () => {
       3_000_000,
     );
     expect(afterCauris.economy.cauris).toBe(economy.cauris + 25);
+  });
+
+  it("groups identical sealed packs and aggregates stackable rewards for batch opening", () => {
+    const groups = groupStoredPacks([
+      { packInstanceId: "p1", offerId: "pack_quartier", title: "Pack Quartier", acquiredAt: 100 },
+      { packInstanceId: "p2", offerId: "pack_mboa", title: "Pack Mboa", acquiredAt: 200 },
+      { packInstanceId: "p3", offerId: "pack_quartier", title: "Pack Quartier", acquiredAt: 300, hasRandomRewards: true },
+    ]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].offerId).toBe("pack_quartier");
+    expect(groups[0].count).toBe(2);
+    expect(groups[0].packs.map((p) => p.packInstanceId)).toEqual(["p1", "p3"]);
+    expect(groups[0].hasRandomRewards).toBe(true);
+    expect(groups[1].offerId).toBe("pack_mboa");
+    expect(groups[1].count).toBe(1);
+
+    const merged = aggregateRewards([
+      { type: "nkap", amount: 1_000 },
+      { type: "cauris", amount: 15 },
+      { type: "ticket", tier: "bronze", amount: 1 },
+      { type: "nkap", amount: 2_500 },
+      { type: "cauris", amount: 25 },
+      { type: "ticket", tier: "bronze", amount: 2 },
+      { type: "booster_book", boosterId: "normal", amount: 1 },
+      { type: "booster_book", boosterId: "normal", amount: 2 },
+      { type: "energy_pass", durationMinutes: 60 },
+    ]);
+    expect(merged).toEqual([
+      { type: "nkap", amount: 3_500 },
+      { type: "cauris", amount: 40 },
+      { type: "ticket", tier: "bronze", amount: 3 },
+      { type: "booster_book", boosterId: "normal", amount: 3 },
+      { type: "energy_pass", durationMinutes: 60 },
+    ]);
   });
 });
 

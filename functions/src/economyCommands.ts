@@ -8,6 +8,7 @@ import {
   DEFAULT_EVENTS,
   DEFAULT_OFFERS,
   WHEEL_REWARDS,
+  aggregateRewards,
   doualaDayKey,
   enforceMinimumRarity,
   extendUnlimitedEnergy,
@@ -200,8 +201,13 @@ export async function claimDailyRewardHandler(request: CallableRequest<unknown>)
 
 export async function purchaseOfferHandler(request: CallableRequest<unknown>) {
   const uid = requireUid(request);
+  await ensurePowerCatalogFresh();
   const data = asObject(request.data);
   const offerId = requiredString(data, "offerId");
+  const requestedCurrency = optionalString(data, "currency", 16);
+  if (requestedCurrency && requestedCurrency !== "cauris" && requestedCurrency !== "nkap") {
+    throw new HttpsError("invalid-argument", "INVALID_CURRENCY");
+  }
   return runIdempotent(uid, "purchaseOffer", data.idempotencyKey, async (transaction, now) => {
     const offerRef = db.doc(`offers/${offerId}`);
     const [state, offerSnap] = await Promise.all([economyAndInventory(transaction, uid, now), transaction.get(offerRef)]);
@@ -209,12 +215,31 @@ export async function purchaseOfferHandler(request: CallableRequest<unknown>) {
     if (!offer?.published || (offer.startsAt && offer.startsAt > now) || (offer.endsAt && offer.endsAt <= now)) {
       throw new HttpsError("not-found", "OFFER_UNAVAILABLE");
     }
-    const price = offer.prices.find((candidate) => candidate.currency === "cauris");
-    if (!price) throw new HttpsError("failed-precondition", "XAF_REQUIRES_CHECKOUT");
+    const price = requestedCurrency
+      ? offer.prices.find((candidate) => candidate.currency === requestedCurrency)
+      : offer.prices.find((candidate) => candidate.currency === "cauris") ??
+        offer.prices.find((candidate) => candidate.currency === "nkap");
+    if (!price) {
+      throw new HttpsError("failed-precondition", requestedCurrency ? "PRICE_CURRENCY_UNAVAILABLE" : "XAF_REQUIRES_CHECKOUT");
+    }
     if (state.economy.spendingBlocked || state.economy.debtCauris > 0) throw new HttpsError("failed-precondition", "SPENDING_BLOCKED");
-    if (state.economy.cauris < price.amount) throw new HttpsError("resource-exhausted", "INSUFFICIENT_CAURIS");
+    if (price.currency === "cauris" && state.economy.cauris < price.amount) {
+      throw new HttpsError("resource-exhausted", "INSUFFICIENT_CAURIS");
+    }
+    if (price.currency === "nkap" && state.economy.nkap < price.amount) {
+      throw new HttpsError("resource-exhausted", "INSUFFICIENT_NKAP");
+    }
+    if (offer.type === "power_card") {
+      const cardReward = offer.rewards.find((r): r is Extract<Reward, { type: "card" }> => r.type === "card");
+      if (!cardReward || !getPowerModule(cardReward.cardId)) throw new HttpsError("not-found", "UNKNOWN_POWER_CARD");
+      const ownedCards = (state.inventory.cards ?? {}) as Record<string, unknown>;
+      if (ownedCards[cardReward.cardId]) throw new HttpsError("already-exists", "CARD_ALREADY_OWNED");
+    }
     const rewards = resolveOfferRewards(offer);
-    let nextEconomy = { ...state.economy, cauris: state.economy.cauris - price.amount };
+    let nextEconomy =
+      price.currency === "nkap"
+        ? { ...state.economy, nkap: state.economy.nkap - price.amount }
+        : { ...state.economy, cauris: state.economy.cauris - price.amount };
     let nextInventory = state.inventory;
     let storedPack: StoredPack | undefined;
     if (isStoredPackOffer(offer)) {
@@ -249,12 +274,23 @@ export async function purchaseOfferHandler(request: CallableRequest<unknown>) {
     }
     transaction.set(state.economyRef, nextEconomy, { merge: false });
     transaction.set(state.inventoryRef, { ...nextInventory, updatedAt: now }, { merge: false });
-    ledger(transaction, uid, stableId(uid, "offer", String(data.idempotencyKey)), "purchaseOffer", { cauris: -price.amount }, nextEconomy, now, {
+    const ledgerDelta = price.currency === "nkap" ? { nkap: -price.amount } : { cauris: -price.amount };
+    ledger(transaction, uid, stableId(uid, "offer", String(data.idempotencyKey)), "purchaseOffer", ledgerDelta, nextEconomy, now, {
       offerId,
+      currency: price.currency,
+      amount: price.amount,
       revision: offer.revision,
       ...(storedPack ? { storedPackId: storedPack.packInstanceId } : {}),
     });
-    return { offerId, rewards: storedPack ? [] : rewards, storedPack: storedPack ?? null, economy: publicEconomy(nextEconomy, now), inventory: nextInventory };
+    return {
+      offerId,
+      currency: price.currency,
+      amount: price.amount,
+      rewards: storedPack ? [] : rewards,
+      storedPack: storedPack ?? null,
+      economy: publicEconomy(nextEconomy, now),
+      inventory: nextInventory,
+    };
   });
 }
 
@@ -334,32 +370,139 @@ export async function openPackHandler(request: CallableRequest<unknown>) {
   });
 }
 
-/** Active un pass d'énergie illimitée stocké dans Ma collection. */
+const BATCH_OPEN_LIMIT = 40;
+
+/** Ouvre plusieurs packs/sacs scellés d'un seul coup (par type/offre ou tous les packs du joueur). */
+export async function openAllPacksHandler(request: CallableRequest<unknown>) {
+  const uid = requireUid(request);
+  const data = asObject(request.data);
+  const offerId = optionalString(data, "offerId", 96);
+  const titleFilter = optionalString(data, "title", 120);
+  const maxCount = data.maxCount !== undefined ? integer(data, "maxCount", 1, BATCH_OPEN_LIMIT) : BATCH_OPEN_LIMIT;
+
+  return runIdempotent(uid, "openAllPacks", data.idempotencyKey, async (transaction, now) => {
+    const state = await economyAndInventory(transaction, uid, now);
+    const existingPacks = Array.isArray(state.inventory.packs) ? (state.inventory.packs as StoredPack[]) : [];
+    const matching = existingPacks.filter(
+      (entry) => (!offerId || entry.offerId === offerId) && (!titleFilter || entry.title === titleFilter),
+    );
+    if (matching.length === 0) throw new HttpsError("failed-precondition", "NO_PACKS_TO_OPEN");
+
+    const batch = matching.slice(0, maxCount);
+    const batchRefs = batch.map((entry) => db.doc(`sealed_packs/${entry.packInstanceId}`));
+    const packSnaps = await Promise.all(batchRefs.map((ref) => transaction.get(ref)));
+
+    const processedIds = new Set<string>();
+    const openedRefs: Array<ReturnType<typeof db.doc>> = [];
+    const allRewards: Reward[] = [];
+    let openedCount = 0;
+    let firstTitle = batch[0]?.title ?? "Packs";
+    let firstOfferId = offerId ?? batch[0]?.offerId ?? "";
+
+    let nextEconomy = state.economy;
+    let nextInventory = { ...state.inventory };
+
+    for (let i = 0; i < batch.length; i += 1) {
+      const entry = batch[i];
+      const snap = packSnaps[i];
+      if (!snap.exists || snap.get("uid") !== uid || snap.get("status") !== "sealed") {
+        // Retire une éventuelle référence obsolète déjà ouverte pour assainir l'inventaire.
+        processedIds.add(entry.packInstanceId);
+        continue;
+      }
+      processedIds.add(entry.packInstanceId);
+      openedRefs.push(batchRefs[i]);
+      openedCount += 1;
+      if (openedCount === 1) {
+        firstTitle = String(snap.get("title") ?? entry.title ?? "Pack");
+        firstOfferId = String(snap.get("offerId") ?? entry.offerId ?? "");
+      }
+      const rewards = (snap.get("rewards") ?? []) as Reward[];
+      allRewards.push(...rewards);
+    }
+
+    const remainingPacks = existingPacks.filter((entry) => !processedIds.has(entry.packInstanceId));
+    nextInventory = { ...nextInventory, packs: remainingPacks };
+
+    if (openedCount === 0) {
+      transaction.set(state.inventoryRef, { ...nextInventory, updatedAt: now }, { merge: false });
+      throw new HttpsError("failed-precondition", "PACK_ALREADY_OPENED");
+    }
+
+    for (const reward of allRewards) {
+      ({ economy: nextEconomy, inventory: nextInventory } = applyReward(nextEconomy, nextInventory, reward, now));
+    }
+
+    transaction.set(state.economyRef, nextEconomy, { merge: false });
+    transaction.set(state.inventoryRef, { ...nextInventory, updatedAt: now }, { merge: false });
+    for (const packRef of openedRefs) {
+      transaction.update(packRef, { status: "opened", openedAt: now, updatedAt: now });
+    }
+
+    const mergedRewards = aggregateRewards(allRewards);
+    const remainingMatchingCount = remainingPacks.filter(
+      (entry) => (!offerId || entry.offerId === offerId) && (!titleFilter || entry.title === titleFilter),
+    ).length;
+
+    ledger(
+      transaction,
+      uid,
+      stableId(uid, "open-all-packs", String(data.idempotencyKey)),
+      "openAllPacks",
+      { nkap: nextEconomy.nkap - state.economy.nkap, cauris: nextEconomy.cauris - state.economy.cauris },
+      nextEconomy,
+      now,
+      { openedCount, offerId: offerId ?? null, rewardsCount: allRewards.length },
+    );
+
+    return {
+      openedCount,
+      remainingMatchingCount,
+      offerId: firstOfferId,
+      title: openedCount > 1 && !offerId ? `${openedCount} packs ouverts` : firstTitle,
+      rewards: mergedRewards,
+      economy: publicEconomy(nextEconomy, now),
+      inventory: nextInventory,
+    };
+  });
+}
+
+/** Active un ou plusieurs pass d'énergie illimitée stockés dans Ma collection. */
 export async function useEnergyPassHandler(request: CallableRequest<unknown>) {
   const uid = requireUid(request);
   const data = asObject(request.data);
   const durationMinutes = integer(data, "durationMinutes", 1, 60 * 24 * 30);
+  const useAll = data.useAll === true;
+  const requestedQty = data.quantity !== undefined ? integer(data, "quantity", 1, 100) : 1;
   return runIdempotent(uid, "useEnergyPass", data.idempotencyKey, async (transaction, now) => {
     const state = await economyAndInventory(transaction, uid, now);
     const key = String(durationMinutes);
     const energyPasses = { ...(state.inventory.energyPasses ?? {}) } as Record<string, number>;
     const owned = Number(energyPasses[key] ?? 0);
     if (owned < 1) throw new HttpsError("resource-exhausted", "ENERGY_PASS_NOT_OWNED");
-    if (owned <= 1) delete energyPasses[key];
-    else energyPasses[key] = owned - 1;
+    const usedCount = useAll ? Math.min(owned, 100) : Math.min(owned, requestedQty);
+    if (usedCount < requestedQty && !useAll) throw new HttpsError("resource-exhausted", "ENERGY_PASS_NOT_OWNED");
+    const remaining = owned - usedCount;
+    if (remaining <= 0) delete energyPasses[key];
+    else energyPasses[key] = remaining;
+    const totalMinutes = durationMinutes * usedCount;
     const nextEconomy: PlayerEconomy = {
       ...state.economy,
-      energy: extendUnlimitedEnergy(state.economy.energy, durationMinutes * 60_000, now),
+      energy: extendUnlimitedEnergy(state.economy.energy, totalMinutes * 60_000, now),
     };
     const nextInventory = { ...state.inventory, energyPasses };
     transaction.set(state.economyRef, nextEconomy, { merge: false });
     transaction.set(state.inventoryRef, { ...nextInventory, updatedAt: now }, { merge: false });
     ledger(transaction, uid, stableId(uid, "use-energy-pass", String(data.idempotencyKey)), "useEnergyPass", {}, nextEconomy, now, {
       durationMinutes,
+      usedCount,
+      totalMinutes,
       unlimitedUntil: nextEconomy.energy.unlimitedUntil,
     });
     return {
       durationMinutes,
+      usedCount,
+      totalMinutes,
       unlimitedUntil: nextEconomy.energy.unlimitedUntil,
       economy: publicEconomy(nextEconomy, now),
       inventory: nextInventory,
@@ -441,6 +584,124 @@ export async function chooseBoosterCardHandler(request: CallableRequest<unknown>
     transaction.update(openingRef, { status: "chosen", chosen, chosenAt: now, updatedAt: now, slots: [], duplicateCompensation: alreadyOwned ? compensation : 0 });
     ledger(transaction, uid, stableId(uid, "booster-choice", openingId), "chooseBoosterCard", { cauris: compensation }, applied.economy, now, { openingId, cardId: chosen.cardId, rarity: chosen.rarity, duplicate: alreadyOwned });
     return { openingId, reward: chosen, duplicateCompensation: alreadyOwned ? compensation : 0, economy: publicEconomy(applied.economy, now) };
+  });
+}
+
+/** Ouvre tous les livres de boosters possédés (d'un type précis ou de tous types) en une seule transaction. */
+export async function openAllBoosterBooksHandler(request: CallableRequest<unknown>) {
+  const uid = requireUid(request);
+  await ensurePowerCatalogFresh();
+  const data = asObject(request.data);
+  const boosterIdFilter = optionalString(data, "boosterId", 64);
+  const maxCount = data.maxCount !== undefined ? integer(data, "maxCount", 1, BATCH_OPEN_LIMIT) : BATCH_OPEN_LIMIT;
+
+  return runIdempotent(uid, "openAllBoosterBooks", data.idempotencyKey, async (transaction, now) => {
+    const state = await economyAndInventory(transaction, uid, now);
+    const ownedMap = { ...(state.inventory.boosterBooks ?? {}) } as Record<string, number>;
+    const candidateIds = boosterIdFilter
+      ? [boosterIdFilter]
+      : Object.keys(ownedMap).filter((id) => Number(ownedMap[id] ?? 0) > 0);
+
+    const plan: Array<{ boosterId: string; count: number }> = [];
+    let plannedTotal = 0;
+    for (const id of candidateIds) {
+      const available = Math.max(0, Math.floor(Number(ownedMap[id] ?? 0)));
+      if (available <= 0) continue;
+      const take = Math.min(available, maxCount - plannedTotal);
+      if (take > 0) {
+        plan.push({ boosterId: id, count: take });
+        plannedTotal += take;
+      }
+      if (plannedTotal >= maxCount) break;
+    }
+
+    if (plannedTotal === 0) throw new HttpsError("failed-precondition", "BOOSTER_NOT_OWNED");
+
+    const defSnaps = await Promise.all(plan.map((item) => transaction.get(db.doc(`booster_definitions/${item.boosterId}`))));
+    const definitions = new Map<string, BoosterDefinition>();
+    for (let i = 0; i < plan.length; i += 1) {
+      const id = plan[i].boosterId;
+      const snap = defSnaps[i];
+      const def = (snap.exists ? snap.data() : boosterFallback(id)) as BoosterDefinition | undefined;
+      if (!def?.published) throw new HttpsError("not-found", "BOOSTER_UNAVAILABLE");
+      definitions.set(id, def);
+    }
+
+    const rarityOrder: CardRarity[] = ["village", "notable", "chef", "ancetre"];
+    let nextEconomy: PlayerEconomy = { ...state.economy, pity: { ...state.economy.pity } };
+    let nextInventory: Record<string, unknown> & { boosterBooks: Record<string, number> } = {
+      ...state.inventory,
+      boosterBooks: { ...ownedMap },
+    };
+
+    const results: Array<{
+      boosterId: string;
+      cardId: string;
+      rarity: CardRarity;
+      isNew: boolean;
+      duplicateCompensation: number;
+    }> = [];
+    let newCardsCount = 0;
+    let totalDuplicateCauris = 0;
+
+    for (const item of plan) {
+      const definition = definitions.get(item.boosterId)!;
+      const currentOwned = Number(nextInventory.boosterBooks[item.boosterId] ?? 0);
+      const afterOwned = Math.max(0, currentOwned - item.count);
+      if (afterOwned <= 0) delete nextInventory.boosterBooks[item.boosterId];
+      else nextInventory.boosterBooks[item.boosterId] = afterOwned;
+
+      for (let draw = 0; draw < item.count; draw += 1) {
+        const pityCount = Number(nextEconomy.pity[item.boosterId] ?? 0);
+        const rarity = chooseRarity(definition, pityCount);
+        const cardId = pickCard(rarity);
+        const alreadyOwned = Boolean((nextInventory.cards as Record<string, unknown> | undefined)?.[cardId]);
+        const caurisBefore = nextEconomy.cauris;
+        const applied = applyReward(nextEconomy, nextInventory, { type: "card", cardId, rarity }, now);
+        nextEconomy = applied.economy;
+        nextInventory = applied.inventory;
+        const compensation = alreadyOwned ? nextEconomy.cauris - caurisBefore : 0;
+        const metPity = rarityOrder.indexOf(rarity) >= rarityOrder.indexOf(definition.pity.minimumRarity);
+        nextEconomy.pity[item.boosterId] = metPity ? 0 : pityCount + 1;
+        if (alreadyOwned) totalDuplicateCauris += compensation;
+        else newCardsCount += 1;
+        results.push({
+          boosterId: item.boosterId,
+          cardId,
+          rarity,
+          isNew: !alreadyOwned,
+          duplicateCompensation: compensation,
+        });
+      }
+    }
+
+    const remainingMatchingCount = boosterIdFilter
+      ? Math.max(0, Number(nextInventory.boosterBooks[boosterIdFilter] ?? 0))
+      : Object.values(nextInventory.boosterBooks).reduce((sum, n) => sum + Math.max(0, Number(n ?? 0)), 0);
+
+    transaction.set(state.economyRef, nextEconomy, { merge: false });
+    transaction.set(state.inventoryRef, { ...nextInventory, updatedAt: now }, { merge: false });
+    ledger(
+      transaction,
+      uid,
+      stableId(uid, "open-all-books", String(data.idempotencyKey)),
+      "openAllBoosterBooks",
+      { cauris: nextEconomy.cauris - state.economy.cauris },
+      nextEconomy,
+      now,
+      { openedCount: results.length, boosterId: boosterIdFilter ?? null, newCardsCount, totalDuplicateCauris },
+    );
+
+    return {
+      openedCount: results.length,
+      remainingMatchingCount,
+      boosterId: boosterIdFilter ?? null,
+      results,
+      newCardsCount,
+      totalDuplicateCauris,
+      economy: publicEconomy(nextEconomy, now),
+      inventory: nextInventory,
+    };
   });
 }
 
@@ -634,11 +895,20 @@ export async function createPaymentIntentHandler(request: CallableRequest<unknow
       transaction.create(db.doc(`payment_intents/${orderId}`), { uid, orderId, provider, externalRef: external.externalRef, status: external.status, simulation: adapter.simulated, createdAt: now, updatedAt: now });
       return { orderId, status: external.status, amountXaf: season.premiumPriceXaf, provider, simulated: adapter.simulated };
     }
-    const [userSnap, offerSnap] = await Promise.all([transaction.get(db.doc(`users/${uid}`)), transaction.get(db.doc(`offers/${offerId}`))]);
+    const [userSnap, offerSnap, inventorySnap] = await Promise.all([
+      transaction.get(db.doc(`users/${uid}`)),
+      transaction.get(db.doc(`offers/${offerId}`)),
+      transaction.get(db.doc(`inventories/${uid}`)),
+    ]);
     if (userSnap.get("ageBand") !== "18_plus") throw new HttpsError("permission-denied", "CHECKOUT_REQUIRES_ADULT_CONFIRMATION");
     const offer = (offerSnap.exists ? offerSnap.data() : offerFallback(offerId)) as OfferDefinition | undefined;
     const price = offer?.prices.find((candidate) => candidate.currency === "xaf");
     if (!offer?.published || !price) throw new HttpsError("not-found", "XAF_OFFER_UNAVAILABLE");
+    if (offer.type === "power_card") {
+      const cardReward = offer.rewards.find((r): r is Extract<Reward, { type: "card" }> => r.type === "card");
+      const ownedCards = (inventorySnap.get("cards") ?? {}) as Record<string, unknown>;
+      if (cardReward && ownedCards[cardReward.cardId]) throw new HttpsError("already-exists", "CARD_ALREADY_OWNED");
+    }
     const orderId = stableId(uid, offerId, String(data.idempotencyKey)).slice(0, 40);
     const rewards = resolveOfferRewards(offer);
     const storeAsPack = isStoredPackOffer(offer);

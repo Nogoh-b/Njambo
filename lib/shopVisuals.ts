@@ -1,3 +1,5 @@
+import { POWER_CARDS_BY_ID } from "@/config/powerCards";
+import type { PowerCardId } from "@/types/game";
 import {
   formatEnergyDuration,
   isStoredPackOffer,
@@ -16,6 +18,7 @@ export const BOOSTER_RARITY_LABELS: Record<string, string> = {
 };
 
 export const OFFER_KIND_LABELS: Record<OfferDefinition["type"], string> = {
+  power_card: "Carte Pouvoir",
   cauris_pack: "Cauris",
   nkap_conversion: "Nkap",
   energy_pass: "Énergie",
@@ -100,7 +103,8 @@ export function rewardLabel(reward: Reward): string {
     return reward.amount > 1 ? `${reward.amount} × ${label}` : label;
   }
   if (reward.type === "cosmetic") return reward.name ?? "Cosmétique exclusif";
-  return `Carte ${BOOSTER_RARITY_LABELS[reward.rarity] ?? reward.rarity}`;
+  const cardDef = POWER_CARDS_BY_ID[reward.cardId as PowerCardId];
+  return cardDef ? `${cardDef.name} (${BOOSTER_RARITY_LABELS[reward.rarity] ?? reward.rarity})` : `Carte ${BOOSTER_RARITY_LABELS[reward.rarity] ?? reward.rarity}`;
 }
 
 export function rewardIconSrc(reward: Reward): string {
@@ -144,6 +148,12 @@ export function offerDeliverySummary(offer: OfferDefinition): {
       label: "Stocké dans Ma collection — utilisable pour entrer dans un événement du Ter.",
     };
   }
+  if (offer.type === "power_card") {
+    return {
+      storedInCollection: false,
+      label: "Débloquée immédiatement dans ta collection permanente de Cartes Pouvoir.",
+    };
+  }
   if (offer.id.startsWith("booster_")) {
     return {
       storedInCollection: true,
@@ -157,5 +167,6 @@ export function offerDeliverySummary(offer: OfferDefinition): {
 }
 
 export function priceLabel(price: OfferDefinition["prices"][number]): string {
-  return `${price.amount.toLocaleString("fr-FR")} ${price.currency === "xaf" ? "XAF" : "cauris"}`;
+  const unit = price.currency === "xaf" ? "XAF" : price.currency === "nkap" ? "Nkap" : "cauris";
+  return `${price.amount.toLocaleString("fr-FR")} ${unit}`;
 }
