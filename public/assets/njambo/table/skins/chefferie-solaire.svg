@@ -1,30 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice">
   <defs>
-    <radialGradient id="csBg" cx="50%" cy="46%" r="62%">
-      <stop offset="0%" stop-color="#30945a"/>
-      <stop offset="56%" stop-color="#1a5c38"/>
-      <stop offset="100%" stop-color="#0b2d1b"/>
+    <radialGradient id="csBg" cx="50%" cy="46%" r="66%">
+      <stop offset="0%" stop-color="#8a2a1e"/>
+      <stop offset="52%" stop-color="#4f140e"/>
+      <stop offset="100%" stop-color="#210705"/>
     </radialGradient>
-    <linearGradient id="csWood" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#d48030"/>
-      <stop offset="50%" stop-color="#8b4616"/>
-      <stop offset="100%" stop-color="#482008"/>
-    </linearGradient>
+    <pattern id="csPattern" width="36" height="36" patternUnits="userSpaceOnUse">
+      <path d="M18 0 L36 18 L18 36 L0 18 Z" fill="none" stroke="#ffe573" stroke-opacity="0.06" stroke-width="1"/>
+    </pattern>
     <radialGradient id="csSun" cx="50%" cy="46%" r="50%">
-      <stop offset="0%" stop-color="#ffe573" stop-opacity="0.2"/>
-      <stop offset="70%" stop-color="#ffaa38" stop-opacity="0.04"/>
+      <stop offset="0%" stop-color="#ffe573" stop-opacity="0.28"/>
+      <stop offset="62%" stop-color="#ffaa38" stop-opacity="0.08"/>
       <stop offset="100%" stop-color="#000000" stop-opacity="0.22"/>
     </radialGradient>
   </defs>
-  <rect width="1200" height="760" fill="url(#csWood)"/>
-  <rect x="30" y="30" width="1140" height="700" rx="350" fill="url(#csBg)" stroke="#ffe07c" stroke-width="6" stroke-opacity="0.82"/>
-  <rect x="52" y="52" width="1096" height="656" rx="328" fill="none" stroke="#ffcf40" stroke-width="3" stroke-dasharray="10 8" stroke-opacity="0.52"/>
+  <rect width="1200" height="760" fill="url(#csBg)"/>
+  <rect width="1200" height="760" fill="url(#csPattern)"/>
+  <rect width="1200" height="760" fill="url(#csSun)"/>
   <g transform="translate(600 380)" fill="none" stroke="#ffe573">
-    <circle r="205" stroke-width="2" stroke-opacity="0.24"/>
-    <circle r="150" stroke-width="2" stroke-dasharray="8 8" stroke-opacity="0.3"/>
-    <circle r="96" stroke-width="1.5" stroke-opacity="0.24"/>
-    <polygon points="0,-190 42,-42 190,0 42,42 0,190 -42,42 -190,0 -42,-42" stroke-width="2" stroke-opacity="0.26"/>
-    <polygon points="0,-132 30,-30 132,0 30,30 0,132 -30,30 -132,0 -30,-30" transform="rotate(45)" stroke-width="1.5" stroke-opacity="0.2"/>
+    <circle r="230" stroke-width="2" stroke-opacity="0.32"/>
+    <circle r="168" stroke-width="2.5" stroke-dasharray="10 8" stroke-opacity="0.44"/>
+    <circle r="106" stroke-width="1.8" stroke-opacity="0.34"/>
+    <polygon points="0,-206 44,-44 206,0 44,44 0,206 -44,44 -206,0 -44,-44" stroke-width="2" stroke-opacity="0.36"/>
+    <polygon points="0,-144 32,-32 144,0 32,32 0,144 -32,32 -144,0 -32,-32" transform="rotate(45)" stroke-width="1.8" stroke-opacity="0.3"/>
   </g>
-  <rect x="30" y="30" width="1140" height="700" rx="350" fill="url(#csSun)"/>
 </svg>

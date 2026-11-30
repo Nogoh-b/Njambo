@@ -1,28 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice">
   <defs>
-    <radialGradient id="knBg" cx="50%" cy="46%" r="64%">
-      <stop offset="0%" stop-color="#147385"/>
-      <stop offset="56%" stop-color="#0a3f4f"/>
-      <stop offset="100%" stop-color="#041c26"/>
+    <radialGradient id="knBg" cx="50%" cy="46%" r="66%">
+      <stop offset="0%" stop-color="#178ca3"/>
+      <stop offset="52%" stop-color="#0b4e63"/>
+      <stop offset="100%" stop-color="#042130"/>
     </radialGradient>
-    <linearGradient id="knWood" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#a8743e"/>
-      <stop offset="52%" stop-color="#5d3c1c"/>
-      <stop offset="100%" stop-color="#2a190a"/>
-    </linearGradient>
+    <pattern id="knWaves" width="60" height="30" patternUnits="userSpaceOnUse">
+      <path d="M0 15 Q15 5 30 15 T60 15" fill="none" stroke="#7efce4" stroke-opacity="0.08" stroke-width="1.2"/>
+    </pattern>
     <radialGradient id="knGlow" cx="50%" cy="44%" r="52%">
-      <stop offset="0%" stop-color="#6ef7dc" stop-opacity="0.22"/>
-      <stop offset="68%" stop-color="#1de4be" stop-opacity="0.04"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0.25"/>
+      <stop offset="0%" stop-color="#7efce4" stop-opacity="0.28"/>
+      <stop offset="62%" stop-color="#1de4be" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.24"/>
     </radialGradient>
   </defs>
-  <rect width="1200" height="760" fill="url(#knWood)"/>
-  <rect x="30" y="30" width="1140" height="700" rx="350" fill="url(#knBg)" stroke="#6ef7dc" stroke-width="5" stroke-opacity="0.72"/>
-  <rect x="52" y="52" width="1096" height="656" rx="328" fill="none" stroke="#ffe573" stroke-width="2" stroke-dasharray="6 10" stroke-opacity="0.4"/>
-  <g transform="translate(600 380)" fill="none" stroke="#6ef7dc">
-    <circle r="190" stroke-width="2" stroke-opacity="0.22"/>
-    <circle r="136" stroke-width="1.5" stroke-dasharray="16 10" stroke-opacity="0.26"/>
-    <circle r="80" stroke-width="1.5" stroke-opacity="0.2"/>
+  <rect width="1200" height="760" fill="url(#knBg)"/>
+  <rect width="1200" height="760" fill="url(#knWaves)"/>
+  <rect width="1200" height="760" fill="url(#knGlow)"/>
+  <g transform="translate(600 380)" fill="none" stroke="#7efce4">
+    <circle r="228" stroke-width="2" stroke-opacity="0.32"/>
+    <circle r="160" stroke-width="2" stroke-dasharray="16 10" stroke-opacity="0.4"/>
+    <circle r="96" stroke-width="1.8" stroke-opacity="0.32"/>
+    <circle r="194" stroke="#ffe573" stroke-width="1.4" stroke-dasharray="6 12" stroke-opacity="0.34"/>
   </g>
-  <rect x="30" y="30" width="1140" height="700" rx="350" fill="url(#knGlow)"/>
 </svg>

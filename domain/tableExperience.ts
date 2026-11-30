@@ -647,56 +647,86 @@ export function normalizeTableExperienceConfig(raw: unknown): TableExperienceCon
   };
 }
 
-/** Validation stricte côté serveur et avant enregistrement admin. */
-export function validateTableExperienceConfig(raw: unknown): boolean {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+/** Validation stricte côté serveur et avant enregistrement admin (renvoie la raison précise si invalide). */
+export function getTableExperienceValidationError(raw: unknown): string | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "Configuration absente ou mal formée.";
   const source = raw as Record<string, unknown>;
-  if (typeof source.masterEnabled !== "boolean") return false;
-  if (source.activePresetId !== undefined && !isSelection(source.activePresetId)) return false;
+  if (typeof source.masterEnabled !== "boolean") return "L’interrupteur général doit être vrai ou faux.";
+  if (source.activePresetId !== undefined && !isSelection(source.activePresetId)) return "Préréglage inconnu.";
 
   if (source.testerUids !== undefined) {
-    if (!Array.isArray(source.testerUids) || source.testerUids.length > TABLE_EXPERIENCE_LIMITS.maxTesterUids) return false;
+    if (!Array.isArray(source.testerUids) || source.testerUids.length > TABLE_EXPERIENCE_LIMITS.maxTesterUids) {
+      return `Maximum ${TABLE_EXPERIENCE_LIMITS.maxTesterUids} UIDs testeurs autorisés.`;
+    }
     for (const uid of source.testerUids) {
-      if (typeof uid !== "string" || !UID_RE.test(uid.trim())) return false;
+      if (typeof uid !== "string" || !UID_RE.test(uid.trim())) {
+        return `UID testeur invalide (« ${String(uid).slice(0, 24)} » : 2 à 128 caractères sans espace).`;
+      }
     }
   }
 
-  if (!source.features || typeof source.features !== "object" || Array.isArray(source.features)) return false;
+  if (!source.features || typeof source.features !== "object" || Array.isArray(source.features)) {
+    return "Table des fonctionnalités manquante.";
+  }
   const features = source.features as Record<string, unknown>;
   for (const id of TABLE_FEATURE_IDS) {
     const entry = features[id];
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const label = TABLE_FEATURE_META[id].label;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return `Règle manquante pour « ${label} ».`;
     const rule = entry as Record<string, unknown>;
-    if (typeof rule.enabled !== "boolean") return false;
-    if (!Array.isArray(rule.modes) || !rule.modes.every(isMode)) return false;
-    if (!isIntIn(rule.rolloutPct, 0, 100)) return false;
-    if (!isMotion(rule.minMotion)) return false;
+    if (typeof rule.enabled !== "boolean") return `État invalide pour « ${label} ».`;
+    if (!Array.isArray(rule.modes) || !rule.modes.every(isMode)) return `Modes invalides pour « ${label} ».`;
+    if (!isIntIn(rule.rolloutPct, 0, 100)) return `Déploiement (%) de « ${label} » doit être un entier entre 0 et 100.`;
+    if (!isMotion(rule.minMotion)) return `Niveau d’animation invalide pour « ${label} ».`;
   }
 
-  if (!source.chat || typeof source.chat !== "object" || Array.isArray(source.chat)) return false;
+  if (!source.chat || typeof source.chat !== "object" || Array.isArray(source.chat)) return "Section chat manquante.";
   const chat = source.chat as Record<string, unknown>;
-  if (typeof chat.allowFreeText !== "boolean") return false;
-  if (!isIntIn(chat.maxLength, TABLE_EXPERIENCE_LIMITS.chatMaxLength.min, TABLE_EXPERIENCE_LIMITS.chatMaxLength.max)) return false;
-  if (!isIntIn(chat.cooldownMs, TABLE_EXPERIENCE_LIMITS.chatCooldownMs.min, TABLE_EXPERIENCE_LIMITS.chatCooldownMs.max)) return false;
-  if (!Array.isArray(chat.quickPhrases) || chat.quickPhrases.length === 0 || chat.quickPhrases.length > TABLE_EXPERIENCE_LIMITS.quickPhrasesMax) return false;
+  if (typeof chat.allowFreeText !== "boolean") return "Option texte libre du chat invalide.";
+  if (!isIntIn(chat.maxLength, TABLE_EXPERIENCE_LIMITS.chatMaxLength.min, TABLE_EXPERIENCE_LIMITS.chatMaxLength.max)) {
+    return `Longueur max du chat : entre ${TABLE_EXPERIENCE_LIMITS.chatMaxLength.min} et ${TABLE_EXPERIENCE_LIMITS.chatMaxLength.max} caractères.`;
+  }
+  if (!isIntIn(chat.cooldownMs, TABLE_EXPERIENCE_LIMITS.chatCooldownMs.min, TABLE_EXPERIENCE_LIMITS.chatCooldownMs.max)) {
+    return `Délai du chat : entre ${TABLE_EXPERIENCE_LIMITS.chatCooldownMs.min} et ${TABLE_EXPERIENCE_LIMITS.chatCooldownMs.max} ms.`;
+  }
+  if (!Array.isArray(chat.quickPhrases) || chat.quickPhrases.length === 0 || chat.quickPhrases.length > TABLE_EXPERIENCE_LIMITS.quickPhrasesMax) {
+    return `Phrases rapides : entre 1 et ${TABLE_EXPERIENCE_LIMITS.quickPhrasesMax} lignes requises.`;
+  }
   for (const phrase of chat.quickPhrases) {
-    if (typeof phrase !== "string") return false;
+    if (typeof phrase !== "string") return "Une phrase rapide n’est pas un texte valide.";
     const trimmed = phrase.trim();
-    if (trimmed.length === 0 || trimmed.length > TABLE_EXPERIENCE_LIMITS.quickPhraseMaxLen) return false;
+    if (trimmed.length === 0 || trimmed.length > TABLE_EXPERIENCE_LIMITS.quickPhraseMaxLen) {
+      return `Chaque phrase rapide doit contenir entre 1 et ${TABLE_EXPERIENCE_LIMITS.quickPhraseMaxLen} caractères.`;
+    }
   }
 
-  if (!source.emotes || typeof source.emotes !== "object" || Array.isArray(source.emotes)) return false;
+  if (!source.emotes || typeof source.emotes !== "object" || Array.isArray(source.emotes)) return "Section émojis manquante.";
   const emotes = source.emotes as Record<string, unknown>;
-  if (!isIntIn(emotes.cooldownMs, TABLE_EXPERIENCE_LIMITS.emoteCooldownMs.min, TABLE_EXPERIENCE_LIMITS.emoteCooldownMs.max)) return false;
-  if (!isIntIn(emotes.maxPerMinute, TABLE_EXPERIENCE_LIMITS.emoteMaxPerMinute.min, TABLE_EXPERIENCE_LIMITS.emoteMaxPerMinute.max)) return false;
-  if (typeof emotes.defaultPackId !== "string" || !PACK_ID_RE.test(emotes.defaultPackId)) return false;
+  if (!isIntIn(emotes.cooldownMs, TABLE_EXPERIENCE_LIMITS.emoteCooldownMs.min, TABLE_EXPERIENCE_LIMITS.emoteCooldownMs.max)) {
+    return `Délai entre 2 émojis : entre ${TABLE_EXPERIENCE_LIMITS.emoteCooldownMs.min} et ${TABLE_EXPERIENCE_LIMITS.emoteCooldownMs.max} ms.`;
+  }
+  if (!isIntIn(emotes.maxPerMinute, TABLE_EXPERIENCE_LIMITS.emoteMaxPerMinute.min, TABLE_EXPERIENCE_LIMITS.emoteMaxPerMinute.max)) {
+    return `Plafond émojis/min : entre ${TABLE_EXPERIENCE_LIMITS.emoteMaxPerMinute.min} et ${TABLE_EXPERIENCE_LIMITS.emoteMaxPerMinute.max}.`;
+  }
+  if (typeof emotes.defaultPackId !== "string" || !PACK_ID_RE.test(emotes.defaultPackId)) {
+    return "Pack d’émojis par défaut invalide (3–64 caractères minuscules, chiffres ou « _ », ex. pack_quartier).";
+  }
 
-  if (!source.hype || typeof source.hype !== "object" || Array.isArray(source.hype)) return false;
+  if (!source.hype || typeof source.hype !== "object" || Array.isArray(source.hype)) return "Section Hype manquante.";
   const hype = source.hype as Record<string, unknown>;
-  if (!isIntIn(hype.overdriveAt, TABLE_EXPERIENCE_LIMITS.hypeOverdriveAt.min, TABLE_EXPERIENCE_LIMITS.hypeOverdriveAt.max)) return false;
-  if (!isIntIn(hype.decayPerSec, TABLE_EXPERIENCE_LIMITS.hypeDecayPerSec.min, TABLE_EXPERIENCE_LIMITS.hypeDecayPerSec.max)) return false;
+  if (!isIntIn(hype.overdriveAt, TABLE_EXPERIENCE_LIMITS.hypeOverdriveAt.min, TABLE_EXPERIENCE_LIMITS.hypeOverdriveAt.max)) {
+    return `Seuil Overdrive Hype : entre ${TABLE_EXPERIENCE_LIMITS.hypeOverdriveAt.min} et ${TABLE_EXPERIENCE_LIMITS.hypeOverdriveAt.max} %.`;
+  }
+  if (!isIntIn(hype.decayPerSec, TABLE_EXPERIENCE_LIMITS.hypeDecayPerSec.min, TABLE_EXPERIENCE_LIMITS.hypeDecayPerSec.max)) {
+    return `Refroidissement Hype : entre ${TABLE_EXPERIENCE_LIMITS.hypeDecayPerSec.min} et ${TABLE_EXPERIENCE_LIMITS.hypeDecayPerSec.max} par seconde.`;
+  }
 
-  return true;
+  return null;
+}
+
+/** Validation stricte côté serveur et avant enregistrement admin. */
+export function validateTableExperienceConfig(raw: unknown): boolean {
+  return getTableExperienceValidationError(raw) === null;
 }
 
 /** Applique un des 10 préréglages d’itération en conservant les testeurs, le chat et les bornes. */

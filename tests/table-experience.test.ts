@@ -7,6 +7,7 @@ import {
   TABLE_FEATURE_IDS,
   applyTableExperiencePreset,
   getEmotesForPack,
+  getTableExperienceValidationError,
   isAllowedReactionEmoji,
   normalizeTableExperienceConfig,
   resolveTableFeatures,
@@ -168,6 +169,13 @@ describe("expérience de table (config modulaire)", () => {
       ...DEFAULT_TABLE_EXPERIENCE_CONFIG,
       hype: { ...DEFAULT_TABLE_EXPERIENCE_CONFIG.hype, overdriveAt: 15 },
     })).toBe(false);
+    expect(getTableExperienceValidationError(DEFAULT_TABLE_EXPERIENCE_CONFIG)).toBeNull();
+    expect(
+      getTableExperienceValidationError({
+        ...DEFAULT_TABLE_EXPERIENCE_CONFIG,
+        emotes: { ...DEFAULT_TABLE_EXPERIENCE_CONFIG.emotes, defaultPackId: "BAD PACK!" },
+      }),
+    ).toContain("Pack d’émojis");
   });
 
   it("valide la liste blanche des émojis autorisés et résout les packs", () => {

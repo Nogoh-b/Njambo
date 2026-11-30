@@ -1,20 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice">
   <defs>
-    <radialGradient id="ecBg" cx="50%" cy="50%" r="64%">
-      <stop offset="0%" stop-color="#174139"/>
-      <stop offset="58%" stop-color="#0d2623"/>
-      <stop offset="100%" stop-color="#061211"/>
+    <radialGradient id="ecBg" cx="50%" cy="48%" r="65%">
+      <stop offset="0%" stop-color="#2a323d"/>
+      <stop offset="52%" stop-color="#151a22"/>
+      <stop offset="100%" stop-color="#080a0e"/>
     </radialGradient>
-    <linearGradient id="ecFrame" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#303b3d"/>
-      <stop offset="50%" stop-color="#181f21"/>
-      <stop offset="100%" stop-color="#0b0f10"/>
-    </linearGradient>
+    <pattern id="carbon" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 12 L12 0 L24 12 L12 24 Z" fill="none" stroke="#ffffff" stroke-opacity="0.045" stroke-width="1"/>
+      <path d="M0 0 L12 12 L24 0" fill="none" stroke="#1de4be" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="ecGlow" cx="50%" cy="48%" r="44%">
+      <stop offset="0%" stop-color="#1de4be" stop-opacity="0.16"/>
+      <stop offset="65%" stop-color="#ffcf40" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="1200" height="760" fill="url(#ecFrame)"/>
-  <rect x="26" y="26" width="1148" height="708" rx="354" fill="url(#ecBg)" stroke="#ffcf40" stroke-width="4" stroke-opacity="0.78"/>
-  <rect x="46" y="46" width="1108" height="668" rx="334" fill="none" stroke="#1de4be" stroke-width="1.5" stroke-opacity="0.34"/>
-  <line x1="160" y1="380" x2="1040" y2="380" stroke="#1de4be" stroke-width="1" stroke-dasharray="8 8" stroke-opacity="0.16"/>
-  <line x1="600" y1="110" x2="600" y2="650" stroke="#1de4be" stroke-width="1" stroke-dasharray="8 8" stroke-opacity="0.16"/>
-  <circle cx="600" cy="380" r="165" fill="none" stroke="#ffcf40" stroke-width="1.5" stroke-opacity="0.22"/>
+  <rect width="1200" height="760" fill="url(#ecBg)"/>
+  <rect width="1200" height="760" fill="url(#carbon)"/>
+  <rect width="1200" height="760" fill="url(#ecGlow)"/>
+  <line x1="120" y1="380" x2="1080" y2="380" stroke="#1de4be" stroke-width="1.5" stroke-dasharray="10 8" stroke-opacity="0.24"/>
+  <line x1="600" y1="80" x2="600" y2="680" stroke="#1de4be" stroke-width="1.5" stroke-dasharray="10 8" stroke-opacity="0.24"/>
+  <circle cx="600" cy="380" r="220" fill="none" stroke="#1de4be" stroke-width="1.5" stroke-dasharray="14 10" stroke-opacity="0.28"/>
+  <circle cx="600" cy="380" r="158" fill="none" stroke="#ffcf40" stroke-width="2" stroke-opacity="0.42"/>
+  <circle cx="600" cy="380" r="96" fill="none" stroke="#1de4be" stroke-width="1.2" stroke-opacity="0.28"/>
+  <polygon points="600,256 622,358 724,380 622,402 600,504 578,402 476,380 578,358" fill="none" stroke="#ffcf40" stroke-width="1.4" stroke-opacity="0.26"/>
 </svg>

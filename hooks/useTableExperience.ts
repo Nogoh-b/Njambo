@@ -88,6 +88,27 @@ function getServerSnapshot(): TableExperienceSnapshot {
   return INITIAL_SNAPSHOT;
 }
 
+export function applyTableExperienceSnapshot(raw: unknown): void {
+  emit({
+    config: normalizeTableExperienceConfig(raw),
+    loading: false,
+    error: false,
+  });
+}
+
+export function retryTableExperienceSubscription(): void {
+  if (unsubscribeFirestore) {
+    unsubscribeFirestore();
+    unsubscribeFirestore = null;
+  }
+  emit({
+    config: currentSnapshot.config,
+    loading: true,
+    error: false,
+  });
+  ensureSubscribed();
+}
+
 export function useTableExperience(): TableExperienceSnapshot {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }

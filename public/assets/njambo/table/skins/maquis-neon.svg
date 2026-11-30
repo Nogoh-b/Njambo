@@ -1,29 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice">
   <defs>
-    <radialGradient id="mnBg" cx="50%" cy="48%" r="62%">
-      <stop offset="0%" stop-color="#203c7a"/>
-      <stop offset="56%" stop-color="#101d44"/>
-      <stop offset="100%" stop-color="#060b1f"/>
+    <radialGradient id="mnBg" cx="50%" cy="46%" r="66%">
+      <stop offset="0%" stop-color="#294899"/>
+      <stop offset="50%" stop-color="#14235c"/>
+      <stop offset="100%" stop-color="#070c26"/>
     </radialGradient>
-    <linearGradient id="mnRail" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#2e2763"/>
-      <stop offset="50%" stop-color="#141132"/>
-      <stop offset="100%" stop-color="#0a081c"/>
-    </linearGradient>
+    <pattern id="mnGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <circle cx="20" cy="20" r="1.2" fill="#78ffdf" fill-opacity="0.14"/>
+    </pattern>
     <radialGradient id="mnSpot" cx="50%" cy="45%" r="48%">
-      <stop offset="0%" stop-color="#1de4be" stop-opacity="0.22"/>
-      <stop offset="65%" stop-color="#ffaa38" stop-opacity="0.06"/>
+      <stop offset="0%" stop-color="#1de4be" stop-opacity="0.28"/>
+      <stop offset="55%" stop-color="#ffaa38" stop-opacity="0.1"/>
       <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect width="1200" height="760" fill="url(#mnRail)"/>
-  <rect x="28" y="28" width="1144" height="704" rx="352" fill="url(#mnBg)" stroke="#1de4be" stroke-width="5" stroke-opacity="0.72"/>
-  <rect x="48" y="48" width="1104" height="664" rx="332" fill="none" stroke="#ffaa38" stroke-width="2.5" stroke-dasharray="14 10" stroke-opacity="0.5"/>
-  <rect x="68" y="68" width="1064" height="624" rx="312" fill="none" stroke="#1de4be" stroke-width="1.5" stroke-opacity="0.26"/>
-  <circle cx="600" cy="380" r="195" fill="none" stroke="#1de4be" stroke-width="2.5" stroke-dasharray="18 12" stroke-opacity="0.32"/>
-  <circle cx="600" cy="380" r="130" fill="none" stroke="#ffaa38" stroke-width="2" stroke-opacity="0.26"/>
-  <g transform="translate(600 380)" fill="none" stroke="#78ffdf" stroke-width="1.5" stroke-opacity="0.22">
-    <polygon points="0,-118 28,-28 118,0 28,28 0,118 -28,28 -118,0 -28,-28"/>
+  <rect width="1200" height="760" fill="url(#mnBg)"/>
+  <rect width="1200" height="760" fill="url(#mnGrid)"/>
+  <rect width="1200" height="760" fill="url(#mnSpot)"/>
+  <circle cx="600" cy="380" r="235" fill="none" stroke="#1de4be" stroke-width="2.5" stroke-dasharray="18 12" stroke-opacity="0.42"/>
+  <circle cx="600" cy="380" r="165" fill="none" stroke="#ffaa38" stroke-width="2" stroke-opacity="0.44"/>
+  <circle cx="600" cy="380" r="105" fill="none" stroke="#78ffdf" stroke-width="1.5" stroke-opacity="0.34"/>
+  <g transform="translate(600 380)" fill="none" stroke="#78ffdf" stroke-width="1.8" stroke-opacity="0.32">
+    <polygon points="0,-148 34,-34 148,0 34,34 0,148 -34,34 -148,0 -34,-34"/>
+    <polygon points="0,-106 24,-24 106,0 24,24 0,106 -24,24 -106,0 -24,-24" transform="rotate(45)" stroke="#ffaa38" stroke-opacity="0.32"/>
   </g>
-  <rect x="28" y="28" width="1144" height="704" rx="352" fill="url(#mnSpot)"/>
 </svg>

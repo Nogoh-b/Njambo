@@ -2739,8 +2739,17 @@ export function TableScreen({
         charged: options?.charged,
         ricochet: options?.ricochet,
       });
+    } else if (!isOnline && typeof target === "number" && target > 0 && tableExp.emoteThrow) {
+      // En partie solo contre l'IA, le bot visé réplique pour permettre de tester Riposte, Parade et Collisions.
+      const replies = ["🌶️", "😂", "🔥", "🥁", "👏", "🍅"];
+      const replyEmoji = replies[Math.floor(Math.random() * replies.length)] ?? "🔥";
+      const timer = setTimeout(() => {
+        if (pausedRef.current) return;
+        launchTableEmote(target, 0, replyEmoji, { ricochet: tableExp.ricochet && Math.random() < 0.25 });
+      }, 850);
+      rafaleTimersRef.current.push(timer);
     }
-  }, [isOnline, roomId, myUid, targetUidFor, launchTableEmote, pushReactionBubble, bumpEmoteCombo, bumpHype]);
+  }, [isOnline, roomId, myUid, targetUidFor, launchTableEmote, pushReactionBubble, bumpEmoteCombo, bumpHype, tableExp.emoteThrow, tableExp.ricochet]);
 
   const activeEmotePack = useMemo(
     () =>

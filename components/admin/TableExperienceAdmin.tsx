@@ -10,8 +10,8 @@ import {
   TABLE_FEATURE_IDS,
   TABLE_FEATURE_META,
   applyTableExperiencePreset,
+  getTableExperienceValidationError,
   resolveTableFeatures,
-  validateTableExperienceConfig,
   type TableExperienceConfig,
   type TableExperienceMode,
   type TableExperienceMotion,
@@ -20,11 +20,17 @@ import {
   type TableFeatureId,
   type TableFeatureRule,
 } from "@/domain/tableExperience";
+import { BUILTIN_TABLE_SKINS, type BuiltinTableCosmeticAsset } from "@/config/tableCosmeticAssets";
 import { useAuth } from "@/contexts/AuthContext";
-import { useTableExperience } from "@/hooks/useTableExperience";
+import { useDefaultCosmetics } from "@/hooks/useDefaultCosmetics";
+import {
+  applyTableExperienceSnapshot,
+  retryTableExperienceSubscription,
+  useTableExperience,
+} from "@/hooks/useTableExperience";
 import { backendCallable } from "@/lib/backendCallable";
 import { generateSecureId } from "@/lib/cryptoUtils";
-import { adminErrorText } from "./adminApi";
+import { adminApi, adminErrorText } from "./adminApi";
 import styles from "./AdminConsole.module.css";
 
 const MODE_LABELS: Record<TableExperienceMode, string> = {
@@ -65,15 +71,17 @@ function parsePhrases(raw: string): string[] {
 export function TableExperienceAdmin() {
   const { user } = useAuth();
   const { config, loading, error } = useTableExperience();
+  const { defaults: defaultCosmetics, defaultTableSkinUrl } = useDefaultCosmetics();
   const [draft, setDraft] = useState<TableExperienceConfig | null>(null);
   const [testerText, setTesterText] = useState<string | null>(null);
   const [phrasesText, setPhrasesText] = useState<string | null>(null);
   const [groupFilter, setGroupFilter] = useState<TableFeatureGroup | "all">("all");
   const [busy, setBusy] = useState(false);
+  const [skinBusy, setSkinBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   // Simulateur en direct pour vérifier ce qu'un joueur précis verra
-  const [simMode, setSimMode] = useState<TableExperienceMode>("online");
+  const [simMode, setSimMode] = useState<TableExperienceMode>("bot");
   const [simMotion, setSimMotion] = useState<TableExperienceMotionInput>("full");
   const [simUid, setSimUid] = useState<string>("");
   const [simSocial, setSimSocial] = useState(true);
@@ -87,6 +95,11 @@ export function TableExperienceAdmin() {
     [value.features],
   );
 
+  const enabledMissingBotCount = useMemo(
+    () => TABLE_FEATURE_IDS.filter((id) => value.features[id].enabled && !value.features[id].modes.includes("bot")).length,
+    [value.features],
+  );
+
   const filteredIds = useMemo(
     () =>
       groupFilter === "all"
@@ -95,7 +108,8 @@ export function TableExperienceAdmin() {
     [groupFilter],
   );
 
-  const isValid = useMemo(() => validateTableExperienceConfig(value), [value]);
+  const validationError = useMemo(() => getTableExperienceValidationError(value), [value]);
+  const isValid = validationError === null;
 
   const simResolved = useMemo(
     () =>
@@ -145,6 +159,53 @@ export function TableExperienceAdmin() {
     updateConfig({ ...value, features: nextFeatures });
   };
 
+  const setBotModeOnAll = (includeBot: boolean) => {
+    const nextFeatures = { ...value.features };
+    for (const id of TABLE_FEATURE_IDS) {
+      const rule = nextFeatures[id];
+      if (includeBot) {
+        nextFeatures[id] = {
+          ...rule,
+          modes: rule.modes.includes("bot") ? rule.modes : ["bot", ...rule.modes],
+        };
+      } else if (TABLE_FEATURE_META[id].social || id === "hypeMeter") {
+        nextFeatures[id] = {
+          ...rule,
+          modes: rule.modes.filter((mode) => mode !== "bot"),
+        };
+      }
+    }
+    updateConfig({ ...value, activePresetId: "custom", features: nextFeatures });
+  };
+
+  const setAllMinMotion = (minMotion: TableExperienceMotion) => {
+    const nextFeatures = { ...value.features };
+    for (const id of TABLE_FEATURE_IDS) {
+      nextFeatures[id] = { ...nextFeatures[id], minMotion };
+    }
+    updateConfig({ ...value, activePresetId: "custom", features: nextFeatures });
+  };
+
+  const selectQuickTableSkin = async (asset: BuiltinTableCosmeticAsset) => {
+    setSkinBusy(true);
+    setNotice(null);
+    try {
+      await adminApi.saveCosmeticDefaults({
+        cardBack: defaultCosmetics.cardBack ?? null,
+        handArc: defaultCosmetics.handArc ?? null,
+        tableSkin: asset.isCoreDefault ? null : { imageUrl: asset.imageUrl, name: asset.name },
+      });
+      setNotice({
+        kind: "ok",
+        text: `Plateau par défaut changé pour « ${asset.name} » (visible dès que « Plateaux texturés » est actif).`,
+      });
+    } catch (cause) {
+      setNotice({ kind: "error", text: adminErrorText(cause) });
+    } finally {
+      setSkinBusy(false);
+    }
+  };
+
   const addMyUidAsTester = () => {
     const myUid = user?.uid?.trim();
     if (!myUid) return;
@@ -165,8 +226,12 @@ export function TableExperienceAdmin() {
     setBusy(true);
     setNotice(null);
     try {
-      const call = backendCallable("saveTableExperienceConfig");
-      await call({ idempotencyKey: `table_exp_${generateSecureId(24)}`, config: value });
+      const call = backendCallable<
+        { idempotencyKey: string; config: TableExperienceConfig },
+        { config?: TableExperienceConfig }
+      >("saveTableExperienceConfig");
+      const res = await call({ idempotencyKey: `table_exp_${generateSecureId(24)}`, config: value });
+      applyTableExperienceSnapshot(res?.data?.config ?? value);
       setNotice({
         kind: "ok",
         text: value.masterEnabled
@@ -218,10 +283,23 @@ export function TableExperienceAdmin() {
         </div>
       )}
 
+      {!loading && !error && validationError && (
+        <div className={`${styles.notice} ${styles.error}`} role="alert">
+          Impossible d’enregistrer : {validationError}
+        </div>
+      )}
+
       {loading ? (
         <p>Chargement…</p>
       ) : error ? (
-        <p role="alert">Impossible de charger la configuration d’expérience de table. Réessaie après reconnexion.</p>
+        <div className={`${styles.notice} ${styles.error}`} role="alert">
+          <p style={{ margin: "0 0 8px" }}>
+            Impossible de charger la configuration d’expérience de table (serveur indisponible ou session expirée).
+          </p>
+          <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => retryTableExperienceSubscription()}>
+            Réessayer
+          </button>
+        </div>
       ) : (
         <>
           {/* ── 1. Interrupteur général d'urgence ── */}
@@ -251,6 +329,96 @@ export function TableExperienceAdmin() {
                   Tout couper
                 </button>
               </div>
+            </div>
+
+            {value.masterEnabled && enabledMissingBotCount > 0 && (
+              <div
+                className={styles.row}
+                style={{
+                  marginTop: 12,
+                  padding: "9px 12px",
+                  borderRadius: 10,
+                  background: "#f2bb4514",
+                  border: "1px solid #f2bb4555",
+                  justifyContent: "space-between",
+                }}
+              >
+                <span style={{ fontSize: 12.5, color: "#ffe7a8" }}>
+                  <strong>Note test solo IA :</strong> {enabledMissingBotCount} fonction(s) cochée(s) (chat, émojis, Hype…) sont réservées au multijoueur. Active le mode <strong>IA</strong> pour les voir dans « Contre l’IA ».
+                </span>
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.small} ${styles.primary}`}
+                  onClick={() => setBotModeOnAll(true)}
+                >
+                  + Activer aussi contre l’IA (solo)
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* ── 1 bis. Plateau de table par défaut (accès rapide) ── */}
+          <section className={styles.panel}>
+            <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 10 }}>
+              <div>
+                <h2 style={{ marginBottom: 4 }}>Plateau de table par défaut</h2>
+                <p className={styles.hint} style={{ margin: 0 }}>
+                  Appliqué immédiatement à la table dès que « Plateaux texturés » est activé (modifie le même réglage que Cosmétiques).
+                </p>
+              </div>
+              {!value.features.skinTextures.enabled && (
+                <button
+                  type="button"
+                  className={`${styles.btn} ${styles.small}`}
+                  onClick={() => updateFeature("skinTextures", { enabled: true })}
+                >
+                  Activer « Plateaux texturés »
+                </button>
+              )}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
+              {BUILTIN_TABLE_SKINS.map((asset) => {
+                const isActive = asset.isCoreDefault
+                  ? !defaultCosmetics.tableSkin?.imageUrl
+                  : defaultTableSkinUrl === asset.imageUrl;
+                return (
+                  <button
+                    key={asset.id}
+                    type="button"
+                    disabled={skinBusy}
+                    aria-pressed={isActive}
+                    onClick={() => void selectQuickTableSkin(asset)}
+                    className={styles.stageCard}
+                    style={{
+                      marginTop: 0,
+                      padding: 8,
+                      textAlign: "left",
+                      cursor: skinBusy ? "wait" : "pointer",
+                      borderColor: isActive ? "var(--gold)" : undefined,
+                      background: isActive ? "#f2bb4518" : undefined,
+                    }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={asset.imageUrl}
+                      alt={asset.name}
+                      style={{
+                        width: "100%",
+                        aspectRatio: "16 / 10",
+                        objectFit: "cover",
+                        borderRadius: 6,
+                        display: "block",
+                        marginBottom: 6,
+                        border: "1px solid rgba(255,214,96,0.28)",
+                      }}
+                    />
+                    <strong style={{ display: "block", fontSize: 12, color: isActive ? "var(--gold)" : "var(--ink)" }}>
+                      {asset.name}
+                    </strong>
+                    <small className={styles.hint}>{isActive ? "Actif maintenant" : "Cliquer pour appliquer"}</small>
+                  </button>
+                );
+              })}
             </div>
           </section>
 
@@ -322,6 +490,15 @@ export function TableExperienceAdmin() {
                   </button>
                   <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => setAllRollout(100)}>
                     Mettre tout à 100 %
+                  </button>
+                  <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => setBotModeOnAll(true)}>
+                    + Activer contre l’IA (solo)
+                  </button>
+                  <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => setBotModeOnAll(false)}>
+                    Multijoueur seul (sans IA)
+                  </button>
+                  <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => setAllMinMotion("lite")}>
+                    Compatible Lite (tous écrans)
                   </button>
                 </div>
               </div>
@@ -643,9 +820,9 @@ export function TableExperienceAdmin() {
             >
               {busy ? "Enregistrement…" : "Enregistrer"}
             </button>
-            {!isValid && (
+            {validationError && (
               <span className={styles.fieldError}>
-                Un champ dépasse ses bornes (vérifie les phrases rapides, le pack par défaut ou les UIDs testeurs).
+                {validationError}
               </span>
             )}
           </div>
