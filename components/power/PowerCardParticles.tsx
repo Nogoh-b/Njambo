@@ -168,6 +168,58 @@ function drawStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number
   ctx.restore();
 }
 
+const GLOW_SPRITE_SIZE = 32;
+const glowSpriteCache = new Map<string, HTMLCanvasElement>();
+
+/** Pré-rend un halo radial sur un micro-canvas 32×32 mis en cache (0 allocation de gradient par frame). */
+function getGlowSprite(inner: string, mid: string, outer: string, midStop: number): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const key = `${inner}|${mid}|${outer}|${midStop}`;
+  const cached = glowSpriteCache.get(key);
+  if (cached) return cached;
+  const sprite = document.createElement("canvas");
+  sprite.width = GLOW_SPRITE_SIZE;
+  sprite.height = GLOW_SPRITE_SIZE;
+  const sctx = sprite.getContext("2d");
+  if (!sctx) return null;
+  const half = GLOW_SPRITE_SIZE / 2;
+  const grad = sctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, inner);
+  grad.addColorStop(midStop, mid);
+  grad.addColorStop(1, outer);
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, GLOW_SPRITE_SIZE, GLOW_SPRITE_SIZE);
+  if (glowSpriteCache.size > 64) {
+    const oldest = glowSpriteCache.keys().next().value;
+    if (oldest !== undefined) glowSpriteCache.delete(oldest);
+  }
+  glowSpriteCache.set(key, sprite);
+  return sprite;
+}
+
+function drawGlow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  alpha: number,
+  inner: string,
+  mid: string,
+  outer: string,
+  midStop: number,
+) {
+  const sprite = getGlowSprite(inner, mid, outer, midStop);
+  ctx.globalAlpha = alpha;
+  if (sprite) {
+    ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+    return;
+  }
+  ctx.fillStyle = mid;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 export const PowerCardParticles = memo(function PowerCardParticles({
   border,
   category,
@@ -191,6 +243,8 @@ export const PowerCardParticles = memo(function PowerCardParticles({
     const motionHost = canvas.closest?.("[data-motion-level]") as HTMLElement | null;
     const motionLevel = motionHost?.dataset.motionLevel;
     if (motionLevel === "off") return;
+    // Sur profil Performance (lite), ne pas animer de canvas sur les micro-vignettes compactes (36 px).
+    if (motionLevel === "lite" && compact) return;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -220,6 +274,26 @@ export const PowerCardParticles = memo(function PowerCardParticles({
     let lastW = 0;
     let lastH = 0;
     let visible = true;
+    const minStepSec = compact || motionLevel === "lite" ? 1 / 30 : 0;
+    let accDt = 0;
+
+    const syncSize = (nextW?: number, nextH?: number) => {
+      const w = Math.round(nextW ?? canvas.clientWidth);
+      const h = Math.round(nextH ?? canvas.clientHeight);
+      if (w < 16 || h < 16) {
+        lastW = 0;
+        lastH = 0;
+        return;
+      }
+      if (w === lastW && h === lastH) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, compact || motionLevel === "lite" ? 1.5 : 2);
+      lastW = w;
+      lastH = h;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    syncSize();
 
     const spawnOne = (w: number, h: number): Particle => {
       const pt = spawnBorderPoint(w, h, pad);
@@ -404,21 +478,17 @@ export const PowerCardParticles = memo(function PowerCardParticles({
     };
 
     const runner: Runner = {
-      step(dt, time) {
+      step(rawDt, time) {
         if (!visible) return;
-        const rect = canvas.getBoundingClientRect();
-        const w = Math.round(rect.width);
-        const h = Math.round(rect.height);
-        if (w < 16 || h < 16) return;
-
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        if (w !== lastW || h !== lastH) {
-          lastW = w;
-          lastH = h;
-          canvas.width = Math.round(w * dpr);
-          canvas.height = Math.round(h * dpr);
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (minStepSec > 0) {
+          accDt += rawDt;
+          if (accDt < minStepSec) return;
         }
+        const dt = minStepSec > 0 ? Math.min(0.08, accDt) : rawDt;
+        accDt = 0;
+        const w = lastW;
+        const h = lastH;
+        if (w < 16 || h < 16) return;
 
         ctx.clearRect(0, 0, w, h);
         while (particles.length < count) particles.push(spawnOne(w, h));
@@ -454,15 +524,7 @@ export const PowerCardParticles = memo(function PowerCardParticles({
             p.x += (p.vx + Math.sin(time * 4.8 + p.phase) * 14) * dt;
             p.y += p.vy * dt;
             const r = p.size * 2.5;
-            const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-            grad.addColorStop(0, "#fff8d6");
-            grad.addColorStop(0.42, pal.secondary);
-            grad.addColorStop(1, "rgba(255, 60, 20, 0)");
-            ctx.globalAlpha = alpha * 0.94;
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-            ctx.fill();
+            drawGlow(ctx, p.x, p.y, r, alpha * 0.94, "#fff8d6", pal.secondary, "rgba(255, 60, 20, 0)", 0.42);
           } else if (border === "prisme") {
             p.x += p.vx * dt;
             p.y += p.vy * dt;
@@ -489,28 +551,12 @@ export const PowerCardParticles = memo(function PowerCardParticles({
             const px = pos.x + Math.cos(time * 3 + p.phase) * (p.offset ?? 0) * 0.5;
             const py = pos.y + Math.sin(time * 3 + p.phase) * (p.offset ?? 0) * 0.5;
             const r = p.size * 3.1;
-            const grad = ctx.createRadialGradient(px, py, 0, px, py, r);
-            grad.addColorStop(0, "#ffffff");
-            grad.addColorStop(0.4, i % 2 === 0 ? pal.secondary : rar.metal);
-            grad.addColorStop(1, "rgba(0, 0, 0, 0)");
-            ctx.globalAlpha = alpha * 0.88;
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(px, py, r, 0, Math.PI * 2);
-            ctx.fill();
+            drawGlow(ctx, px, py, r, alpha * 0.88, "#ffffff", i % 2 === 0 ? pal.secondary : rar.metal, "rgba(0, 0, 0, 0)", 0.4);
           } else if (border === "relique") {
             p.x += (p.vx + Math.sin(time * 1.8 + p.phase) * 9) * dt;
             p.y += p.vy * dt;
             const r = p.size * 2.1;
-            const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-            grad.addColorStop(0, "#e9fff6");
-            grad.addColorStop(0.45, i % 3 === 0 ? "#ffd966" : "#32e8b5");
-            grad.addColorStop(1, "rgba(50, 232, 181, 0)");
-            ctx.globalAlpha = alpha * 0.72;
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-            ctx.fill();
+            drawGlow(ctx, p.x, p.y, r, alpha * 0.72, "#e9fff6", i % 3 === 0 ? "#ffd966" : "#32e8b5", "rgba(50, 232, 181, 0)", 0.45);
           } else if (border === "monolithe") {
             if (p.corner !== undefined) {
               p.y += p.vy * dt;
@@ -525,15 +571,7 @@ export const PowerCardParticles = memo(function PowerCardParticles({
                 drawStar(ctx, px, py, p.size, i % 2 === 0 ? rar.metalBright : pal.secondary, alpha * 0.92);
               } else {
                 const r = p.size * 2.3;
-                const grad = ctx.createRadialGradient(px, py, 0, px, py, r);
-                grad.addColorStop(0, "#ffffff");
-                grad.addColorStop(0.45, i % 2 === 0 ? rar.metal : pal.primary);
-                grad.addColorStop(1, "rgba(0, 0, 0, 0)");
-                ctx.globalAlpha = alpha * 0.85;
-                ctx.fillStyle = grad;
-                ctx.beginPath();
-                ctx.arc(px, py, r, 0, Math.PI * 2);
-                ctx.fill();
+                drawGlow(ctx, px, py, r, alpha * 0.85, "#ffffff", i % 2 === 0 ? rar.metal : pal.primary, "rgba(0, 0, 0, 0)", 0.45);
               }
             }
           } else if (border === "solaire") {
@@ -594,15 +632,7 @@ export const PowerCardParticles = memo(function PowerCardParticles({
               drawStar(ctx, px, py, p.size * 0.9, rar.metalBright, alpha * 0.92);
             } else {
               const r = p.size * 2.6;
-              const grad = ctx.createRadialGradient(px, py, 0, px, py, r);
-              grad.addColorStop(0, "#ffffff");
-              grad.addColorStop(0.38, i % 2 === 0 ? pal.primary : rar.metal);
-              grad.addColorStop(1, "rgba(0, 0, 0, 0)");
-              ctx.globalAlpha = alpha * 0.76;
-              ctx.fillStyle = grad;
-              ctx.beginPath();
-              ctx.arc(px, py, r, 0, Math.PI * 2);
-              ctx.fill();
+              drawGlow(ctx, px, py, r, alpha * 0.76, "#ffffff", i % 2 === 0 ? pal.primary : rar.metal, "rgba(0, 0, 0, 0)", 0.38);
             }
           } else {
             /* foudre */
@@ -658,13 +688,30 @@ export const PowerCardParticles = memo(function PowerCardParticles({
       },
     };
 
+    let resizeObserver: ResizeObserver | null = null;
+    const onWindowResize = () => syncSize();
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (entry) syncSize(entry.contentRect.width, entry.contentRect.height);
+        else syncSize();
+      });
+      resizeObserver.observe(canvas);
+    } else {
+      window.addEventListener("resize", onWindowResize, { passive: true });
+    }
+
     let observer: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== "undefined") {
       observer = new IntersectionObserver(
         (entries) => {
           visible = entries.some((entry) => entry.isIntersecting);
-          if (visible) registerRunner(runner);
-          else unregisterRunner(runner);
+          if (visible) {
+            if (lastW < 16 || lastH < 16) syncSize();
+            registerRunner(runner);
+          } else {
+            unregisterRunner(runner);
+          }
         },
         { rootMargin: "40px" },
       );
@@ -674,6 +721,8 @@ export const PowerCardParticles = memo(function PowerCardParticles({
     registerRunner(runner);
 
     return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", onWindowResize);
       observer?.disconnect();
       unregisterRunner(runner);
       ctx.clearRect(0, 0, canvas.width, canvas.height);

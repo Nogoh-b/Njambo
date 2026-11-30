@@ -118,6 +118,8 @@ export const Fan = memo(function Fan({
   const motifTimers = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const cardsRef = useRef(cards);
   cardsRef.current = cards;
+  const roomRef = useRef(room);
+  roomRef.current = room;
   const later = (ms: number, fn: () => void) => { motifTimers.current.push(setTimeout(fn, ms)); };
   const idsOf = (idxs: number[]) => idxs.map((i) => cardsRef.current[i]?.id).filter((id): id is string => !!id);
   useEffect(() => () => motifTimers.current.forEach(clearTimeout), []);
@@ -130,6 +132,18 @@ export const Fan = memo(function Fan({
     setCollapsed((current) => (current.ids.size ? { ids: new Set(), ms: 0 } : current));
     setHiddenIndexes((current) => (current.size ? new Set() : current));
   }, [handKey]);
+
+  const computePoseOf = (cardIdx: number, count?: number) => {
+    const root = rootRef.current;
+    if (!root) return null;
+    const n = count ?? cardsRef.current.length;
+    const scale = elementScale(root, seatAngle);
+    // Disposition actuelle : une carte jouable est soulevée ; ailleurs, soulèvement au repos.
+    const current = n === cardsRef.current.length;
+    const lift = (index: number, total: number) =>
+      (current && faceUp && legal?.includes(index) ? -w * 0.24 : fanRestLift(index, total)) * scale;
+    return fanPose({ center: elementCenter(root), axis: seatAngle, cardWidth: w * scale, step: (w / 2) * scale, rotStep: 8, face: faceUp ? 0 : 180, lift }, cardIdx, n);
+  };
 
   const cardRect = useCallback((cardIdx: number): DOMRect | null => {
     const children = rootRef.current?.children;
@@ -152,8 +166,16 @@ export const Fan = memo(function Fan({
       }, durationMs);
     },
     setHiddenCard: (cardIdx: number | null) =>
-      setHiddenIndexes(cardIdx == null ? new Set() : new Set([cardIdx])),
-    setHiddenCards: (cardIdxs: number[]) => setHiddenIndexes(new Set(cardIdxs)),
+      setHiddenIndexes((current) => {
+        if (cardIdx == null) return current.size ? new Set() : current;
+        if (current.size === 1 && current.has(cardIdx)) return current;
+        return new Set([cardIdx]);
+      }),
+    setHiddenCards: (cardIdxs: number[]) =>
+      setHiddenIndexes((current) => {
+        if (cardIdxs.length === 0 && current.size === 0) return current;
+        return new Set(cardIdxs);
+      }),
     beginSelection: (filter: HandSelection["filter"], onPick: HandSelection["onPick"]) => {
       const sel: HandSelection = { filter, onPick };
       selectionRef.current = sel;
@@ -168,20 +190,30 @@ export const Fan = memo(function Fan({
     cardCount: () => cardsRef.current.length,
     getCardSlot: (cardIdx: number) => {
       const root = rootRef.current;
-      const el = root?.children[cardIdx] as HTMLElement | undefined;
-      if (!root || !el) return null;
+      if (!root) return null;
+      const el = root.children[cardIdx] as HTMLElement | undefined;
+      if (!el) {
+        const pose = computePoseOf(cardIdx, cardsRef.current.length + roomRef.current.count);
+        return pose ? { x: pose.x, y: pose.y, width: pose.width, rotate: pose.rotate } : null;
+      }
       const box = el.getBoundingClientRect();
       const rootBox = root.getBoundingClientRect();
       // Échelle des ancêtres (sièges à 0°, 90°, 180° ou 270° : l'aire est conservée).
       const scale = Math.sqrt((rootBox.width * rootBox.height) / Math.max(1, root.offsetWidth * root.offsetHeight));
-      const total = root.children.length;
+      const total = root.children.length + roomRef.current.count;
       return { x: box.left + box.width / 2, y: box.top + box.height / 2, width: el.offsetWidth * scale, rotate: seatAngle + (cardIdx - (total - 1) / 2) * 8 };
     },
     collapseCards: (cardIdxs: number[], durationMs: number) => {
       const ids = idsOf(cardIdxs);
+      if (ids.length === 0) return;
       setCollapsed((current) => ({ ids: new Set([...current.ids, ...ids]), ms: durationMs }));
       // Filet de sécurité si l'état de la main n'arrive jamais.
-      later(6000, () => setCollapsed((current) => ({ ids: new Set([...current.ids].filter((id) => !ids.includes(id))), ms: current.ms })));
+      later(6000, () =>
+        setCollapsed((current) => {
+          if (!ids.some((id) => current.ids.has(id))) return current;
+          return { ids: new Set([...current.ids].filter((id) => !ids.includes(id))), ms: current.ms };
+        }),
+      );
     },
     makeRoom: (count: number, durationMs: number) => {
       setRoom({ count, ms: durationMs });
@@ -193,21 +225,38 @@ export const Fan = memo(function Fan({
     },
     hideCardsFor: (cardIdxs: number[], durationMs: number) => {
       const ids = idsOf(cardIdxs);
+      if (ids.length === 0) return;
       setTempHidden((current) => new Set([...current, ...ids]));
-      later(durationMs, () => setTempHidden((current) => new Set([...current].filter((id) => !ids.includes(id)))));
+      later(durationMs, () =>
+        setTempHidden((current) => {
+          if (!ids.some((id) => current.has(id))) return current;
+          return new Set([...current].filter((id) => !ids.includes(id)));
+        }),
+      );
+    },
+    hideCardsUntil: (entries: Array<{ index: number; durationMs: number }>) => {
+      const items = entries
+        .map(({ index, durationMs }) => ({ id: cardsRef.current[index]?.id, durationMs }))
+        .filter((item): item is { id: string; durationMs: number } => Boolean(item.id));
+      if (items.length === 0) return;
+      setTempHidden((current) => {
+        const next = new Set(current);
+        for (const item of items) next.add(item.id);
+        return next;
+      });
+      for (const { id, durationMs } of items) {
+        later(durationMs, () =>
+          setTempHidden((current) => {
+            if (!current.has(id)) return current;
+            const next = new Set(current);
+            next.delete(id);
+            return next;
+          }),
+        );
+      }
     },
     // Animation V2 : même calcul que le rendu ci-dessous (écart de w/2, rotation de 8° par carte, soulèvement).
-    poseOf: (cardIdx: number, count?: number) => {
-      const root = rootRef.current;
-      if (!root) return null;
-      const n = count ?? cardsRef.current.length;
-      const scale = elementScale(root, seatAngle);
-      // Disposition actuelle : une carte jouable est soulevée ; ailleurs, soulèvement au repos.
-      const current = n === cardsRef.current.length;
-      const lift = (index: number, total: number) =>
-        (current && faceUp && legal?.includes(index) ? -w * 0.24 : fanRestLift(index, total)) * scale;
-      return fanPose({ center: elementCenter(root), axis: seatAngle, cardWidth: w * scale, step: (w / 2) * scale, rotStep: 8, face: faceUp ? 0 : 180, lift }, cardIdx, n);
-    },
+    poseOf: computePoseOf,
   });
 
   /* Mesure exacte (avant le 1er paint de la donne) du vecteur pioche → chaque
@@ -240,7 +289,7 @@ export const Fan = memo(function Fan({
     const rot = shortestAngleDelta(0, aim - seatAngle);
     const startRot = rot > 90 ? rot - 180 : rot <= -90 ? rot + 180 : rot;
 
-    const origins: DealOrigin[] = cards.map((_, ci) => {
+    const origins: DealOrigin[] = Array.from({ length: cards.length }, (_, ci) => {
       const child = root.children[ci] as HTMLElement | undefined;
       const box = child?.getBoundingClientRect() ?? rootRect;
       const wx = deckCx - (box.left + box.width / 2);
@@ -256,8 +305,11 @@ export const Fan = memo(function Fan({
   }, [dealing, cards.length, getDeckRect, seatAngle, w]);
 
   // Aligne immédiatement l'éventail sur les cartes restantes dès qu'une carte
-  // quitte la main (pendant son vol), avant même le retrait du focus.
+  // quitte la main (pendant son vol), 100 % GPU via `translate` (zéro reflow `margin-left`).
   const visibleCount = cards.reduce((acc, card) => acc + (collapsed.ids.has(card.id) ? 0 : 1), 0);
+  const totalSlots = visibleCount + room.count;
+  const isReflowing = collapsed.ids.size > 0 || room.count > 0;
+  const reflowDurationMs = collapsed.ids.size > 0 ? (collapsed.ms || 180) : (room.ms || 180);
   const c = (Math.max(1, visibleCount) - 1) / 2;
   let visibleCursor = 0;
   const oppRootClass = !faceUp
@@ -294,6 +346,7 @@ export const Fan = memo(function Fan({
             : undefined;
         const isCollapsed = collapsed.ids.has(card.id);
         const slotIdx = isCollapsed ? Math.min(visibleCursor, Math.max(0, visibleCount - 1)) : visibleCursor++;
+        const shiftX = isCollapsed ? 0 : ((slotIdx - ci) - (totalSlots - cards.length) / 2) * (w * 0.5);
         const oppCardClass = !faceUp
           ? activeTurn && !dealing
             ? [
@@ -324,10 +377,11 @@ export const Fan = memo(function Fan({
             dealDuration={dealFlightMs}
             dealOrigin={dealing ? (dealOrigins?.[ci] ?? null) : null}
             style={{
-              // Carte partie (modèle d'animation) : elle ne prend plus de place, l'éventail se resserre.
-              marginLeft: isCollapsed ? (ci === 0 ? -(w * 0.5) : -w) : ci === 0 ? 0 : -(w * 0.5),
-              visibility: hiddenIndexes.has(ci) || tempHidden.has(card.id) ? "hidden" : "visible",
-              transition: dealing ? undefined : `margin-left ${isCollapsed ? collapsed.ms : 180}ms cubic-bezier(.22,1,.36,1)`,
+              marginLeft: ci === 0 ? 0 : -(w * 0.5),
+              translate: shiftX !== 0 ? `${shiftX}px 0` : undefined,
+              visibility: isCollapsed || hiddenIndexes.has(ci) || tempHidden.has(card.id) ? "hidden" : "visible",
+              pointerEvents: isCollapsed ? "none" : undefined,
+              transition: !dealing && isReflowing ? `translate ${reflowDurationMs}ms cubic-bezier(.22,1,.36,1)` : undefined,
               ...(!faceUp ? { "--opp-idx": ci } : {}),
             } as CSSProperties}
             anim={
@@ -356,19 +410,6 @@ export const Fan = memo(function Fan({
           />
         );
       })}
-      {/* Places réservées aux cartes qui arrivent (modèle d'animation) : l'éventail s'écarte en douceur. */}
-      {Array.from({ length: room.count }, (_, j) => (
-        <div
-          key={`room-${j}`}
-          aria-hidden="true"
-          ref={(el) => {
-            if (!el || el.dataset.grown) return;
-            el.dataset.grown = "1";
-            el.animate([{ marginLeft: `${-w}px` }, { marginLeft: `${-w * 0.5}px` }], { duration: room.ms, easing: "cubic-bezier(.22,1,.36,1)" });
-          }}
-          style={{ flex: "0 0 auto", width: w, height: w * 1.45, marginLeft: -(w * 0.5), visibility: "hidden", pointerEvents: "none" }}
-        />
-      ))}
     </div>
   );
 });

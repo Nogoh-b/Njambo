@@ -55,6 +55,8 @@ export interface HandHandle {
   dimCards?(keepIdxs: number[], durationMs: number): void;
   /** Cache des cartes pendant durationMs, puis les réaffiche (animation sur place). */
   hideCardsFor?(cardIdxs: number[], durationMs: number): void;
+  /** Cache plusieurs cartes en un seul rendu, chacune avec sa propre durée de réapparition (distribution). */
+  hideCardsUntil?(entries: Array<{ index: number; durationMs: number }>): void;
   /* ── Animation V2 : facultatif ── */
   /** Pose de la carte `cardIdx` quand la main en compte `count` (par défaut : le nombre actuel).
    *  `count` plus grand = disposition après une arrivée ; la pose est celle du prochain état. */

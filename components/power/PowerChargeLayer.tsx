@@ -109,17 +109,35 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
   useEffect(() => {
     if (charges.length === 0) return;
     let raf = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let disposed = false;
     let last = "";
     let lastDim = 0;
     const done = new Set<string>();
     const started = startedRef.current;
     const lifted = liftedRef.current;
+
+    const scheduleNext = (fastRaf: boolean) => {
+      if (disposed) return;
+      if (fastRaf) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        // Hors intro projecteur (1,5 s), échantillonnage léger (~8 Hz) au lieu de 60 reflows/s en continu.
+        timer = setTimeout(() => {
+          timer = null;
+          tick();
+        }, 120);
+      }
+    };
+
     const tick = () => {
+      if (disposed) return;
       const players = getPlayersRef.current();
       const nextFrames: Frame[] = [];
       const nextBadges: Badge[] = [];
       const nextVeils: Veil[] = [];
       let nextSpot: Spot | null = null;
+      let needsFastRaf = false;
       for (const charge of charges) {
         if (done.has(charge.key)) continue;
         const color = TONE_COLORS[charge.tone ?? "teal"] ?? TONE_COLORS.teal;
@@ -239,6 +257,7 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
         if (!started.has(charge.key)) started.set(charge.key, now);
         const intro = charge.force && motion ? now - (started.get(charge.key) ?? now) : SPOT_MS;
         if (charge.force && forced != null && intro < SPOT_MS) {
+          needsFastRaf = true;
           const box = cardBox(registry, forced);
           if (box) {
             if (!lifted.has(charge.key)) {
@@ -250,22 +269,27 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
             nextSpot = { x: box.x, y: box.y, h: box.height, dark: sineInOut(seg(intro, 0, 450)) * out, beam: sineInOut(seg(intro, 200, 700)) * out, color };
           }
         }
-        hand.forEach((card, index) => {
-          const box = cardBox(registry, index);
-          if (!box) return;
-          const badgeAt = { x: box.x, y: box.y + box.height * 0.32, rotate: box.rotate };
-          if (charge.force) {
-            if (index !== forced || intro < 800) return;
-            nextVeils.push({ key: `${charge.key}-${card.id}`, x: box.x, y: box.y, w: box.width, h: box.height, rotate: box.rotate, color });
-            nextBadges.push({ key: `${charge.key}-${card.id}`, ...badgeAt, text: "Imposée" });
-          } else if (charge.valueBonus) {
-            const boosted = Math.min(maxValue, card.value + charge.valueBonus);
-            nextBadges.push({ key: `${charge.key}-${card.id}`, ...badgeAt, text: boosted > card.value ? `${card.value} → ${boosted}` : `${card.value} max` });
-          } else if (charge.suit && card.suit !== charge.suit) {
-            // Changement de couleur : seules les cartes hors tendance changent.
-            nextBadges.push({ key: `${charge.key}-${card.id}`, ...badgeAt, text: `${card.rank}${card.suit} → ${card.rank}${charge.suit}` });
-          }
-        });
+        if (charge.force || charge.valueBonus || charge.suit) {
+          hand.forEach((card, index) => {
+            if (charge.force) {
+              if (index !== forced || intro < 800) return;
+              const box = cardBox(registry, index);
+              if (!box) return;
+              nextVeils.push({ key: `${charge.key}-${card.id}`, x: box.x, y: box.y, w: box.width, h: box.height, rotate: box.rotate, color });
+              nextBadges.push({ key: `${charge.key}-${card.id}`, x: box.x, y: box.y + box.height * 0.32, rotate: box.rotate, text: "Imposée" });
+            } else if (charge.valueBonus) {
+              const box = cardBox(registry, index);
+              if (!box) return;
+              const boosted = Math.min(maxValue, card.value + charge.valueBonus);
+              nextBadges.push({ key: `${charge.key}-${card.id}`, x: box.x, y: box.y + box.height * 0.32, rotate: box.rotate, text: boosted > card.value ? `${card.value} → ${boosted}` : `${card.value} max` });
+            } else if (charge.suit && card.suit !== charge.suit) {
+              const box = cardBox(registry, index);
+              if (!box) return;
+              // Changement de couleur : seules les cartes hors tendance changent.
+              nextBadges.push({ key: `${charge.key}-${card.id}`, x: box.x, y: box.y + box.height * 0.32, rotate: box.rotate, text: `${card.rank}${card.suit} → ${card.rank}${charge.suit}` });
+            }
+          });
+        }
       }
       const round = (n: number) => Math.round(n);
       const key = JSON.stringify([
@@ -275,10 +299,23 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
         nextSpot ? [round(nextSpot.x), round(nextSpot.y), nextSpot.dark.toFixed(2), nextSpot.beam.toFixed(2)] : null,
       ]);
       if (key !== last) { last = key; setFrames(nextFrames); setBadges(nextBadges); setVeils(nextVeils); setSpot(nextSpot); }
-      raf = requestAnimationFrame(tick);
+      scheduleNext(needsFastRaf);
     };
+    const onResize = () => {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      tick();
+    };
+    window.addEventListener("resize", onResize, { passive: true });
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      if (timer !== null) clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+    };
   }, [charges, registry, maxValue, motion]);
 
   if ((charges.length === 0 || frames.length === 0) && strikes.length === 0) return null;

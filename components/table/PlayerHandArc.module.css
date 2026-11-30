@@ -188,8 +188,7 @@
 }
 
 .rimSweep {
-  stroke-dasharray: 120 620;
-  stroke-dashoffset: 0;
+  opacity: 0.55;
 }
 
 .turnWave {
@@ -263,19 +262,12 @@
 }
 
 @keyframes njArcLightSweep {
-  0% {
-    stroke-dashoffset: 180;
-    opacity: 0.15;
-  }
-  20% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
-  }
+  0%,
   100% {
-    stroke-dashoffset: -560;
-    opacity: 0.15;
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.96;
   }
 }
 

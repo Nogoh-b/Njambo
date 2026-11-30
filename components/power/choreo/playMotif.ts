@@ -348,7 +348,7 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
   const total = motifTotalMs(motif, flights.length, run.startsMs);
   const trailEvery = motif.trail === "sparks" ? (ctx.lite ? 90 : 26) / (motif.trailIntensity ?? 2) * 2 : 0;
   const afterimages = motif.trail === "light" && !ctx.lite ? 2 + (motif.trailIntensity ?? 2) : 0;
-  const ghostNodes = new Map<number, HTMLElement[]>();
+  const ghostNodes = new Map<number, Array<{ node: HTMLElement; halfSize: number }>>();
   const kept: HTMLElement[] = [];
 
   // Horloge partagée : le temps passé à créer les sprites ne décale pas les départs.
@@ -357,13 +357,15 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
   for (let now = start; ; now = await nextFrame()) {
     const elapsed = now - origin;
     // 1. Lectures (positions des zones), 2. écritures : une seule mise en page par image.
+    // Les cartes encore en attente (`local < 0`) restent invisibles (opacity 0) : aucune lecture DOM superflue.
     const frames = flights.map((flight) => {
       const local = elapsed - flight.startMs;
+      if (local < 0 || flight.released) return { flight, local, frame: null };
       // Vraies cartes : sur un dépôt, elles partent de / visent leur place exacte (jeté compris).
       const realId = run.cards ? flight.cardId : undefined;
-      if (local >= 0 && !flight.frozenFrom) flight.frozenFrom = slotOf(ctx, motif.from, flight.fromUi, flight.fromIdx, realId);
-      const from = flight.frozenFrom ?? slotOf(ctx, motif.from, flight.fromUi, flight.fromIdx, realId);
-      const needsLiveTo = !inPlace && (!flight.lastTo || (motif.to.zone === "hand" && spreads.length > 0 && local >= 0 && local <= motif.durationMs));
+      if (!flight.frozenFrom) flight.frozenFrom = slotOf(ctx, motif.from, flight.fromUi, flight.fromIdx, realId);
+      const from = flight.frozenFrom;
+      const needsLiveTo = !inPlace && (!flight.lastTo || (motif.to.zone === "hand" && spreads.length > 0 && local <= motif.durationMs));
       const to = inPlace ? from : needsLiveTo ? slotOf(ctx, motif.to, flight.toUi, flight.toIdx, realId) : flight.lastTo!;
       flight.lastTo = to;
       const fromSlot = { ...from, scale: from.cardWidth ? from.cardWidth / width : from.scale };
@@ -373,7 +375,8 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
 
     const toRemove: string[] = [];
     for (const { flight, local, frame } of frames) {
-      if (local >= 0 && !flight.departed) {
+      if (!frame) continue;
+      if (!flight.departed) {
         flight.departed = true;
         const hand = motif.from.zone === "hand" && flight.fromUi != null && flight.fromIdx !== undefined ? ctx.registry.hand(flight.fromUi) : null;
         // Départ réel : l'éventail se resserre. Sur place : la vraie carte s'efface le temps que le sprite la remplace.
@@ -417,16 +420,15 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
             const size = width * (0.9 - i * 0.12);
             Object.assign(node.style, { position: "absolute", left: "0", top: "0", width: `${size}px`, height: `${size}px`, borderRadius: "50%", pointerEvents: "none", background: `radial-gradient(circle, ${color}cc, ${color}00 70%)`, mixBlendMode: "screen", opacity: "0" });
             host.appendChild(node);
-            return node;
+            return { node, halfSize: size / 2 };
           });
           ghostNodes.set(flight.k, nodes);
         }
-        nodes?.forEach((node, i) => {
+        nodes?.forEach(({ node, halfSize }, i) => {
           const past = flight.history[flight.history.length - 1 - (i + 1) * 2];
           const visible = frame.phase === "flying" && past;
-          const size = parseFloat(node.style.width);
           node.style.opacity = visible ? (0.55 - i * 0.1).toFixed(2) : "0";
-          if (past) node.style.transform = `translate3d(${past.x - size / 2}px, ${past.y - size / 2}px, 0)`;
+          if (past) node.style.transform = `translate3d(${past.x - halfSize}px, ${past.y - halfSize}px, 0)`;
         });
       }
       // Étincelles : émises le long du trajet.
@@ -456,7 +458,7 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
     }
     if (elapsed >= total) break;
   }
-  ghostNodes.forEach((nodes) => nodes.forEach((node) => node.remove()));
+  ghostNodes.forEach((nodes) => nodes.forEach(({ node }) => node.remove()));
   // Sur place : la vraie carte réapparaît, le sprite n'a plus lieu d'être.
   if (run.release === "end" || run.release === "landing" || (inPlace && (motif.from.zone === "hand" || motif.from.zone === "deposit"))) {
     const remaining = flights.filter((f) => !f.released).map((f) => f.spriteId);

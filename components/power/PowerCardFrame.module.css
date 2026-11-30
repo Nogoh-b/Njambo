@@ -65,8 +65,8 @@
   animation: pcfLavaPulse 2.4s ease-in-out infinite;
 }
 @keyframes pcfLavaPulse {
-  0%, 100% { opacity: 0.65; filter: drop-shadow(0 0 3px var(--c-primary)); }
-  50% { opacity: 1; filter: drop-shadow(0 0 8px var(--c-secondary)); }
+  0%, 100% { opacity: 0.58; }
+  50% { opacity: 1; }
 }
 
 .bPrisme .orbitBeam {
@@ -92,10 +92,11 @@
 }
 .bNdopEnergy .svg :global(.nj-border-ndop-flow) {
   stroke-dasharray: 18 18;
-  animation: pcfNdopFlow 3.2s linear infinite;
+  animation: pcfNdopFlow 2.6s ease-in-out infinite;
 }
 @keyframes pcfNdopFlow {
-  to { stroke-dashoffset: -72; }
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 1; }
 }
 
 .bRelique .svg {

@@ -42,7 +42,7 @@ import { TableAmbiance, type TableMood } from "@/components/table/social/TableAm
 import { Fan } from "@/components/table/Fan";
 import { FlyingCard } from "@/components/table/FlyingCard";
 import { PLAYER_HAND_ARC_ASPECT, PlayerHandArc } from "@/components/table/PlayerHandArc";
-import { DeckZone, type DeckStage } from "@/components/table/zones/DeckZone";
+import { DeckMotionStore, DeckZone } from "@/components/table/zones/DeckZone";
 import {
   angleFromDeckToHand,
   dealLaunchesFor,
@@ -51,8 +51,6 @@ import {
   planDealAim,
   shortestAngleDelta,
   wristReachOffset,
-  type DeckEdge,
-  type Point2D,
 } from "@/components/table/zones/deckAim";
 import { RevealOverlay } from "@/components/table/zones/RevealOverlay";
 import { buildShufflePlan, splitShuffleMs } from "@/components/table/zones/shuffleChoreo";
@@ -398,6 +396,194 @@ const TransientAnimationLayer = memo(function TransientAnimationLayer({
         );
       })}
     </>
+  );
+});
+
+class HypeStore {
+  private value = 0;
+  private decayPerSec = 0;
+  private enabled = false;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly listeners = new Set<() => void>();
+
+  getSnapshot = () => this.value;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  configure(enabled: boolean, decayPerSec: number) {
+    this.enabled = enabled;
+    this.decayPerSec = Math.max(0, decayPerSec);
+    if (!this.enabled || this.decayPerSec <= 0 || this.value <= 0) {
+      this.stopTimer();
+    } else {
+      this.ensureTimer();
+    }
+  }
+
+  bump(delta: number) {
+    if (!this.enabled) return;
+    const next = Math.max(0, Math.min(100, this.value + delta));
+    if (next === this.value) return;
+    this.value = next;
+    if (this.value > 0 && this.decayPerSec > 0) this.ensureTimer();
+    else if (this.value <= 0) this.stopTimer();
+    this.listeners.forEach((listener) => listener());
+  }
+
+  private ensureTimer() {
+    if (this.timer !== null) return;
+    this.timer = setInterval(() => {
+      if (!this.enabled || this.decayPerSec <= 0 || this.value <= 0) {
+        this.stopTimer();
+        return;
+      }
+      const next = Math.max(0, this.value - this.decayPerSec);
+      if (next === this.value) return;
+      this.value = next;
+      if (this.value <= 0) this.stopTimer();
+      this.listeners.forEach((listener) => listener());
+    }, 1000);
+  }
+
+  private stopTimer() {
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  destroy() {
+    this.stopTimer();
+  }
+}
+
+const TableBanner = memo(function TableBanner({
+  deckStore,
+  banner,
+  isGameEnded,
+  portrait,
+  motionEnabled,
+}: {
+  deckStore: DeckMotionStore;
+  banner: string;
+  isGameEnded: boolean;
+  portrait: boolean;
+  motionEnabled: boolean;
+}) {
+  const deckMotion = useSyncExternalStore(deckStore.subscribe, deckStore.getSnapshot, deckStore.getSnapshot);
+  const text = banner || (deckMotion.stage === "shuffling" ? "Mélange des cartes…" : "");
+  if (isGameEnded || !text) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      style={{
+        position: "absolute",
+        top: portrait ? "21%" : "20%",
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: 60,
+        animation: motionEnabled ? "popIn .3s both" : "none",
+      }}
+    >
+      <Chip strong style={{ fontSize: 13, padding: "8px 18px" }}>
+        {text}
+      </Chip>
+    </div>
+  );
+});
+
+const TableFxCanvasHost = memo(function TableFxCanvasHost({
+  canvasRef,
+  hypeStore,
+  hypeMeterEnabled,
+  overdriveAt,
+  lite,
+  enableCollisions,
+  enableDecals,
+  enableSignatureFx,
+  moodEmbers,
+  onImpact,
+}: {
+  canvasRef: React.RefObject<TableFxCanvasHandle | null>;
+  hypeStore: HypeStore;
+  hypeMeterEnabled: boolean;
+  overdriveAt: number;
+  lite: boolean;
+  enableCollisions: boolean;
+  enableDecals: boolean;
+  enableSignatureFx: boolean;
+  moodEmbers: boolean;
+  onImpact: (event: FxImpactEvent) => void;
+}) {
+  const hype = useSyncExternalStore(hypeStore.subscribe, hypeStore.getSnapshot, hypeStore.getSnapshot);
+  const isOverdrive = hypeMeterEnabled && hype >= overdriveAt;
+  return (
+    <TableFxCanvas
+      ref={canvasRef}
+      lite={lite}
+      enableCollisions={enableCollisions}
+      enableDecals={enableDecals}
+      enableSignatureFx={enableSignatureFx}
+      enableEmbers={!lite && (moodEmbers || isOverdrive)}
+      onImpact={onImpact}
+    />
+  );
+});
+
+const TableAmbianceHost = memo(function TableAmbianceHost({
+  hypeStore,
+  showParallax,
+  showMood,
+  mood,
+  powerTintColor,
+  showChipStack,
+  pot,
+  trickNo,
+  centerTop,
+  showHype,
+  overdriveAt,
+  canRafale,
+  rafaleBottom,
+  onRafale,
+}: {
+  hypeStore: HypeStore;
+  showParallax: boolean;
+  showMood: boolean;
+  mood: TableMood;
+  powerTintColor: string | null;
+  showChipStack: boolean;
+  pot: number;
+  trickNo: number;
+  centerTop: string;
+  showHype: boolean;
+  overdriveAt: number;
+  canRafale: boolean;
+  rafaleBottom: number;
+  onRafale: () => void;
+}) {
+  const hype = useSyncExternalStore(hypeStore.subscribe, hypeStore.getSnapshot, hypeStore.getSnapshot);
+  return (
+    <TableAmbiance
+      showParallax={showParallax}
+      showMood={showMood}
+      mood={mood}
+      powerTintColor={powerTintColor}
+      showChipStack={showChipStack}
+      pot={pot}
+      trickNo={trickNo}
+      centerTop={centerTop}
+      showHype={showHype}
+      hype={hype}
+      overdriveAt={overdriveAt}
+      canRafale={canRafale}
+      rafaleBottom={rafaleBottom}
+      onRafale={onRafale}
+    />
   );
 });
 
@@ -936,14 +1122,9 @@ export function TableScreen({
   const dealShuffleSplit = splitShuffleMs(dealShuffleMs, A.dealShuffle ?? 0, A.dealShufflePackets ?? 0);
   const dealRotateMs = motionEnabled ? (gameState.dealTiming?.rotateMs ?? A.dealRotate ?? 0) : 0;
   const dealStepMs = dealPerCardMs + dealRotateMs;
-  const [deckStage, setDeckStage] = useState<DeckStage>("idle");
-  const [deckAimAngle, setDeckAimAngle] = useState(0);
-  const [deckAimTransitionMs, setDeckAimTransitionMs] = useState(320);
-  const [deckTurnDir, setDeckTurnDir] = useState<1 | -1>(1);
-  const [deckWristOffset, setDeckWristOffset] = useState<Point2D>({ x: 0, y: 0 });
-  const [deckTurnSeq, setDeckTurnSeq] = useState(0);
-  const [deckLaunchSeq, setDeckLaunchSeq] = useState(0);
-  const [deckLaunchEdge, setDeckLaunchEdge] = useState<DeckEdge>("front");
+  const deckMotionStoreRef = useRef<DeckMotionStore | null>(null);
+  if (!deckMotionStoreRef.current) deckMotionStoreRef.current = new DeckMotionStore();
+  const deckMotionStore = deckMotionStoreRef.current;
   const deckAngleRef = useRef(0);
   const deckSequenceKeyRef = useRef<string | null>(null);
   /** Origine des temps de la donne en cours (`performance.now()`) : la pioche et les cartes qui volent la partagent. */
@@ -1317,33 +1498,34 @@ export function TableScreen({
   /* Chorégraphie complète d'ouverture de donne (tous modes de rendu : CSS, V1 et V2) :
      1. Mélange du paquet au centre du plateau (`dealShuffleMs`).
      2. Distribution : la pioche pivote vers la main de chaque joueur servi puis
-        se recale doucement face au joueur local une fois la dernière carte lancée. */
+        se recale doucement face au joueur local une fois la dernière carte lancée.
+     Pilotée par `deckMotionStore` → 0 re-rendu de TableScreen pendant toute la donne. */
   useLayoutEffect(() => {
     if (phase !== "dealing" || isGameEnded) {
-      if (deckSequenceKeyRef.current !== null || deckStage !== "idle") {
+      if (deckSequenceKeyRef.current !== null || deckMotionStore.getSnapshot().stage !== "idle") {
         clearDealSequenceTimers();
         deckSequenceKeyRef.current = null;
-        setDeckStage("idle");
-        setDeckTurnDir(1);
-        setDeckWristOffset({ x: 0, y: 0 });
-        setDeckTurnSeq(0);
-        setDeckLaunchSeq(0);
         const rest = nearestRestAngle(deckAngleRef.current, 0);
         if (Math.abs(rest - deckAngleRef.current) > 0.5 && motionEnabled) {
           const settleMs = Math.max(220, Math.min(520, dealRotateMs || 320));
           deckAngleRef.current = rest;
-          setDeckAimTransitionMs(settleMs);
-          setDeckAimAngle(rest);
+          deckMotionStore.patch({
+            stage: "idle",
+            turnDir: 1,
+            wristOffset: { x: 0, y: 0 },
+            turnSeq: 0,
+            launchSeq: 0,
+            aimTransitionMs: settleMs,
+            aimAngle: rest,
+          });
           const snapTimer = setTimeout(() => {
             deckAngleRef.current = 0;
-            setDeckAimTransitionMs(0);
-            setDeckAimAngle(0);
+            deckMotionStore.patch({ aimTransitionMs: 0, aimAngle: 0 });
           }, settleMs + 30);
           dealSequenceTimersRef.current.push(snapTimer);
         } else {
           deckAngleRef.current = 0;
-          setDeckAimTransitionMs(0);
-          setDeckAimAngle(0);
+          deckMotionStore.reset();
         }
       }
       return;
@@ -1363,15 +1545,10 @@ export function TableScreen({
     deckSequenceKeyRef.current = key;
     dealEpochRef.current = { key, at: performance.now() };
     deckAngleRef.current = 0;
-    setDeckAimTransitionMs(0);
-    setDeckAimAngle(0);
-    setDeckTurnDir(1);
-    setDeckWristOffset({ x: 0, y: 0 });
-    setDeckTurnSeq(0);
-    setDeckLaunchSeq(0);
+    deckMotionStore.reset();
 
     if (!motionEnabled) {
-      setDeckStage("idle");
+      deckMotionStore.patch({ stage: "idle" });
       return;
     }
 
@@ -1386,7 +1563,7 @@ export function TableScreen({
     };
 
     if (dealShuffleMs > 0) {
-      setDeckStage("shuffling");
+      deckMotionStore.patch({ stage: "shuffling" });
       // Effets sonores calés sur la chorégraphie du mélange (aronde : coupe, entrelacement, pont ; puis paquets).
       const shuffleSounds = { tick: ["card_draw", 0.46], swish: ["card_draw", 0.7], flick: ["card_select", 0.55], tap: ["card_select", 0.68] } as const;
       const { beats } = buildShufflePlan({ cardW: 1, cardH: 1, count: 14, riffleMs: dealShuffleSplit.riffleMs, packetsMs: dealShuffleSplit.packetsMs, frames: 1 });
@@ -1395,9 +1572,9 @@ export function TableScreen({
         const pan = beat.kind === "tick" ? (i % 2 ? 0.22 : -0.22) : 0;
         pushTimer(() => playGameSound(sound, { pan, volume }), Math.round(dealShuffleMs * beat.at));
       });
-      pushTimer(() => setDeckStage("dealing"), dealShuffleMs);
+      pushTimer(() => deckMotionStore.patch({ stage: "dealing" }), dealShuffleMs);
     } else {
-      setDeckStage("dealing");
+      deckMotionStore.patch({ stage: "dealing" });
     }
 
     const turnDurationMs = dealRotateMs > 0 ? dealRotateMs : Math.max(120, Math.min(260, Math.round(dealPerCardMs * 0.85)));
@@ -1417,23 +1594,27 @@ export function TableScreen({
         pushTimer(() => {
           const angle = deckAngleRef.current + shortestAngleDelta(deckAngleRef.current, aimTarget) + jitterDeg;
           deckAngleRef.current = angle;
-          setDeckTurnDir(step.dir);
-          setDeckAimTransitionMs(k === 0 ? Math.min(220, turnDurationMs) : turnDurationMs);
-          setDeckAimAngle(angle);
-          setDeckWristOffset(wristReachOffset(step.edge === "back" ? angle + 180 : angle, 6));
-          if (k > 0) setDeckTurnSeq((seq) => seq + 1);
+          const patch = {
+            turnDir: step.dir,
+            aimTransitionMs: k === 0 ? Math.min(220, turnDurationMs) : turnDurationMs,
+            aimAngle: angle,
+            wristOffset: wristReachOffset(step.edge === "back" ? angle + 180 : angle, 6),
+          };
+          if (k > 0) deckMotionStore.bumpTurn(patch);
+          else deckMotionStore.patch(patch);
         }, turnAt);
       } else {
         // Main d'en face : la pioche ne tourne pas, le poignet avance seulement vers l'autre bord.
         pushTimer(() => {
-          setDeckAimTransitionMs(Math.min(160, turnDurationMs));
-          setDeckWristOffset(wristReachOffset(deckAngleRef.current + (step.edge === "back" ? 180 : 0), 6));
+          deckMotionStore.patch({
+            aimTransitionMs: Math.min(160, turnDurationMs),
+            wristOffset: wristReachOffset(deckAngleRef.current + (step.edge === "back" ? 180 : 0), 6),
+          });
         }, Math.max(dealShuffleMs, launchAt - 90));
       }
 
       pushTimer(() => {
-        setDeckLaunchEdge(step.edge);
-        setDeckLaunchSeq((seq) => seq + 1);
+        deckMotionStore.bumpLaunch(step.edge);
         if (!dealV2 && k % drawSoundStep === 0) {
           playGameSound("card_draw", { volume: 0.74 });
         }
@@ -1447,26 +1628,31 @@ export function TableScreen({
       const restAngle = nearestRestAngle(prevAngle, 0);
       const dir: 1 | -1 = restAngle >= prevAngle ? 1 : -1;
       deckAngleRef.current = restAngle;
-      setDeckTurnDir(dir);
-      setDeckAimTransitionMs(settleDurMs);
-      setDeckAimAngle(restAngle);
-      setDeckWristOffset({ x: 0, y: 0 });
+      const patch = {
+        turnDir: dir,
+        aimTransitionMs: settleDurMs,
+        aimAngle: restAngle,
+        wristOffset: { x: 0, y: 0 },
+      };
       if (Math.abs(restAngle - prevAngle) > 0.5) {
-        setDeckTurnSeq((seq) => seq + 1);
+        deckMotionStore.bumpTurn(patch);
+      } else {
+        deckMotionStore.patch(patch);
       }
     }, settleAt);
 
     pushTimer(() => {
       deckAngleRef.current = 0;
-      setDeckTurnDir(1);
-      setDeckAimTransitionMs(0);
-      setDeckAimAngle(0);
-      setDeckWristOffset({ x: 0, y: 0 });
-      setDeckTurnSeq(0);
-      setDeckLaunchSeq(0);
+      deckMotionStore.patch({
+        turnDir: 1,
+        aimTransitionMs: 0,
+        aimAngle: 0,
+        wristOffset: { x: 0, y: 0 },
+        turnSeq: 0,
+        launchSeq: 0,
+      });
     }, settleAt + settleDurMs + 30);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aimAngleForSeat, clearDealSequenceTimers, dealFlightMs, dealPerCardMs, dealPlan, dealRetry, dealRotateMs, dealShuffleMs, dealShuffleSplit.packetsMs, dealShuffleSplit.riffleMs, dealStepMs, dealV2, isGameEnded, motionEnabled, phase, players, zoneRegistry]);
+  }, [aimAngleForSeat, clearDealSequenceTimers, dealFlightMs, dealPerCardMs, dealPlan, dealRetry, dealRotateMs, dealShuffleMs, dealShuffleSplit.packetsMs, dealShuffleSplit.riffleMs, dealStepMs, dealV2, deckMotionStore, isGameEnded, motionEnabled, phase, players, zoneRegistry]);
 
   useLayoutEffect(() => {
     if (phase !== "dealing") { dealPlayedRef.current = null; return; }
@@ -1493,11 +1679,12 @@ export function TableScreen({
       const deckBasePose = zonePoseOf(zoneRegistry, { zone: "deck" }, 0);
       const seatAngles = Array.from({ length: count }, (_, ui) => aimAngleForSeat(ui));
       const dealMoves: AnimV2Move[] = [];
+      const hideBySeat: Array<Array<{ index: number; durationMs: number }>> = Array.from({ length: count }, () => []);
       for (let round = 0; round < perPlayer; round++) {
         for (let ui = 0; ui < count; ui++) {
           const step = dealPlan[round * count + ui];
           const startMs = startOf(round, ui);
-          zoneRegistry.hand(ui)?.hideCardsFor?.([round], startMs + dealV2.motion.durationMs + 30);
+          hideBySeat[ui]!.push({ index: round, durationMs: startMs + dealV2.motion.durationMs + 30 });
           // Pose exacte de la pioche au départ : visée (micro-variation du poignet comprise) et avancée vers la main.
           const edgeTurn = step?.edge === "back" ? 180 : 0;
           const aim = seatAngles[ui] + edgeTurn + (step ? humanHandJitter(step.k) : 0);
@@ -1511,6 +1698,12 @@ export function TableScreen({
           });
         }
       }
+      // 1 seul appel par main au lieu de 20 setTempHidden en boucle.
+      hideBySeat.forEach((entries, ui) => {
+        const hand = zoneRegistry.hand(ui);
+        if (hand?.hideCardsUntil) hand.hideCardsUntil(entries);
+        else entries.forEach(({ index, durationMs }) => hand?.hideCardsFor?.([index], durationMs));
+      });
       if (!pausedRef.current && dealMoves.length > 0) {
         void runMomentV2Ref.current(dealV2, dealMoves, { actorUi: 0, reflow: false, epoch });
         // Sortie des cartes du deck : quelques déclenchements rythmés (limités par minGapMs).
@@ -1534,7 +1727,10 @@ export function TableScreen({
     // Calendrier de la pioche (bord arrière sans rotation = carte suivante plus tôt), pas le décalage régulier du modèle.
     const schedule = motifSchedule(dealMotif, ids.length, startsMs);
     hands.forEach((_, ui) => {
-      for (let round = 0; round < perPlayer; round++) zoneRegistry.hand(ui)?.hideCardsFor?.([round], schedule[round * count + ui].endMs + 30);
+      const entries = Array.from({ length: perPlayer }, (__, round) => ({ index: round, durationMs: schedule[round * count + ui].endMs + 30 }));
+      const hand = zoneRegistry.hand(ui);
+      if (hand?.hideCardsUntil) hand.hideCardsUntil(entries);
+      else entries.forEach(({ index, durationMs }) => hand?.hideCardsFor?.([index], durationMs));
     });
     // Lancé tout de suite (les sprites restent cachés pendant le mélange) : aucun retard de création au premier départ.
     if (!pausedRef.current) {
@@ -1725,13 +1921,7 @@ export function TableScreen({
     clearDealSequenceTimers();
     deckSequenceKeyRef.current = null;
     deckAngleRef.current = 0;
-    setDeckStage("idle");
-    setDeckAimTransitionMs(0);
-    setDeckAimAngle(0);
-    setDeckTurnDir(1);
-    setDeckWristOffset({ x: 0, y: 0 });
-    setDeckTurnSeq(0);
-    setDeckLaunchSeq(0);
+    deckMotionStore.reset();
     burstTimersRef.current.forEach((timer) => clearTimeout(timer));
     burstTimersRef.current = [];
     momentOverlayQueueRef.current = [];
@@ -1755,7 +1945,7 @@ export function TableScreen({
     setPowerChoiceConfirm(null);
     clearSpotlightTimer();
     setSpotlight({ seatIdx: null, phase: "idle" });
-  }, [clearDealSequenceTimers, clearSpotlightTimer, isGameEnded, transientStore]);
+  }, [clearDealSequenceTimers, clearSpotlightTimer, deckMotionStore, isGameEnded, transientStore]);
 
   /* Chorégraphie stricte de surbrillance de tour :
      1. Entrée en surbrillance (agrandissement de l'arche + sortie des cartes) AVANT de jouer.
@@ -1994,7 +2184,7 @@ export function TableScreen({
       if (from && to) {
         // Maintenir la surbrillance du lanceur pendant le vol, puis la couper proprement à l'atterrissage.
         clearSpotlightTimerRef.current();
-        setSpotlight({ seatIdx: playerIdx, phase: "ready" });
+        setSpotlight((cur) => (cur.seatIdx === playerIdx && cur.phase === "ready" ? cur : { seatIdx: playerIdx, phase: "ready" }));
         // Moment « Carte jouée » : modèle de l'atelier si l'admin en a attribué un (vol borné à 0,9 s),
         // aux couleurs du style du joueur (sans modèle attribué, un joueur stylé prend le « vol actuel »).
         // Un modèle V2 passe avant : il ne prend pas le style du joueur (les styles colorent les modèles V1).
@@ -2332,13 +2522,7 @@ export function TableScreen({
       clearDealSequenceTimers();
       deckSequenceKeyRef.current = null;
       deckAngleRef.current = 0;
-      setDeckStage("idle");
-      setDeckAimTransitionMs(0);
-      setDeckAimAngle(0);
-      setDeckTurnDir(1);
-      setDeckWristOffset({ x: 0, y: 0 });
-      setDeckTurnSeq(0);
-      setDeckLaunchSeq(0);
+      deckMotionStore.reset();
       burstTimersRef.current.forEach((timer) => clearTimeout(timer));
       burstTimersRef.current = [];
       momentOverlayQueueRef.current = [];
@@ -2531,7 +2715,9 @@ export function TableScreen({
   const [emoteCombo, setEmoteCombo] = useState(0);
   const [ripostePrompt, setRipostePrompt] = useState<RipostePrompt | null>(null);
   const [parryPrompt, setParryPrompt] = useState<ParryPrompt | null>(null);
-  const [hype, setHype] = useState(0);
+  const hypeStoreRef = useRef<HypeStore | null>(null);
+  if (!hypeStoreRef.current) hypeStoreRef.current = new HypeStore();
+  const hypeStore = hypeStoreRef.current;
   const [powerTintColor, setPowerTintColor] = useState<string | null>(null);
   const parryPromptIdRef = useRef<string | null>(null);
   const riposteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2540,27 +2726,22 @@ export function TableScreen({
   const rafaleTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const bumpHype = useCallback((delta: number) => {
-    if (!tableExp.hypeMeter) return;
-    setHype((prev) => Math.max(0, Math.min(100, prev + delta)));
-  }, [tableExp.hypeMeter]);
+    hypeStore.bump(delta);
+  }, [hypeStore]);
 
-  // Refroidissement progressif du Thermomètre de Hype (actif uniquement si hypeMeter allumé et hype > 0)
-  const hasHype = hype > 0;
+  // Refroidissement progressif du Thermomètre de Hype géré par HypeStore (0 re-rendu TableScreen).
   useEffect(() => {
-    if (!tableExp.hypeMeter || tableExpConfig.hype.decayPerSec <= 0 || !hasHype) return;
-    const decay = tableExpConfig.hype.decayPerSec;
-    const id = setInterval(() => {
-      setHype((prev) => Math.max(0, prev - decay));
-    }, 1000);
-    return () => clearInterval(id);
-  }, [tableExp.hypeMeter, tableExpConfig.hype.decayPerSec, hasHype]);
+    hypeStore.configure(tableExp.hypeMeter, tableExpConfig.hype.decayPerSec);
+  }, [hypeStore, tableExp.hypeMeter, tableExpConfig.hype.decayPerSec]);
+
+  useEffect(() => () => hypeStore.destroy(), [hypeStore]);
 
   // Montée de Hype à chaque pli / carte jouée & teinte ambiante de pouvoir (moodStates)
   useEffect(() => {
     if (trickPlays.length > 0 && tableExp.hypeMeter) {
-      setHype((prev) => Math.min(100, prev + 8));
+      hypeStore.bump(8);
     }
-  }, [trickPlays.length, tableExp.hypeMeter]);
+  }, [hypeStore, trickPlays.length, tableExp.hypeMeter]);
 
   useEffect(() => {
     if (!tableExp.moodStates || !tableReaction) return;
@@ -2575,21 +2756,36 @@ export function TableScreen({
     powerTintTimerRef.current = setTimeout(() => setPowerTintColor(null), 1100);
   }, [tableExp.moodStates, tableReaction]);
 
-  // Parallaxe 2.5D GPU via variables CSS sur tableRootRef (0 re-render React)
+  // Parallaxe 2.5D GPU via variables CSS sur tableRootRef (rect mis en cache + throttle rAF, 0 reflow)
   useEffect(() => {
     const root = tableRootRef.current;
     if (!root || !tableExp.parallax25D || liteMotion) return;
-    const onMove = (e: PointerEvent) => {
-      const rect = root.getBoundingClientRect();
+    let rect = root.getBoundingClientRect();
+    let pendingX = 0;
+    let pendingY = 0;
+    let rafId: number | null = null;
+    const updateRect = () => {
+      rect = root.getBoundingClientRect();
+    };
+    const flush = () => {
+      rafId = null;
       if (rect.width <= 0 || rect.height <= 0) return;
-      const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
-      const ny = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+      const nx = ((pendingX - rect.left) / rect.width - 0.5) * 2;
+      const ny = ((pendingY - rect.top) / rect.height - 0.5) * 2;
       root.style.setProperty("--nj-px", nx.toFixed(2));
       root.style.setProperty("--nj-py", ny.toFixed(2));
     };
+    const onMove = (e: PointerEvent) => {
+      pendingX = e.clientX;
+      pendingY = e.clientY;
+      if (rafId === null) rafId = requestAnimationFrame(flush);
+    };
+    window.addEventListener("resize", updateRect, { passive: true });
     root.addEventListener("pointermove", onMove, { passive: true });
     return () => {
+      window.removeEventListener("resize", updateRect);
       root.removeEventListener("pointermove", onMove);
+      if (rafId !== null) cancelAnimationFrame(rafId);
       root.style.removeProperty("--nj-px");
       root.style.removeProperty("--nj-py");
     };
@@ -2779,12 +2975,12 @@ export function TableScreen({
       }, idx * 95);
       rafaleTimersRef.current.push(t);
     });
-    setHype((prev) => Math.max(0, prev - 45));
+    hypeStore.bump(-45);
     gxeSfxRef.current.playChime(DOMINANCE_SOUND);
     if (isOnline && roomId && myUid) {
       void sendReaction(roomId, myUid, emoji, { kind: "rafale" });
     }
-  }, [activeEmotePack, launchTableEmote, isOnline, roomId, myUid]);
+  }, [activeEmotePack, hypeStore, launchTableEmote, isOnline, roomId, myUid]);
 
   const handleRiposte = useCallback((prompt: RipostePrompt) => {
     setRipostePrompt(null);
@@ -2947,7 +3143,6 @@ export function TableScreen({
   /* ═══════════════ RENDU TABLE — SALON ROYAL ÉPURÉ ═══════════════ */
   const isFinalTrick = trickNo >= cfg.cardsPerPlayer;
   const tableMood: TableMood = isFinalTrick ? "ngata" : trickNo >= 3 ? "tension" : "calm";
-  const isHypeOverdrive = tableExp.hypeMeter && hype >= tableExpConfig.hype.overdriveAt;
   const showTableAmbiance = tableExp.parallax25D || tableExp.moodStates || tableExp.chipStack || tableExp.hypeMeter;
   const needFxCanvas =
     !isGameEnded &&
@@ -2973,6 +3168,45 @@ export function TableScreen({
     if (testCategoryFilter === "all") return equippedPowers;
     return equippedPowers.filter((id) => POWER_CARDS_BY_ID[id]?.category === testCategoryFilter);
   }, [equippedPowers, testCategoryFilter]);
+  // Props stabilisées par siège afin que React.memo sur <Fan>, <TimerAvatar>, <TransientAnimationLayer> et <TableChat> reste effectif.
+  const dealLaunchesBySeat = useMemo(
+    () => Array.from({ length: n }, (_, i) => dealLaunchesFor(dealPlan, i)),
+    [dealPlan, n],
+  );
+  const avatarStylesBySeat = useMemo(
+    () =>
+      Array.from({ length: n }, (_, i) => ({
+        position: "absolute" as const,
+        zIndex: 40,
+        "--seat-delay": `${i * 110}ms`,
+        ...avatarPos(seatEdge(i)),
+      } as CSSProperties)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [n, portrait, cockpitBottom],
+  );
+  const opponentPowersBySeat = useMemo(
+    () =>
+      players.map((p, i): OpponentPowerSlot[] | undefined => {
+        if (p.isYou) return undefined;
+        const played = opponentPowerUses[i] ?? [];
+        const total =
+          p.equippedPowers !== undefined
+            ? Math.max(p.equippedPowers.length, played.length)
+            : p.equippedPowerCount !== undefined
+              ? Math.max(p.equippedPowerCount, played.length)
+              : Math.max(powerLimit, played.length);
+        if (total <= 0) return undefined;
+        return Array.from({ length: total }, (_, idx) =>
+          played[idx] ? { revealedCardId: played[idx], used: true } : { used: false },
+        );
+      }),
+    [players, opponentPowerUses, powerLimit],
+  );
+  const seatDepositPos = useCallback(
+    (uiIdx: number) => depositPos(seatEdge(uiIdx)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [n, portrait, shortLandscape],
+  );
 
   return (
     <ZoneRegistryProvider registry={zoneRegistry}>
@@ -3111,16 +3345,9 @@ export function TableScreen({
         pot={displayedPot}
         ledSuit={ledSuit}
         ledColor={ledInfo?.color}
-        stage={deckStage}
+        motionStore={deckMotionStore}
         shuffleDurationMs={dealShuffleMs}
         shufflePacketsMs={dealShuffleSplit.packetsMs}
-        aimAngle={deckAimAngle}
-        aimTransitionMs={deckAimTransitionMs}
-        turnDir={deckTurnDir}
-        wristOffset={deckWristOffset}
-        turnSeq={deckTurnSeq}
-        launchSeq={deckLaunchSeq}
-        launchEdge={deckLaunchEdge}
         centerTop={tableCenterTop}
         compactHeight={shortLandscape}
         motionEnabled={motionEnabled}
@@ -3129,26 +3356,14 @@ export function TableScreen({
         portrait={portrait}
       />
 
-      {/* Bannière discrète */}
-      {!isGameEnded && (banner || (deckStage === "shuffling" ? "Mélange des cartes…" : "")) && (
-        <div
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          style={{
-            position: "absolute",
-            top: portrait ? "21%" : "20%",
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 60,
-            animation: motionEnabled ? "popIn .3s both" : "none",
-          }}
-        >
-          <Chip strong style={{ fontSize: 13, padding: "8px 18px" }}>
-            {banner || "Mélange des cartes…"}
-          </Chip>
-        </div>
-      )}
+      {/* Bannière discrète (abonnée à deckMotionStore sans re-rendre TableScreen) */}
+      <TableBanner
+        deckStore={deckMotionStore}
+        banner={banner}
+        isGameEnded={isGameEnded}
+        portrait={portrait}
+        motionEnabled={motionEnabled}
+      />
 
       {/* Dépôts sur le feutre */}
       {players.map((p, i) => {
@@ -3279,7 +3494,7 @@ export function TableScreen({
               dealPerCardMs={dealPerCardMs}
               dealFlightMs={dealFlightMs}
               dealStepMs={dealStepMs}
-              dealLaunchMs={dealLaunchesFor(dealPlan, i)}
+              dealLaunchMs={dealLaunchesBySeat[i]}
               dealOffsetMs={dealShuffleMs}
               legal={p.isYou ? yourLegal : null}
               onCardClick={handleCardClick}
@@ -3296,34 +3511,12 @@ export function TableScreen({
 
       {/* Avatars */}
       {players.map((p, i) => {
-        const edge = seatEdge(i);
         const active = spotlightSeatIdx === i;
         const avatarClassName = [
           "nj-avatar-seat",
           motionEnabled && active ? "nj-avatar-seat-active" : "",
           motionEnabled && !liteMotion && roundIntro ? "nj-round-seat-reveal" : "",
         ].filter(Boolean).join(" ");
-        const avatarStyle = {
-          position: "absolute",
-          zIndex: 40,
-          "--seat-delay": `${i * 110}ms`,
-          ...avatarPos(edge),
-        } as CSSProperties;
-        const opponentPowers: OpponentPowerSlot[] | undefined = p.isYou
-          ? undefined
-          : (() => {
-              const played = opponentPowerUses[i] ?? [];
-              const total =
-                p.equippedPowers !== undefined
-                  ? Math.max(p.equippedPowers.length, played.length)
-                  : p.equippedPowerCount !== undefined
-                    ? Math.max(p.equippedPowerCount, played.length)
-                    : Math.max(powerLimit, played.length);
-              if (total <= 0) return undefined;
-              return Array.from({ length: total }, (_, idx) =>
-                played[idx] ? { revealedCardId: played[idx], used: true } : { used: false },
-              );
-            })();
 
         return (
           <TimerAvatar
@@ -3336,9 +3529,9 @@ export function TableScreen({
             size={p.isYou ? 44 : portrait ? 44 : 50}
             compactHorizontal={p.isYou}
             unlimitedTime={(isLocalSync && DEV.unlimitedTime) || gameState.unlimitedTurns === true}
-            opponentPowers={opponentPowers}
+            opponentPowers={opponentPowersBySeat[i]}
             className={avatarClassName}
-            style={avatarStyle}
+            style={avatarStylesBySeat[i]!}
             motionEnabled={motionEnabled}
           />
         );
@@ -3452,25 +3645,29 @@ export function TableScreen({
         motionEnabled={motionEnabled}
         liteMotion={liteMotion}
         balancedMotion={balancedMotion}
-        reactionPosition={(uiIdx) => depositPos(seatEdge(uiIdx))}
+        reactionPosition={seatDepositPos}
       />
 
       {/* Calque Canvas FX unique 60 fps (monté uniquement si une fonction FX/ambiance est active) */}
       {needFxCanvas && (
-        <TableFxCanvas
-          ref={fxCanvasRef}
+        <TableFxCanvasHost
+          canvasRef={fxCanvasRef}
+          hypeStore={hypeStore}
+          hypeMeterEnabled={tableExp.hypeMeter}
+          overdriveAt={tableExpConfig.hype.overdriveAt}
           lite={liteMotion}
           enableCollisions={tableExp.midAirCollision}
           enableDecals={tableExp.feltDecals}
           enableSignatureFx={tableExp.signatureFx}
-          enableEmbers={!liteMotion && ((tableExp.moodStates && isFinalTrick) || isHypeOverdrive)}
+          moodEmbers={tableExp.moodStates && isFinalTrick}
           onImpact={handleFxImpact}
         />
       )}
 
       {/* Ambiance Phase 6 : parallaxe, humeurs de table, pile de jetons Nkap, Hype + Rafale ×3 */}
       {!isGameEnded && showTableAmbiance && (
-        <TableAmbiance
+        <TableAmbianceHost
+          hypeStore={hypeStore}
           showParallax={tableExp.parallax25D && !liteMotion}
           showMood={tableExp.moodStates}
           mood={tableMood}
@@ -3480,7 +3677,6 @@ export function TableScreen({
           trickNo={trickNo}
           centerTop={tableCenterTop}
           showHype={tableExp.hypeMeter}
-          hype={hype}
           overdriveAt={tableExpConfig.hype.overdriveAt}
           canRafale={tableExp.emoteThrow && emoteTargets.length > 0}
           rafaleBottom={portrait ? cockpitBottom + 96 : 74}
@@ -3516,7 +3712,7 @@ export function TableScreen({
           allowLikes={tableExp.bubbleLikes}
           bottomOffset={portrait ? cockpitBottom + 44 : 18}
           leftOffsetPx={tableExp.emoteThrow && emoteTargets.length > 0 ? 46 : 0}
-          seatPosition={(uiIdx) => depositPos(seatEdge(uiIdx))}
+          seatPosition={seatDepositPos}
           onSend={handleSendTableChat}
           onLikeBubble={handleLikeBubble}
         />

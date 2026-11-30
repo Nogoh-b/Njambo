@@ -7,7 +7,7 @@
    - "deck" : rect non-tourné de la pioche centrée + pulse + pose V2 orientée ;
    - "pot"  : rect du pot + flash avec label (« +200 », « ×2 »…). */
 
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { PlayCard } from "@/components/cards/PlayCard";
 import { NjamboIcon } from "@/components/ui/Art";
 import { displayFont } from "@/components/ui/Shell";
@@ -28,6 +28,82 @@ const DECK_LAYERS = 3;
 const SHUFFLE_CARDS_FULL = 14;
 const SHUFFLE_CARDS_LITE = 8;
 
+export type DeckStage = "idle" | "shuffling" | "dealing";
+
+export interface DeckMotionSnapshot {
+  stage: DeckStage;
+  aimAngle: number;
+  aimTransitionMs: number;
+  turnDir: 1 | -1;
+  wristOffset: Point2D;
+  turnSeq: number;
+  launchSeq: number;
+  launchEdge: DeckEdge;
+}
+
+const DEFAULT_DECK_MOTION: DeckMotionSnapshot = {
+  stage: "idle",
+  aimAngle: DECK_REST_ANGLE,
+  aimTransitionMs: 320,
+  turnDir: 1,
+  wristOffset: { x: 0, y: 0 },
+  turnSeq: 0,
+  launchSeq: 0,
+  launchEdge: "front",
+};
+
+/** Store externe dédié aux mouvements rapides de la pioche pendant la donne :
+ *  évite ~40 re-rendus complets de TableScreen durant la distribution. */
+export class DeckMotionStore {
+  private snapshot: DeckMotionSnapshot = { ...DEFAULT_DECK_MOTION };
+  private readonly listeners = new Set<() => void>();
+
+  getSnapshot = () => this.snapshot;
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  patch(next: Partial<DeckMotionSnapshot>) {
+    const prev = this.snapshot;
+    let changed = false;
+    for (const key of Object.keys(next) as Array<keyof DeckMotionSnapshot>) {
+      if (next[key] !== prev[key]) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+    this.snapshot = { ...prev, ...next };
+    this.listeners.forEach((listener) => listener());
+  }
+
+  bumpTurn(patch: Omit<Partial<DeckMotionSnapshot>, "turnSeq">) {
+    this.patch({ ...patch, turnSeq: this.snapshot.turnSeq + 1 });
+  }
+
+  bumpLaunch(launchEdge: DeckEdge) {
+    this.patch({ launchEdge, launchSeq: this.snapshot.launchSeq + 1 });
+  }
+
+  reset() {
+    this.patch({
+      stage: "idle",
+      aimAngle: 0,
+      aimTransitionMs: 0,
+      turnDir: 1,
+      wristOffset: { x: 0, y: 0 },
+      turnSeq: 0,
+      launchSeq: 0,
+      launchEdge: "front",
+    });
+  }
+}
+
+const noopSubscribe = () => () => {};
+const getNullDeckMotion = () => null;
+
 interface ShuffleStackProps {
   count: number;
   cardW: number;
@@ -38,7 +114,7 @@ interface ShuffleStackProps {
   frames: number;
 }
 
-/** Paquet animé en WAAPI : queue d'aronde puis paquets (keyframes calculées dans shuffleChoreo). */
+/** Paquet animé en WAAPI 100 % GPU (transform uniquement) : queue d'aronde puis paquets. */
 function ShuffleStack({ count, cardW, cardH, radius, riffleMs, packetsMs, frames }: ShuffleStackProps) {
   const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
   const plan = useMemo(
@@ -49,13 +125,49 @@ function ShuffleStack({ count, cardW, cardH, radius, riffleMs, packetsMs, frames
   useEffect(() => {
     const duration = riffleMs + packetsMs;
     if (duration <= 0) return;
+    // Transform seul dans WAAPI : reste sur le thread compositeur GPU au lieu du fil principal.
     const anims = plan.cards.map((keyframes, i) => {
       const node = cardRefs.current[i];
-      return typeof node?.animate === "function"
-        ? node.animate(keyframes as unknown as Keyframe[], { duration, fill: "both", easing: "linear" })
-        : null;
+      if (typeof node?.animate !== "function") return null;
+      const gpuKeyframes: Keyframe[] = keyframes.map(({ offset, transform }) => ({ offset, transform }));
+      return node.animate(gpuKeyframes, { duration, fill: "both", easing: "linear" });
     });
-    return () => anims.forEach((anim) => anim?.cancel());
+
+    // Changements discrets de zIndex regroupés par palier temporel (quelques écritures sur tout le mélange).
+    const zStepsByMs = new Map<number, Array<{ i: number; z: number }>>();
+    plan.cards.forEach((keyframes, i) => {
+      let prevZ = keyframes[0]?.zIndex ?? i;
+      const node = cardRefs.current[i];
+      if (node) node.style.zIndex = String(prevZ);
+      for (let f = 1; f < keyframes.length; f++) {
+        const z = keyframes[f]!.zIndex;
+        if (z === prevZ) continue;
+        prevZ = z;
+        const atMs = Math.round(keyframes[f]!.offset * duration);
+        let bucket = zStepsByMs.get(atMs);
+        if (!bucket) {
+          bucket = [];
+          zStepsByMs.set(atMs, bucket);
+        }
+        bucket.push({ i, z });
+      }
+    });
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    zStepsByMs.forEach((updates, atMs) => {
+      timers.push(
+        setTimeout(() => {
+          for (const { i, z } of updates) {
+            const node = cardRefs.current[i];
+            if (node) node.style.zIndex = String(z);
+          }
+        }, atMs),
+      );
+    });
+
+    return () => {
+      anims.forEach((anim) => anim?.cancel());
+      timers.forEach((timer) => clearTimeout(timer));
+    };
   }, [plan, riffleMs, packetsMs]);
 
   return (
@@ -73,8 +185,6 @@ function ShuffleStack({ count, cardW, cardH, radius, riffleMs, packetsMs, frames
     </>
   );
 }
-
-export type DeckStage = "idle" | "shuffling" | "dealing";
 
 interface DeckZoneProps {
   deckW: number;
@@ -107,6 +217,8 @@ interface DeckZoneProps {
   centerTop?: string;
   /** Paysage compact (hauteur ≤ 620 px) : place le médaillon Pot à droite sans décentrer la pioche. */
   compactHeight?: boolean;
+  /** Store externe optionnel pour piloter la pioche pendant la donne sans re-rendre TableScreen. */
+  motionStore?: DeckMotionStore;
   motionEnabled: boolean;
   premiumFxAllowed: boolean;
   liteMotion: boolean;
@@ -120,15 +232,16 @@ export const DeckZone = memo(function DeckZone({
   dealing = false,
   shuffleDurationMs = 3200,
   shufflePacketsMs = 0,
-  aimAngle = DECK_REST_ANGLE,
-  aimTransitionMs = 320,
-  turnDir = 1,
-  wristOffset,
-  turnSeq = 0,
-  launchSeq = 0,
-  launchEdge = "front",
+  aimAngle: aimAngleProp = DECK_REST_ANGLE,
+  aimTransitionMs: aimTransitionMsProp = 320,
+  turnDir: turnDirProp = 1,
+  wristOffset: wristOffsetProp,
+  turnSeq: turnSeqProp = 0,
+  launchSeq: launchSeqProp = 0,
+  launchEdge: launchEdgeProp = "front",
   centerTop,
   compactHeight = false,
+  motionStore,
   motionEnabled,
   liteMotion,
   portrait = false,
@@ -141,7 +254,21 @@ export const DeckZone = memo(function DeckZone({
   const pulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const stage: DeckStage = stageProp ?? (dealing ? "dealing" : "idle");
+  const storeMotion = useSyncExternalStore(
+    motionStore ? motionStore.subscribe : noopSubscribe,
+    motionStore ? motionStore.getSnapshot : getNullDeckMotion,
+    motionStore ? motionStore.getSnapshot : getNullDeckMotion,
+  );
+
+  const stage: DeckStage = storeMotion?.stage ?? stageProp ?? (dealing ? "dealing" : "idle");
+  const aimAngle = storeMotion?.aimAngle ?? aimAngleProp;
+  const aimTransitionMs = storeMotion?.aimTransitionMs ?? aimTransitionMsProp;
+  const turnDir = storeMotion?.turnDir ?? turnDirProp;
+  const wristOffset = storeMotion?.wristOffset ?? wristOffsetProp;
+  const turnSeq = storeMotion?.turnSeq ?? turnSeqProp;
+  const launchSeq = storeMotion?.launchSeq ?? launchSeqProp;
+  const launchEdge = storeMotion?.launchEdge ?? launchEdgeProp;
+
   const isShuffling = motionEnabled && stage === "shuffling";
   const isDealing = stage === "dealing";
   const effectiveAngle = motionEnabled ? aimAngle : DECK_REST_ANGLE;
@@ -289,7 +416,7 @@ export const DeckZone = memo(function DeckZone({
                   radius={cardRadius}
                   riffleMs={riffleMs}
                   packetsMs={packetsMs}
-                  frames={liteMotion ? 60 : 120}
+                  frames={liteMotion ? 32 : 52}
                 />
               ) : (
                 <>

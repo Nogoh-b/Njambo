@@ -253,8 +253,8 @@
   animation: pcvLavaPulse 2.4s ease-in-out infinite;
 }
 @keyframes pcvLavaPulse {
-  0%, 100% { opacity: 0.65; filter: drop-shadow(0 0 3px var(--c-primary)); }
-  50% { opacity: 1; filter: drop-shadow(0 0 8px var(--c-secondary)); }
+  0%, 100% { opacity: 0.58; }
+  50% { opacity: 1; }
 }
 
 /* 3. Prisme Cristal & Aurore */
@@ -294,10 +294,11 @@
 }
 .bNdopEnergy .borderSvg :global(.nj-border-ndop-flow) {
   stroke-dasharray: 18 18;
-  animation: pcvNdopFlow 3.2s linear infinite;
+  animation: pcvNdopFlow 2.6s ease-in-out infinite;
 }
 @keyframes pcvNdopFlow {
-  to { stroke-dashoffset: -72; }
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 1; }
 }
 
 /* 5. Relique Bronze & Émeraude */

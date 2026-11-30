@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "@/components/ui/GameImage";
-import type { CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 import { T } from "@/config/theme";
 import { CATEGORY_MOTIF_PALETTE, PowerCardMotif, RARITY_METAL_PALETTE } from "@/components/power/PowerCardMotif";
 import { PowerCardBorder } from "@/components/power/PowerCardBorder";
@@ -67,7 +67,7 @@ interface PowerCardViewProps {
   revealHoverDrawer?: boolean;
 }
 
-export function PowerCardView({
+export const PowerCardView = memo(function PowerCardView({
   card,
   qty,
   selected = false,
@@ -225,4 +225,4 @@ export function PowerCardView({
   }
 
   return cardNode;
-}
+});

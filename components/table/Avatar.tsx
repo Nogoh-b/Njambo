@@ -135,21 +135,33 @@ export const Avatar = memo(function Avatar({
           strokeWidth={compactHorizontal ? "3.6" : "3.8"}
         />
         {active && (
-          <circle
-            cx={S / 2}
-            cy={S / 2}
-            r={R}
-            fill="none"
-            stroke={ringStroke}
-            strokeWidth={compactHorizontal ? "3.8" : "4"}
-            strokeLinecap="round"
-            strokeDasharray={C}
-            strokeDashoffset={C * (1 - frac)}
-            style={{
-              transition: "stroke-dashoffset 1s linear, stroke .3s",
-              filter: `drop-shadow(0 0 6px ${ringStroke})`,
-            }}
-          />
+          <>
+            <circle
+              cx={S / 2}
+              cy={S / 2}
+              r={R}
+              fill="none"
+              stroke={ringStroke}
+              strokeOpacity={0.28}
+              strokeWidth={compactHorizontal ? "7.2" : "7.6"}
+              strokeLinecap="round"
+              strokeDasharray={C}
+              strokeDashoffset={C * (1 - frac)}
+              style={{ transition: "stroke-dashoffset 1s linear, stroke .3s" }}
+            />
+            <circle
+              cx={S / 2}
+              cy={S / 2}
+              r={R}
+              fill="none"
+              stroke={ringStroke}
+              strokeWidth={compactHorizontal ? "3.8" : "4"}
+              strokeLinecap="round"
+              strokeDasharray={C}
+              strokeDashoffset={C * (1 - frac)}
+              style={{ transition: "stroke-dashoffset 1s linear, stroke .3s" }}
+            />
+          </>
         )}
       </svg>
       <span style={{ position: "absolute", inset: compactHorizontal ? 4 : 5 }}>
@@ -237,9 +249,8 @@ export const Avatar = memo(function Avatar({
           borderRadius: 999,
           border: `1.5px solid ${active ? ringStroke : "rgba(255, 214, 96, 0.34)"}`,
           background: active
-            ? "linear-gradient(125deg, rgba(46, 30, 14, 0.94), rgba(9, 20, 16, 0.94))"
-            : "rgba(8, 19, 16, 0.88)",
-          backdropFilter: "blur(6px)",
+            ? "linear-gradient(125deg, rgba(46, 30, 14, 0.95), rgba(9, 20, 16, 0.95))"
+            : "rgba(8, 19, 16, 0.92)",
           boxShadow: active
             ? `0 6px 18px rgba(0, 0, 0, 0.56), 0 0 18px ${ringStroke}48`
             : "0 6px 14px rgba(0, 0, 0, 0.44)",
