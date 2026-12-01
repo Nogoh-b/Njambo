@@ -271,10 +271,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     canGoBack: initial.index > 0,
     previousScene: initial.index > 0 ? initial.entries[initial.index - 1].scene : null,
   }));
-  const [audioPrefs, setAudioPrefs] = useState<StoredAudioSettings>(DEFAULT_AUDIO_SETTINGS);
-  useEffect(() => {
-    setAudioPrefs(loadAudioSettings());
-  }, []);
+  const [audioPrefs, setAudioPrefs] = useState<StoredAudioSettings>(() =>
+    typeof window === "undefined" ? DEFAULT_AUDIO_SETTINGS : loadAudioSettings(),
+  );
 
   const updateAudioPrefs = useCallback((patch: Partial<StoredAudioSettings>) => {
     setAudioPrefs((prev) => {
@@ -370,6 +369,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const audioCatalog = useAudioCatalogConfig();
   const gxeMusic = useMusic();
+  const initialMusicBootedRef = useRef(false);
   useEffect(() => {
     if (!musicOn) {
       gxeMusic.stop();
@@ -381,11 +381,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
       gxeMusic.stop();
       return;
     }
-    gxeMusic.start({
-      trackUrl: resolved.trackUrl,
-      volume: resolved.volume,
-      crossfadeMs: resolved.crossfadeMs,
-    });
+    const startTrack = () => {
+      initialMusicBootedRef.current = true;
+      gxeMusic.start({
+        trackUrl: resolved.trackUrl!,
+        volume: resolved.volume,
+        crossfadeMs: resolved.crossfadeMs,
+      });
+    };
+    // Au tout premier boot sur le Salon, diffère le fetch + decodeAudioData du MP3 (470 Ko)
+    // après la fin de l'animation d'ouverture (~950 ms) ; les transitions suivantes restent immédiates.
+    if (!initialMusicBootedRef.current && trackId === "music_salon") {
+      const timer = window.setTimeout(startTrack, 950);
+      return () => window.clearTimeout(timer);
+    }
+    startTrack();
   }, [musicOn, scene, audioCatalog, gxeMusic]);
 
   useEffect(() => () => gxeMusic.stop(), [gxeMusic]);

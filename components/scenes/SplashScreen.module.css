@@ -1,5 +1,7 @@
 .splash {
-  position: relative;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -86,10 +88,9 @@
   position: absolute;
   border-radius: 50%;
   background: radial-gradient(circle, #fff8cc 0%, #ffcf40 55%, transparent 100%);
-  box-shadow: 0 0 10px rgba(255, 207, 64, 0.72);
+  box-shadow: 0 0 8px rgba(255, 207, 64, 0.65);
   opacity: 0;
   animation: splashSparkRise 4.6s ease-in-out infinite;
-  will-change: transform, opacity;
 }
 
 .strip {
@@ -132,6 +133,7 @@
   display: grid;
   place-items: center;
   margin-bottom: clamp(4px, 1.4vh, 10px);
+  contain: layout style;
 }
 
 .shockwave {
@@ -213,6 +215,7 @@
   margin: clamp(4px, 1vh, 10px) 0 clamp(8px, 1.8vh, 16px);
   display: grid;
   place-items: center;
+  contain: layout style;
 }
 
 .card {
@@ -316,7 +319,7 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.56)) drop-shadow(0 0 22px rgba(255, 207, 64, 0.22));
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.52));
 }
 
 .tagline {
@@ -343,6 +346,7 @@
     0 16px 34px rgba(0, 0, 0, 0.44);
   display: grid;
   gap: 8px;
+  contain: layout style;
 }
 
 .loadMeta {

@@ -185,7 +185,7 @@ function startLiveOpsSockets() {
         const next = versions.filter((event): event is EventVersion => Boolean(event?.published));
         updateLiveOps((current) => ({
           ...current,
-          events: next.length ? next : current.events,
+          events: next.length && !sameEventsList(current.events, next) ? next : current.events,
           loaded: { ...current.loaded, events: true },
           error: null,
         }));
@@ -239,6 +239,25 @@ function subscribeLiveOps(listener: () => void) {
   };
 }
 
+function sameEventsList(a: EventVersion[], b: EventVersion[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (
+      a[i].eventId !== b[i].eventId ||
+      a[i].revision !== b[i].revision ||
+      a[i].title !== b[i].title ||
+      a[i].imageUrl !== b[i].imageUrl ||
+      a[i].startsAt !== b[i].startsAt ||
+      a[i].endsAt !== b[i].endsAt ||
+      a[i].published !== b[i].published
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Flux public du contenu publié, partagé en mémoire entre tous les écrans.
  * Les valeurs embarquées gardent l'application utilisable hors ligne et sont
@@ -246,6 +265,12 @@ function subscribeLiveOps(listener: () => void) {
  */
 export function useLiveOpsContent(): LiveOpsContent {
   return useSyncExternalStore(subscribeLiveOps, () => liveOpsSnapshot, () => SERVER_LIVE_OPS_SNAPSHOT);
+}
+
+/** Sélecteur ciblé sur `events` : garde le store LiveOps chaud sans re-rendre l'accueil
+ *  lorsque `offers`, `boosters` ou `shopConfig` arrivent au boot. */
+export function useLiveOpsEvents(): EventVersion[] {
+  return useSyncExternalStore(subscribeLiveOps, () => liveOpsState.events, () => SERVER_LIVE_OPS_SNAPSHOT.events);
 }
 
 /* ═══════════════ Store partagé des parcours d'événements du joueur ═══════════════ */

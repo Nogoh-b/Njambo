@@ -12,8 +12,9 @@ import { doc, onSnapshot } from "@/lib/firestoreClient";
 
 export function useAudioCatalogSync() {
   useEffect(() => {
+    let prefetchTimer: number | null = null;
     try {
-      return onSnapshot(
+      const stop = onSnapshot(
         doc(db, "runtime_config", AUDIO_CATALOG_DOC),
         (snapshot) => {
           const normalized = normalizeAudioCatalogConfig(snapshot.exists() ? snapshot.data() : undefined);
@@ -21,12 +22,22 @@ export function useAudioCatalogSync() {
           const customSfx = Object.entries(normalized.slots)
             .filter(([id, override]) => GAME_SOUND_BY_ID[id as GameSoundId]?.kind === "sfx" && override?.enabled !== false && Boolean(override?.url))
             .map(([, override]) => audioAsset(override?.url));
-          if (customSfx.length > 0) prefetchAssets(customSfx);
+          if (customSfx.length > 0) {
+            if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
+            prefetchTimer = window.setTimeout(() => {
+              prefetchTimer = null;
+              prefetchAssets(customSfx);
+            }, 1500);
+          }
         },
         () => {
           /* hors ligne : conserve les réglages par défaut / derniers connus */
         },
       );
+      return () => {
+        if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
+        stop();
+      };
     } catch {
       return undefined;
     }

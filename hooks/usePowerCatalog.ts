@@ -39,9 +39,19 @@ export function usePowerCatalogLoader() {
   useEffect(() => {
     let raw: { cards: PowerModule[]; revision: number } | null = null;
     let applied = -1;
+    let prefetchTimer: number | null = null;
 
-    // Si le catalogue est déjà en mémoire (ex. retour depuis /admin), précharge ses sons sans attendre.
-    prefetchPowerCatalogSounds(listPowerModules());
+    // Diffère le préchargement des MP3 de pouvoirs hors de la fenêtre d'ouverture de l'accueil (~1,5 s).
+    const scheduleSoundPrefetch = (cards: readonly PowerModule[]) => {
+      if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
+      prefetchTimer = window.setTimeout(() => {
+        prefetchTimer = null;
+        prefetchPowerCatalogSounds(cards);
+      }, 1500);
+    };
+
+    // Si le catalogue est déjà en mémoire (ex. retour depuis /admin), précharge ses sons au calme.
+    scheduleSoundPrefetch(listPowerModules());
 
     const apply = () => {
       if (!raw) return;
@@ -50,7 +60,7 @@ export function usePowerCatalogLoader() {
       if (raw.revision === applied && cards.length === raw.cards.length) return;
       if (setPowerCatalog(cards, raw.revision)) {
         applied = raw.revision;
-        prefetchPowerCatalogSounds(cards);
+        scheduleSoundPrefetch(cards);
       }
     };
     const stopCards = onSnapshot(doc(db, "power_catalog", "current"), (snapshot) => {
@@ -58,7 +68,7 @@ export function usePowerCatalogLoader() {
       const revision = Number(snapshot.get("revision") ?? 0);
       const cards = (snapshot.get("cards") ?? []) as PowerModule[];
       if (revision === powerCatalogRevision()) {
-        prefetchPowerCatalogSounds(cards);
+        scheduleSoundPrefetch(cards);
         return;
       }
       raw = { cards, revision };
@@ -66,7 +76,11 @@ export function usePowerCatalogLoader() {
     }, () => { /* hors ligne : on garde le catalogue courant */ });
     // Les modèles arrivent parfois après les cartes : on revalide alors les cartes écartées.
     const stopMotifs = subscribeMotifCatalog(() => { applied = -1; apply(); });
-    return () => { stopCards(); stopMotifs(); };
+    return () => {
+      if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
+      stopCards();
+      stopMotifs();
+    };
   }, []);
 }
 

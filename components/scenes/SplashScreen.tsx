@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { gsap } from "gsap";
-import { loadAssets, normalizeAssets, prefetchAssets } from "@/lib/assets/AssetLoader";
+import { loadAssets, normalizeAssets } from "@/lib/assets/AssetLoader";
 import { menuManifest } from "@/lib/assets/manifests";
 import type { MotionLevel } from "@/lib/motion";
 import { deriveMotionLevel, preferenceMotionLevel } from "@/lib/motionPolicy";
@@ -13,6 +13,8 @@ type SplashMotionMode = MotionLevel | "reduced" | "off";
 
 interface SplashScreenProps {
   onComplete: () => void;
+  /** Déclenche le pré-montage silencieux de NjamboApp derrière le Splash une fois son entrée GSAP stabilisée. */
+  onPreMountApp?: () => void;
   /** Promesse du chunk NjamboApp lancé en parallèle par AppBootstrap. */
   runtimePromise?: Promise<unknown> | null;
 }
@@ -34,12 +36,6 @@ const SPARKS = [
   { left: "7%", top: "52%", size: 4, delay: "1.4s", dur: "4.6s" },
   { left: "30%", top: "14%", size: 3.5, delay: "2.1s", dur: "4.9s" },
   { left: "70%", top: "15%", size: 4, delay: "0.9s", dur: "4.3s" },
-  { left: "26%", top: "64%", size: 3, delay: "1.6s", dur: "5.4s" },
-  { left: "74%", top: "60%", size: 3.5, delay: "2.4s", dur: "4.7s" },
-  { left: "48%", top: "11%", size: 3.5, delay: "1.1s", dur: "5.1s" },
-  { left: "54%", top: "84%", size: 4, delay: "0.3s", dur: "4.5s" },
-  { left: "39%", top: "30%", size: 3, delay: "2.7s", dur: "4.8s" },
-  { left: "62%", top: "34%", size: 3, delay: "1.8s", dur: "4.4s" },
 ] as const;
 
 const WATERMARKS = [
@@ -83,7 +79,14 @@ function readSplashMotionMode(): SplashMotionMode {
   }
 }
 
-export function SplashScreen({ onComplete, runtimePromise }: SplashScreenProps) {
+function splashStatusText(pct: number, ready: boolean): string {
+  if (ready) return "Salon prêt !";
+  if (pct < 40) return "Mise en place du tapis…";
+  if (pct < 78) return "Préparation des cartes & icônes…";
+  return "Ouverture du Salon Royal…";
+}
+
+export function SplashScreen({ onComplete, onPreMountApp, runtimePromise }: SplashScreenProps) {
   const rootRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const medallionRef = useRef<HTMLDivElement>(null);
@@ -93,9 +96,17 @@ export function SplashScreen({ onComplete, runtimePromise }: SplashScreenProps) 
   const titleRef = useRef<HTMLHeadingElement>(null);
   const taglineRef = useRef<HTMLParagraphElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
+  const barFillRef = useRef<HTMLDivElement>(null);
+  const pctTextRef = useRef<HTMLElement>(null);
+  const statusTextRef = useRef<HTMLSpanElement>(null);
+  const progressBarRef = useRef<HTMLDivElement>(null);
+  const pipRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const exitPlayedRef = useRef(false);
+  const preMountedRef = useRef(false);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
+  const onPreMountAppRef = useRef(onPreMountApp);
+  onPreMountAppRef.current = onPreMountApp;
 
   const [motionMode] = useState<SplashMotionMode>(readSplashMotionMode);
   const reduced = motionMode === "off" || motionMode === "reduced" || motionMode === "lite";
@@ -104,10 +115,11 @@ export function SplashScreen({ onComplete, runtimePromise }: SplashScreenProps) 
   const criticalAssets = useMemo(() => normalizeAssets(manifest.critical), [manifest]);
   const totalSteps = criticalAssets.length + (runtimePromise ? 1 : 0);
 
-  const [loadedSteps, setLoadedSteps] = useState(0);
   const [readyToExit, setReadyToExit] = useState(false);
-  const [displayPct, setDisplayPct] = useState(6);
   const startedAtRef = useRef<number>(0);
+  const realRatioRef = useRef<number>(totalSteps > 0 ? 0 : 1);
+  const displayPctRef = useRef<number>(6);
+  const lastStatusRef = useRef<string>(splashStatusText(6, false));
 
   const minDisplayMs =
     motionMode === "off"
@@ -125,19 +137,31 @@ export function SplashScreen({ onComplete, runtimePromise }: SplashScreenProps) 
     let minTimer: number | null = null;
     startedAtRef.current = performance.now();
 
+    const triggerPreMount = () => {
+      if (cancelled || preMountedRef.current) return;
+      preMountedRef.current = true;
+      onPreMountAppRef.current?.();
+    };
+
+    // Après la chorégraphie d'entrée GSAP (~850 ms), pré-monte NjamboApp sous le Splash opaque
+    // pour que les contexts/snapshots hydratent à l'abri — 0 frame sautée à la révélation.
+    const preMountTimer = window.setTimeout(triggerPreMount, reduced ? 0 : 850);
+
     let assetsLoaded = 0;
     let runtimeLoaded = runtimePromise ? 0 : 1;
     const publish = () => {
-      if (!cancelled) setLoadedSteps(assetsLoaded + runtimeLoaded);
+      if (cancelled) return;
+      realRatioRef.current = totalSteps > 0 ? Math.min(1, (assetsLoaded + runtimeLoaded) / totalSteps) : 1;
     };
 
     const finish = () => {
       if (cancelled || finished) return;
       finished = true;
       window.clearTimeout(maxTimer);
+      window.clearTimeout(preMountTimer);
       if (minTimer !== null) window.clearTimeout(minTimer);
-      setLoadedSteps(totalSteps);
-      prefetchAssets(manifest.background);
+      realRatioRef.current = 1;
+      triggerPreMount();
       setReadyToExit(true);
     };
 
@@ -171,20 +195,44 @@ export function SplashScreen({ onComplete, runtimePromise }: SplashScreenProps) 
     return () => {
       cancelled = true;
       window.clearTimeout(maxTimer);
+      window.clearTimeout(preMountTimer);
       if (minTimer !== null) window.clearTimeout(minTimer);
     };
-  }, [criticalAssets, manifest.background, minDisplayMs, runtimePromise, totalSteps]);
+  }, [criticalAssets, minDisplayMs, reduced, runtimePromise, totalSteps]);
 
-  /* ── 2. Progression visuelle fluide (ne dépasse jamais le chargement réel) ── */
-  const realRatio = totalSteps > 0 ? Math.min(1, loadedSteps / totalSteps) : 1;
-  const realRatioRef = useRef(realRatio);
-  realRatioRef.current = realRatio;
-
+  /* ── 2. Progression visuelle fluide pilotée par refs DOM (0 re-rendu React pendant GSAP) ── */
   useEffect(() => {
+    const applyVisualPct = (pct: number, isReady: boolean) => {
+      const clamped = Math.max(6, Math.min(100, pct));
+      const ratio = Math.max(0.05, Math.min(1, clamped / 100));
+      if (barFillRef.current) {
+        barFillRef.current.style.transform = `scaleX(${ratio})`;
+      }
+      if (pctTextRef.current) {
+        pctTextRef.current.textContent = `${clamped} %`;
+      }
+      if (progressBarRef.current) {
+        progressBarRef.current.setAttribute("aria-valuenow", String(clamped));
+        progressBarRef.current.setAttribute("aria-label", `Chargement du salon ${clamped} %`);
+      }
+      const nextStatus = splashStatusText(clamped, isReady);
+      if (nextStatus !== lastStatusRef.current) {
+        lastStatusRef.current = nextStatus;
+        if (statusTextRef.current) statusTextRef.current.textContent = nextStatus;
+      }
+      for (let i = 0; i < SUIT_PIPS.length; i += 1) {
+        const el = pipRefs.current[i];
+        if (!el) continue;
+        el.classList.toggle(styles.suitPipLit, clamped >= SUIT_PIPS[i].threshold);
+      }
+    };
+
     if (readyToExit) {
-      setDisplayPct(100);
+      displayPctRef.current = 100;
+      applyVisualPct(100, true);
       return;
     }
+
     let rafId = 0;
     const tick = () => {
       const elapsed = Math.max(0, performance.now() - (startedAtRef.current || performance.now()));
@@ -192,11 +240,15 @@ export function SplashScreen({ onComplete, runtimePromise }: SplashScreenProps) 
       const easedTime = 1 - Math.pow(1 - timeFrac, 1.4);
       const bounded = Math.min(realRatioRef.current, easedTime);
       const target = Math.min(98, Math.max(6, Math.round(bounded * 98)));
-      setDisplayPct((current) => {
-        if (target <= current) return current;
+      const current = displayPctRef.current;
+      if (target > current) {
         const step = Math.max(1, Math.ceil((target - current) * 0.2));
-        return Math.min(target, current + step);
-      });
+        const next = Math.min(target, current + step);
+        if (next !== current) {
+          displayPctRef.current = next;
+          applyVisualPct(next, false);
+        }
+      }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
@@ -327,15 +379,9 @@ export function SplashScreen({ onComplete, runtimePromise }: SplashScreenProps) 
     };
   }, [motionMode, readyToExit, reduced]);
 
-  const statusText = readyToExit
-    ? "Salon prêt !"
-    : displayPct < 40
-      ? "Mise en place du tapis…"
-      : displayPct < 78
-        ? "Préparation des cartes & icônes…"
-        : "Ouverture du Salon Royal…";
-
-  const ratio = Math.max(0.05, Math.min(1, displayPct / 100));
+  const initialPct = readyToExit ? 100 : displayPctRef.current;
+  const initialStatusText = splashStatusText(initialPct, readyToExit);
+  const initialRatio = Math.max(0.05, Math.min(1, initialPct / 100));
 
   return (
     <main
@@ -448,26 +494,28 @@ export function SplashScreen({ onComplete, runtimePromise }: SplashScreenProps) 
         {/* Dock de chargement réel */}
         <div ref={dockRef} className={styles.loadDock}>
           <div className={styles.loadMeta}>
-            <span className={styles.loadLabel}>{statusText}</span>
-            <strong className={styles.loadPct}>{displayPct} %</strong>
+            <span ref={statusTextRef} className={styles.loadLabel}>{initialStatusText}</span>
+            <strong ref={pctTextRef} className={styles.loadPct}>{initialPct} %</strong>
           </div>
           <div
+            ref={progressBarRef}
             className={styles.bar}
             role="progressbar"
-            aria-label={`Chargement du salon ${displayPct} %`}
+            aria-label={`Chargement du salon ${initialPct} %`}
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={displayPct}
+            aria-valuenow={initialPct}
           >
-            <div className={styles.barFill} style={{ transform: `scaleX(${ratio})` }} />
+            <div ref={barFillRef} className={styles.barFill} style={{ transform: `scaleX(${initialRatio})` }} />
             <span className={styles.barGlint} aria-hidden="true" />
           </div>
           <div className={styles.suitPips} aria-hidden="true">
-            {SUIT_PIPS.map((pip) => {
-              const lit = displayPct >= pip.threshold;
+            {SUIT_PIPS.map((pip, idx) => {
+              const lit = initialPct >= pip.threshold;
               return (
                 <span
                   key={pip.suit}
+                  ref={(node) => { pipRefs.current[idx] = node; }}
                   className={`${styles.suitPip} ${styles[`pip_${pip.tone}`]}${lit ? ` ${styles.suitPipLit}` : ""}`}
                 >
                   {pip.suit}

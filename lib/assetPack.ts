@@ -50,6 +50,11 @@ const globalListeners = new Set<() => void>();
 let started = false;
 /** Dernier document runtime_config/asset_pack reçu : relu quand la liste des packs importés change. */
 let lastPackDoc: { data: unknown } | null = null;
+/** Empreinte JSON des derniers packs importés appliqués : évite 2 recalculs `:root` + re-rendus au boot si rien n'a changé. */
+let lastImportedPacksJson: string | null = null;
+let lastSystemPacksJson: string | null = null;
+/** Cache des valeurs CSS déjà posées sur :root : n'écrit dans documentElement.style qu'en cas de changement réel. */
+const appliedCssValues = new Map<string, string>();
 
 function resolveEffectiveSelection(): AssetPackSelection {
   return {
@@ -69,7 +74,10 @@ function applyCss(selection: AssetPackSelection) {
   if (typeof document === "undefined") return;
   const root = document.documentElement.style;
   for (const [name, path] of Object.entries(CSS_ASSETS)) {
-    root.setProperty(name, `url("${resolveAssetUrl(crispAssetUrl(path), selection)}")`);
+    const nextValue = `url("${resolveAssetUrl(crispAssetUrl(path), selection)}")`;
+    if (appliedCssValues.get(name) === nextValue) continue;
+    appliedCssValues.set(name, nextValue);
+    root.setProperty(name, nextValue);
   }
 }
 
@@ -115,14 +123,20 @@ export function applyAssetPackDoc(data: unknown) {
 
 /** Applique la liste des packs Pouvoir importés (runtime_config/power_packs). */
 export function setImportedPacks(packs: readonly ImportedPowerPack[]) {
+  const serialized = JSON.stringify({ packs });
+  if (serialized === lastImportedPacksJson) return;
+  lastImportedPacksJson = serialized;
   setImportedPowerPacks(packs);
-  try { localStorage.setItem(IMPORTED_STORAGE_KEY, JSON.stringify({ packs })); } catch { /* stockage indisponible */ }
+  try { localStorage.setItem(IMPORTED_STORAGE_KEY, serialized); } catch { /* stockage indisponible */ }
   refreshPackSelection();
 }
 
 export function setSystemPacks(packs: readonly ImportedSystemPack[]) {
+  const serialized = JSON.stringify({ packs });
+  if (serialized === lastSystemPacksJson) return;
+  lastSystemPacksJson = serialized;
   setImportedSystemPacks(packs);
-  try { localStorage.setItem(SYSTEM_STORAGE_KEY, JSON.stringify({ packs })); } catch { /* stockage indisponible */ }
+  try { localStorage.setItem(SYSTEM_STORAGE_KEY, serialized); } catch { /* stockage indisponible */ }
   refreshPackSelection();
 }
 
@@ -140,11 +154,15 @@ function start() {
   started = true;
   try {
     const cached = localStorage.getItem(IMPORTED_STORAGE_KEY);
-    if (cached) setImportedPowerPacks(readImportedPowerPacks(JSON.parse(cached)));
+    const parsed = cached ? readImportedPowerPacks(JSON.parse(cached)) : [];
+    lastImportedPacksJson = JSON.stringify({ packs: parsed });
+    if (parsed.length) setImportedPowerPacks(parsed);
   } catch { /* cache absent ou illisible */ }
   try {
     const cached = localStorage.getItem(SYSTEM_STORAGE_KEY);
-    if (cached) setImportedSystemPacks(readImportedSystemPacks(JSON.parse(cached)));
+    const parsed = cached ? readImportedSystemPacks(JSON.parse(cached)) : [];
+    lastSystemPacksJson = JSON.stringify({ packs: parsed });
+    if (parsed.length) setImportedSystemPacks(parsed);
   } catch { /* cache absent ou illisible */ }
   const saved = { ...globalSelection };
   for (const scope of ASSET_PACK_SCOPES) {

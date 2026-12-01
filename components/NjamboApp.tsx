@@ -117,7 +117,7 @@ const MiniGamesScreen = lazyScene(SCENE_IMPORTS.MiniGamesScreen, (module) => mod
    l'écran de chargement au lancement d'une partie et les états partagés
    entre scènes (table → result). */
 
-function SceneRouter() {
+function SceneRouter({ revealed = true }: { revealed?: boolean }) {
   const {
     scene,
     navigateTo,
@@ -301,11 +301,18 @@ function SceneRouter() {
     return () => window.clearTimeout(timer);
   }, [approachingTable, powersKey, myCosmetics]);
 
-  /* Approche des autres écrans riches : profil → collection, menu → boutique. */
+  /* Approche des autres écrans riches : profil → collection, menu → boutique.
+     Différé après la stabilisation de l'ouverture (évite 24 décodages WebP pendant l'entrée du Salon). */
   useEffect(() => {
+    if (!revealed) return;
     const next = SCENE_APPROACH[scene];
-    if (next) prefetchAssets(sceneManifest(next).critical);
-  }, [scene]);
+    if (!next) return;
+    const delayMs = scene === "menu" ? 1400 : 800;
+    const timer = window.setTimeout(() => {
+      prefetchAssets(sceneManifest(next).critical);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [revealed, scene]);
 
   /* Notifications d'événement : /?event=<id> au démarrage, ou clic sur une
      notification alors que l'app est déjà ouverte (message du service worker). */
@@ -323,8 +330,9 @@ function SceneRouter() {
   }, [navigateTo, setEventDetailId]);
 
   useEffect(() => {
+    if (!revealed) return;
     schedulePostSplashPreload();
-  }, [scene]);
+  }, [revealed, scene]);
 
   useEffect(() => {
     if (!user) return;
@@ -849,11 +857,16 @@ function SceneRouter() {
         {menuMounted && (
           <div
             className={menuVisible ? undefined : "nj-scene-dormant"}
-            aria-hidden={onMenu ? undefined : true}
-            inert={!onMenu}
+            aria-hidden={onMenu && revealed ? undefined : true}
+            inert={!onMenu || !revealed}
             style={{ position: "fixed", inset: 0, zIndex: 0, visibility: menuVisible ? "visible" : "hidden" }}
           >
-            <MenuScreen resumeRoomType={resumeRoomType} onResumeGame={handleResumeGame} />
+            <MenuScreen
+              resumeRoomType={resumeRoomType}
+              onResumeGame={handleResumeGame}
+              dormant={!onMenu || !revealed}
+              revealed={revealed}
+            />
           </div>
         )}
 
@@ -953,7 +966,7 @@ function SceneRouter() {
         {/* Coach de l'Académie : un seul calque, au-dessus de la table et des écrans. */}
         <CoachLayer />
 
-        {entryDoorOpen && (
+        {revealed && entryDoorOpen && (
           <EntryDoor
             onDiscover={() => answerEntryDoor("discover")}
             onKnown={() => answerEntryDoor("known")}
@@ -1023,7 +1036,7 @@ function SceneRouter() {
 }
 
 /* ═══════════════ Composant racine ═══════════════ */
-export default function NjamboApp() {
+export default function NjamboApp({ revealed = true }: { revealed?: boolean }) {
   return (
     <AuthProvider>
       <EconomyProvider>
@@ -1031,7 +1044,7 @@ export default function NjamboApp() {
           <GameProvider>
             <MotionProfileProvider clientOnly>
               <LobbyProvider>
-                <SceneRouter />
+                <SceneRouter revealed={revealed} />
               </LobbyProvider>
             </MotionProfileProvider>
           </GameProvider>

@@ -19,8 +19,7 @@ import { useDefaultCosmetics } from "@/hooks/useDefaultCosmetics";
 import { setPlayerAssetPackOverrides } from "@/lib/assetPack";
 import { setPlayerCardFaceOverride } from "@/lib/cardFaceStore";
 import { setPlayerPowerBorderOverride } from "@/lib/powerBorderStore";
-import { db } from "@/lib/firebase";
-import { doc, onSnapshot } from "@/lib/firestoreClient";
+import { subscribePlayerDoc } from "@/lib/playerDocStore";
 
 function cssUrlValue(url: string): string {
   return `url("${url.replace(/"/g, "%22")}")`;
@@ -34,11 +33,17 @@ export function useMyCosmetics(applyIdentity = false): PlayerCosmetics {
   const uid = user && !user.isAnonymous ? user.uid : null;
 
   useEffect(() => {
-    if (!uid) { setRawCosmetics({}); return; }
-    return onSnapshot(
-      doc(db, "players", uid),
-      (snapshot) => setRawCosmetics(readPlayerCosmetics(snapshot.get("equippedCosmetics"))),
-      () => setRawCosmetics({}),
+    if (!uid) {
+      setRawCosmetics((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      return;
+    }
+    return subscribePlayerDoc(
+      uid,
+      (snapshot) => {
+        const next = readPlayerCosmetics(snapshot.get("equippedCosmetics"));
+        setRawCosmetics((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      },
+      () => setRawCosmetics((prev) => (Object.keys(prev).length === 0 ? prev : {})),
     );
   }, [uid]);
 

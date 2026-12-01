@@ -2,16 +2,15 @@
 
 import Image from "@/components/ui/GameImage";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { motion } from "motion/react";
 import { GameShell } from "@/components/ui/GameShell";
 import { GameModal } from "@/components/ui/GameModal";
 import { AvatarIllustration, NjamboIcon, type NjamboIconName, type NjamboIconTone } from "@/components/ui/Art";
 import { MAX_EQUIPPED_POWERS, POWER_CARDS_BY_ID } from "@/config/powerCards";
 import { useGameStable } from "@/contexts/GameContext";
 import { useEconomy } from "@/contexts/EconomyContext";
-import { DEFAULT_EVENTS, doualaDayKey, totalFreePlaysLeft, type Reward } from "@/domain";
+import { DEFAULT_EVENTS, doualaDayKey, totalFreePlaysLeft, type EventVersion, type Reward } from "@/domain";
 import { useAuth } from "@/hooks/useAuth";
-import { useLiveOpsContent } from "@/hooks/useLiveOpsContent";
+import { useLiveOpsEvents } from "@/hooks/useLiveOpsContent";
 import {
   GAME_MODE_CATALOG,
   isGameModeLocked,
@@ -45,6 +44,8 @@ interface MenuScreenProps {
   onResumeGame?: () => void;
   /** Accueil gardé monté mais couvert par une autre scène (voir NjamboApp) : boucles en pause. */
   dormant?: boolean;
+  /** False pendant le pré-montage silencieux derrière le SplashScreen : l'entrée attend la révélation. */
+  revealed?: boolean;
 }
 
 const ZERO_STATS: PlayerStats = { played: 0, won: 0, bestWin: 0 };
@@ -132,24 +133,25 @@ const AnimatedResourceValue = memo(function AnimatedResourceValue({
 
     const previous = previousRef.current;
     previousRef.current = value;
-    if (!enabled) {
+    // Hydratation initiale (`previous === null`) : rendu immédiat sans 3 boucles rAF
+    // qui écriraient `textContent` + `toLocaleString` à 60 fps pendant l'animation d'ouverture.
+    if (!enabled || previous === null || previous === value) {
       element.textContent = format(value);
       return;
     }
 
-    const initialOffset = Math.max(1, Math.round(Math.abs(value) * 0.08));
-    const from = previous ?? Math.max(0, value - initialOffset);
-    if (from === value) {
-      element.textContent = format(value);
-      return;
-    }
-
-    const duration = previous === null ? 420 : 540;
+    const from = previous;
+    const duration = 500;
     const startedAt = performance.now();
+    let lastRendered = Math.round(from);
     const tick = (now: number) => {
       const progress = Math.min(1, (now - startedAt) / duration);
       const eased = 1 - Math.pow(1 - progress, 3);
-      element.textContent = format(Math.round(from + (value - from) * eased));
+      const rounded = Math.round(from + (value - from) * eased);
+      if (rounded !== lastRendered) {
+        lastRendered = rounded;
+        element.textContent = format(rounded);
+      }
       if (progress < 1) frameRef.current = requestAnimationFrame(tick);
     };
     frameRef.current = requestAnimationFrame(tick);
@@ -171,7 +173,7 @@ function rewardLabel(reward: Reward | undefined) {
   }
 }
 
-function ResourcePillButton({
+const ResourcePillButton = memo(function ResourcePillButton({
   kind,
   asset,
   label,
@@ -261,9 +263,9 @@ function ResourcePillButton({
       </span>
     </button>
   );
-}
+});
 
-function ModeChipButton({
+const ModeChipButton = memo(function ModeChipButton({
   mode,
   locked,
   onOpen,
@@ -271,17 +273,17 @@ function ModeChipButton({
 }: {
   mode: GameModeCatalogEntry;
   locked?: boolean;
-  onOpen: () => void;
-  onPrefetch?: () => void;
+  onOpen: (scene: SceneName) => void;
+  onPrefetch?: (scene: SceneName) => void;
 }) {
   return (
     <button
       data-nj-skin="none"
       type="button"
       className={`${styles.modeChip} ${styles[`chip_${mode.tone}`]}${locked ? ` ${styles.modeChipLocked}` : ""}`}
-      onClick={onOpen}
-      onPointerEnter={onPrefetch}
-      onFocus={onPrefetch}
+      onClick={() => onOpen(mode.scene)}
+      onPointerEnter={onPrefetch ? () => onPrefetch(mode.scene) : undefined}
+      onFocus={onPrefetch ? () => onPrefetch(mode.scene) : undefined}
       aria-label={`${locked ? "Créer un compte pour jouer à" : "Jouer à"} ${mode.title}`}
     >
       <span className={styles.chipGleam} aria-hidden="true" />
@@ -296,18 +298,242 @@ function ModeChipButton({
       )}
     </button>
   );
+});
+
+/* ═══ Pièce maîtresse isolée : ne se re-rend jamais lors des mises à jour économie/social/LiveOps ═══ */
+const HeroTableCenterpiece = memo(function HeroTableCenterpiece({
+  canResume,
+  motionEnabled,
+}: {
+  canResume: boolean;
+  motionEnabled: boolean;
+}) {
+  const [activeCardIdx, setActiveCardIdx] = useState<number | null>(null);
+  const [cardBurstState, setCardBurstState] = useState<{ idx: number; key: number } | null>(null);
+  const [dealCycle, setDealCycle] = useState(0);
+  const cardBurstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (cardBurstTimerRef.current) clearTimeout(cardBurstTimerRef.current);
+  }, []);
+
+  const handleCardTap = (index: number) => {
+    setActiveCardIdx((prev) => {
+      const next = prev === index ? null : index;
+      if (next !== null && motionEnabled) {
+        if (cardBurstTimerRef.current) clearTimeout(cardBurstTimerRef.current);
+        setCardBurstState({ idx: index, key: Date.now() });
+        cardBurstTimerRef.current = setTimeout(() => {
+          setCardBurstState(null);
+          cardBurstTimerRef.current = null;
+        }, 680);
+      }
+      return next;
+    });
+  };
+
+  const handleShuffleFan = () => {
+    setActiveCardIdx(null);
+    setCardBurstState(null);
+    setDealCycle((c) => c + 1);
+  };
+
+  const activeCardNote = activeCardIdx !== null ? HERO_FAN_CARDS[activeCardIdx]?.note : null;
+
+  return (
+    <div className={styles.tableCenterpiece}>
+      {/* Halo solaire rotatif derrière la table royale */}
+      <span className={styles.tableSunburst} aria-hidden="true" />
+
+      <div className={styles.tableOval} aria-hidden="true">
+        <span className={styles.tableRailShine} />
+        <span className={`${styles.tableRivet} ${styles.rivetTL}`} />
+        <span className={`${styles.tableRivet} ${styles.rivetTR}`} />
+        <span className={`${styles.tableRivet} ${styles.rivetBL}`} />
+        <span className={`${styles.tableRivet} ${styles.rivetBR}`} />
+        <span className={styles.tableFeltBed}>
+          <span className={styles.tableOvalInner} />
+          <span className={styles.feltLightSweep} />
+        </span>
+
+        {/* Jetons & cauris 2,5D posés sur le rebord de table */}
+        <span className={styles.tablePropLeft}>
+          <Image src={sysAsset("/assets/njambo/economy/nkap-64.webp")} alt="" width={28} height={28} />
+        </span>
+        <span className={styles.tablePropRight}>
+          <Image src={sysAsset("/assets/njambo/economy/cauri-64.webp")} alt="" width={26} height={26} />
+        </span>
+      </div>
+
+      <div className={styles.brandBanner}>
+        <span className={styles.statusPill}>
+          <span className={styles.statusDot} aria-hidden="true" />
+          {canResume ? "Partie en cours" : t("home.playKicker")}
+        </span>
+        <div className={styles.wordmarkRow}>
+          <span className={styles.brandCrown} aria-hidden="true">
+            <NjamboIcon name="crown" tone="gold" size={18} />
+          </span>
+          <h1 className={styles.brandWordmark}>NJAMBO</h1>
+        </div>
+      </div>
+
+      <div key={dealCycle} className={styles.cardFan} role="group" aria-label="Main de cartes Njambo">
+        <span className={`${styles.deckBack} ${styles.deckBackLeft}`} aria-hidden="true" />
+        <span className={`${styles.deckBack} ${styles.deckBackRight}`} aria-hidden="true" />
+
+        {HERO_FAN_CARDS.map((card, index) => {
+          const selected = activeCardIdx === index;
+          const isBursting = cardBurstState?.idx === index;
+          return (
+            <button
+              key={`${card.rank}${card.suit}`}
+              data-nj-skin="none"
+              type="button"
+              className={`${styles.playCard}${card.red ? ` ${styles.cardRed}` : ""}${card.featured ? ` ${styles.cardFeatured}` : ""}${selected ? ` ${styles.cardSelected}` : ""}`}
+              style={{
+                "--card-rot": `${card.rot}deg`,
+                "--card-x": `${card.x}%`,
+                "--card-y": `${card.y}px`,
+                "--card-z": selected ? 10 : index + 1,
+                "--deal-delay": `${0.06 + index * 0.065}s`,
+              } as CSSProperties}
+              onClick={() => handleCardTap(index)}
+              aria-label={`Carte ${card.rank} ${card.suit}`}
+              aria-pressed={selected}
+            >
+              {(card.featured || selected) && <span className={styles.cardHolo} aria-hidden="true" />}
+              {isBursting && cardBurstState && (
+                <span key={cardBurstState.key} className={styles.cardBurst} aria-hidden="true">
+                  <span className={styles.cardBurstRing} />
+                  {BURST_ANGLES.map((deg) => (
+                    <span
+                      key={deg}
+                      className={styles.cardBurstSpark}
+                      style={{ "--spark-deg": `${deg}deg` } as CSSProperties}
+                    />
+                  ))}
+                </span>
+              )}
+              <span className={styles.cardCornerTop}>
+                <span>{card.rank}</span>
+                <span>{card.suit}</span>
+              </span>
+              <span className={styles.cardCenterSuit} aria-hidden="true">{card.suit}</span>
+              <span className={styles.cardCornerBottom} aria-hidden="true">
+                <span>{card.rank}</span>
+                <span>{card.suit}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className={styles.tableFooterNote}>
+        <span className={styles.chipDotGold} aria-hidden="true" />
+        <p className={styles.tableTagline}>
+          {activeCardNote ?? (canResume ? "La table t’attend — reprends ta main" : "Cartes, bluff & mboko")}
+        </p>
+        <button
+          data-nj-skin="none"
+          type="button"
+          className={styles.shuffleBtn}
+          onClick={handleShuffleFan}
+          title="Rebattre la main"
+          aria-label="Rebattre les cartes de présentation"
+        >
+          ↻
+        </button>
+      </div>
+    </div>
+  );
+});
+
+/* ═══ Bannière événement isolée : ne se re-rend que si l'événement mis en avant ou les tickets changent ═══ */
+const EventBannerCard = memo(function EventBannerCard({
+  featuredEvent,
+  bronzeTickets,
+  now,
+  onOpenEvents,
+}: {
+  featuredEvent: EventVersion;
+  bronzeTickets: number;
+  now: number;
+  onOpenEvents: () => void;
+}) {
+  const featuredReward = useMemo(
+    () => featuredEvent.finalReward.map(rewardLabel).join(" + "),
+    [featuredEvent.finalReward],
+  );
+  const featuredEventArt = useMemo(() => eventArt(featuredEvent, "thumb"), [featuredEvent]);
+  const featuredCountdown = useMemo(() => eventCountdown(featuredEvent, now), [featuredEvent, now]);
+  const prefetchEvents = useCallback(() => preloadScene("events"), []);
+
+  return (
+    <button
+      data-nj-skin="none"
+      type="button"
+      className={styles.eventBanner}
+      onClick={onOpenEvents}
+      onPointerEnter={prefetchEvents}
+      onPointerDown={prefetchEvents}
+      onFocus={prefetchEvents}
+      aria-label={`Événement en cours : ${featuredEvent.title}, récompense ${featuredReward}`}
+    >
+      <span className={styles.bannerSheen} aria-hidden="true" />
+      <span className={styles.eventBannerThumb} aria-hidden="true">
+        <Image src={featuredEventArt.src} unoptimized={featuredEventArt.remote} alt="" fill sizes="120px" />
+        <span className={styles.livePulse} />
+      </span>
+      <span className={styles.eventBannerCopy}>
+        <span className={styles.eventBannerTop}>
+          <small>Événement du Ter</small>
+          <span className={styles.ticketChip}>Bronze · {bronzeTickets}</span>
+        </span>
+        <strong>{featuredEvent.title}</strong>
+        <span className={styles.eventBannerReward}>
+          <NjamboIcon name="sparkle" tone="gold" size={13} />
+          {featuredReward}
+        </span>
+        {featuredCountdown && featuredCountdown.phase !== "ended" && (
+          <span className={`${styles.eventBannerCountdown}${featuredCountdown.endingSoon ? ` ${styles.eventBannerCountdownSoon}` : ""}`}>
+            {featuredCountdown.endingSoon ? "⏳ " : ""}{featuredCountdown.label}
+          </span>
+        )}
+      </span>
+      <span className={styles.eventBannerChevron} aria-hidden="true">›</span>
+    </button>
+  );
+});
+
+function sameOnlineProfile(a: PublicPlayerProfile | null, b: PublicPlayerProfile | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.uid === b.uid &&
+    a.name === b.name &&
+    a.emoji === b.emoji &&
+    a.stats.played === b.stats.played &&
+    a.stats.won === b.stats.won &&
+    a.stats.bestWin === b.stats.bestWin
+  );
 }
 
-export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onResumeGame, dormant = false }: MenuScreenProps) {
+export const MenuScreen = memo(function MenuScreen({
+  resumeRoomType = null,
+  onResumeGame,
+  dormant = false,
+  revealed = true,
+}: MenuScreenProps) {
   const { profile, navigateTo, cfg, setCollectionTab } = useGameStable();
   const powerLimit = cfg?.maxEquippedPowers ?? MAX_EQUIPPED_POWERS;
   const motionProfile = useMotionProfile();
-  const pageActive = usePageActive() && !dormant;
+  const pageActive = usePageActive() && !dormant && revealed;
   const motionMode = resolveHomeMotionMode(motionProfile.enabled, motionProfile.level);
   const motionFeatures = HOME_MOTION_FEATURES[motionMode];
   const { user } = useAuth();
   const { economy, inventory, rank, loading, error: economyError, refresh, command } = useEconomy();
-  const { events } = useLiveOpsContent();
+  const events = useLiveOpsEvents();
   const [socialCounts, setSocialCounts] = useState<SocialCounts>({ notifications: 0, messages: 0, requests: 0 });
   const [onlineProfile, setOnlineProfile] = useState<PublicPlayerProfile | null>(null);
   const [claiming, setClaiming] = useState(false);
@@ -317,26 +543,36 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
   useEffect(() => {
     if (dormant) setDailyModalOpen(false);
   }, [dormant]);
-  const [activeCardIdx, setActiveCardIdx] = useState<number | null>(null);
-  const [cardBurstState, setCardBurstState] = useState<{ idx: number; key: number } | null>(null);
-  const [dealCycle, setDealCycle] = useState(0);
   const bonusBurstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cardBurstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!user?.uid) {
-      setSocialCounts({ notifications: 0, messages: 0, requests: 0 });
+      setSocialCounts((prev) =>
+        prev.notifications === 0 && prev.messages === 0 && prev.requests === 0
+          ? prev
+          : { notifications: 0, messages: 0, requests: 0 },
+      );
       return;
     }
-    return listenSocialCounts(user.uid, setSocialCounts);
+    return listenSocialCounts(user.uid, (next) => {
+      setSocialCounts((prev) =>
+        prev.notifications === next.notifications &&
+        prev.messages === next.messages &&
+        prev.requests === next.requests
+          ? prev
+          : next,
+      );
+    });
   }, [user?.uid]);
 
   useEffect(() => {
     if (!user?.uid) {
-      setOnlineProfile(null);
+      setOnlineProfile((prev) => (prev === null ? prev : null));
       return;
     }
-    return listenPlayer(user.uid, setOnlineProfile);
+    return listenPlayer(user.uid, (next) => {
+      setOnlineProfile((prev) => (sameOnlineProfile(prev, next) ? prev : next));
+    });
   }, [user?.uid]);
 
   const displayProfile = useMemo(() => ({
@@ -366,10 +602,10 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
   const resumeScene = resumeRoomType ? RESUME_SCENE[resumeRoomType] : null;
   const canResume = Boolean(resumeScene && onResumeGame);
   const now = useMemo(() => Date.now(), []);
-  const featuredEvent = events.find((event) => event.published && event.startsAt <= now && event.endsAt > now) ?? events[0] ?? DEFAULT_EVENTS[0];
-  const featuredReward = featuredEvent.finalReward.map(rewardLabel).join(" + ");
-  const featuredEventArt = eventArt(featuredEvent, "thumb");
-  const featuredCountdown = eventCountdown(featuredEvent, now);
+  const featuredEvent = useMemo(
+    () => events.find((event) => event.published && event.startsAt <= now && event.endsAt > now) ?? events[0] ?? DEFAULT_EVENTS[0],
+    [events, now],
+  );
   const bronzeTickets = Number(inventory.tickets?.bronze ?? 0);
   const loyaltyPoints = Math.min(7, Math.max(0, economy?.daily.loyaltyPoints ?? 0));
   const energyValue = economy?.energy.unlimited ? "∞" : String(economy?.energy.available ?? 100);
@@ -378,42 +614,43 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
   const isGuest = !user || user.isAnonymous === true;
   const rankSrc = rankAssetSrc(rank.badge);
   const entrancesOn = motionProfile.enabled && motionFeatures.entrances;
-  const sparkCount = motionProfile.allowParticles
-    ? motionMode === "full"
-      ? SPARKS.length
-      : motionFeatures.ambientSparkCount
+  const awaitingReveal = entrancesOn && !revealed;
+  const entrancesActive = entrancesOn && revealed;
+
+  // Démarre les ~20 boucles CSS décoratives (halo, lucioles, balayages, respiration)
+  // APRÈS la fin de la chorégraphie d'entrée (~540 ms) : 100 % du GPU dédié à l'ouverture.
+  const [loopsReady, setLoopsReady] = useState(() => !entrancesOn && revealed && motionFeatures.decorativeLoops);
+  useEffect(() => {
+    if (!revealed || !pageActive || !motionFeatures.decorativeLoops) {
+      setLoopsReady(false);
+      return;
+    }
+    if (!entrancesOn) {
+      setLoopsReady(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setLoopsReady(true), 540);
+    return () => window.clearTimeout(timer);
+  }, [entrancesOn, motionFeatures.decorativeLoops, pageActive, revealed]);
+
+  // Respecte HOME_MOTION_FEATURES[mode].ambientSparkCount (6 en full, 3 en balanced)
+  // et n'ajoute les lucioles au DOM qu'une fois l'entrée terminée.
+  const sparkCount = motionProfile.allowParticles && loopsReady
+    ? Math.min(SPARKS.length, motionFeatures.ambientSparkCount)
     : 0;
 
   const openLink = useCallback((scene: SceneName) => navigateTo(scene), [navigateTo]);
+  const openWallet = useCallback(() => openLink("wallet"), [openLink]);
+  const openEvents = useCallback(() => openLink("events"), [openLink]);
+  const prefetchSceneStable = useCallback((scene: SceneName) => preloadScene(scene), []);
 
-  const handlePrimaryPlay = () => {
+  const handlePrimaryPlay = useCallback(() => {
     if (canResume) {
       onResumeGame?.();
       return;
     }
     openLink("play");
-  };
-
-  const handleCardTap = (index: number) => {
-    setActiveCardIdx((prev) => {
-      const next = prev === index ? null : index;
-      if (next !== null && motionProfile.enabled) {
-        if (cardBurstTimerRef.current) clearTimeout(cardBurstTimerRef.current);
-        setCardBurstState({ idx: index, key: Date.now() });
-        cardBurstTimerRef.current = setTimeout(() => {
-          setCardBurstState(null);
-          cardBurstTimerRef.current = null;
-        }, 680);
-      }
-      return next;
-    });
-  };
-
-  const handleShuffleFan = () => {
-    setActiveCardIdx(null);
-    setCardBurstState(null);
-    setDealCycle((c) => c + 1);
-  };
+  }, [canResume, onResumeGame, openLink]);
 
   const handleClaimBonus = async () => {
     if (!user?.uid || user.isAnonymous || claiming || !bonusReady) return;
@@ -444,7 +681,6 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
 
   useEffect(() => () => {
     if (bonusBurstTimerRef.current) clearTimeout(bonusBurstTimerRef.current);
-    if (cardBurstTimerRef.current) clearTimeout(cardBurstTimerRef.current);
   }, []);
 
   const motionClass = {
@@ -454,14 +690,20 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
     off: styles.motionOff,
   }[motionMode];
 
-  const activeCardNote = activeCardIdx !== null ? HERO_FAN_CARDS[activeCardIdx]?.note : null;
-
   return (
     <GameShell
       active="menu"
       dock={false}
       scroll={false}
-      className={`${styles.lobbyScene} ${motionClass}${motionProfile.enabled ? ` ${styles.motionOn}` : ""}${pageActive ? "" : ` ${styles.pagePaused}`}`}
+      className={[
+        styles.lobbyScene,
+        motionClass,
+        motionProfile.enabled ? styles.motionOn : "",
+        awaitingReveal ? styles.awaitingReveal : "",
+        entrancesActive ? styles.entrancesActive : "",
+        loopsReady ? styles.loopsReady : "",
+        pageActive ? "" : styles.pagePaused,
+      ].filter(Boolean).join(" ")}
       contentClassName={styles.lobbyFrame}
     >
       {/* Faisceau doré du lustre du Salon Royal + filigrane flottant + lucioles dorées */}
@@ -484,29 +726,26 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
         ))}
       </div>
 
-      <div className={styles.ambient} aria-hidden="true">
-        {SPARKS.slice(0, sparkCount).map((spark, index) => (
-          <span
-            key={index}
-            style={{
-              left: spark.left,
-              top: spark.top,
-              width: spark.size,
-              height: spark.size,
-              animationDelay: spark.delay,
-              animationDuration: spark.duration,
-            } as CSSProperties}
-          />
-        ))}
-      </div>
+      {sparkCount > 0 && (
+        <div className={styles.ambient} aria-hidden="true">
+          {SPARKS.slice(0, sparkCount).map((spark, index) => (
+            <span
+              key={index}
+              style={{
+                left: spark.left,
+                top: spark.top,
+                width: spark.size,
+                height: spark.size,
+                animationDelay: spark.delay,
+                animationDuration: spark.duration,
+              } as CSSProperties}
+            />
+          ))}
+        </div>
+      )}
 
       {/* ═══ ZONE 1 : HUD SUPÉRIEUR COMPACT (fixe) ═══ */}
-      <motion.header
-        className={styles.topHud}
-        initial={entrancesOn ? { opacity: 0, y: -14 } : false}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-      >
+      <header className={styles.topHud}>
         <div className={styles.hudRow}>
           <button
             data-nj-skin="none"
@@ -567,7 +806,7 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
             tone="teal"
             progress={economyPending || isGuest ? undefined : energyProgress}
             motionMode={motionMode}
-            onClick={() => openLink("wallet")}
+            onClick={openWallet}
           />
           <ResourcePillButton
             kind="nkap"
@@ -579,7 +818,7 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
             fullValue={economyPending || isGuest ? undefined : displayProfile.balance.toLocaleString("fr-FR")}
             tone="gold"
             motionMode={motionMode}
-            onClick={() => openLink("wallet")}
+            onClick={openWallet}
           />
           <ResourcePillButton
             kind="cauris"
@@ -591,7 +830,7 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
             fullValue={economyPending || isGuest ? undefined : displayProfile.cauris.toLocaleString("fr-FR")}
             tone="pink"
             motionMode={motionMode}
-            onClick={() => openLink("wallet")}
+            onClick={openWallet}
           />
         </section>
 
@@ -601,18 +840,12 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
             <button data-nj-skin="none" type="button" onClick={() => void refresh()}>Réessayer</button>
           </div>
         )}
-      </motion.header>
+      </header>
 
       {/* ═══ ZONE 2 : ARÈNE DE TABLE (Tapis 3D acajou/émeraude + Badges émaillés) ═══ */}
       <section className={styles.arenaStage} aria-label="Salon de jeu Njambo">
         {/* Rail gauche : Boutique · Pouvoirs · Cadeau · Jeux */}
-        <motion.nav
-          className={styles.sideRailLeft}
-          aria-label="Boutique et récompenses"
-          initial={entrancesOn ? { opacity: 0, x: -18 } : false}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.38, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-        >
+        <nav className={styles.sideRailLeft} aria-label="Boutique et récompenses">
           <button
             data-nj-skin="none"
             type="button"
@@ -693,128 +926,13 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
             </span>
             <CountBadge count={freeMiniGames} />
           </button>
-        </motion.nav>
+        </nav>
 
-        {/* Centre : Table ovale 3D en acajou & or + éventail vivant des 5 cartes */}
-        <motion.div
-          className={styles.tableCenterpiece}
-          initial={entrancesOn ? { opacity: 0, scale: 0.94 } : false}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.42, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
-        >
-          {/* Halo solaire rotatif derrière la table royale */}
-          <span className={styles.tableSunburst} aria-hidden="true" />
-
-          <div className={styles.tableOval} aria-hidden="true">
-            <span className={styles.tableRailShine} />
-            <span className={`${styles.tableRivet} ${styles.rivetTL}`} />
-            <span className={`${styles.tableRivet} ${styles.rivetTR}`} />
-            <span className={`${styles.tableRivet} ${styles.rivetBL}`} />
-            <span className={`${styles.tableRivet} ${styles.rivetBR}`} />
-            <span className={styles.tableFeltBed}>
-              <span className={styles.tableOvalInner} />
-              <span className={styles.feltLightSweep} />
-            </span>
-
-            {/* Jetons & cauris 2,5D posés sur le rebord de table */}
-            <span className={styles.tablePropLeft}>
-              <Image src={sysAsset("/assets/njambo/economy/nkap-64.webp")} alt="" width={28} height={28} />
-            </span>
-            <span className={styles.tablePropRight}>
-              <Image src={sysAsset("/assets/njambo/economy/cauri-64.webp")} alt="" width={26} height={26} />
-            </span>
-          </div>
-
-          <div className={styles.brandBanner}>
-            <span className={styles.statusPill}>
-              <span className={styles.statusDot} aria-hidden="true" />
-              {canResume ? "Partie en cours" : t("home.playKicker")}
-            </span>
-            <div className={styles.wordmarkRow}>
-              <span className={styles.brandCrown} aria-hidden="true">
-                <NjamboIcon name="crown" tone="gold" size={18} />
-              </span>
-              <h1 className={styles.brandWordmark}>NJAMBO</h1>
-            </div>
-          </div>
-
-          <div key={dealCycle} className={styles.cardFan} role="group" aria-label="Main de cartes Njambo">
-            <span className={`${styles.deckBack} ${styles.deckBackLeft}`} aria-hidden="true" />
-            <span className={`${styles.deckBack} ${styles.deckBackRight}`} aria-hidden="true" />
-
-            {HERO_FAN_CARDS.map((card, index) => {
-              const selected = activeCardIdx === index;
-              const isBursting = cardBurstState?.idx === index;
-              return (
-                <button
-                  key={`${card.rank}${card.suit}`}
-                  data-nj-skin="none"
-                  type="button"
-                  className={`${styles.playCard}${card.red ? ` ${styles.cardRed}` : ""}${card.featured ? ` ${styles.cardFeatured}` : ""}${selected ? ` ${styles.cardSelected}` : ""}`}
-                  style={{
-                    "--card-rot": `${card.rot}deg`,
-                    "--card-x": `${card.x}%`,
-                    "--card-y": `${card.y}px`,
-                    "--card-z": selected ? 10 : index + 1,
-                    "--deal-delay": `${0.06 + index * 0.065}s`,
-                  } as CSSProperties}
-                  onClick={() => handleCardTap(index)}
-                  aria-label={`Carte ${card.rank} ${card.suit}`}
-                  aria-pressed={selected}
-                >
-                  {(card.featured || selected) && <span className={styles.cardHolo} aria-hidden="true" />}
-                  {isBursting && cardBurstState && (
-                    <span key={cardBurstState.key} className={styles.cardBurst} aria-hidden="true">
-                      <span className={styles.cardBurstRing} />
-                      {BURST_ANGLES.map((deg) => (
-                        <span
-                          key={deg}
-                          className={styles.cardBurstSpark}
-                          style={{ "--spark-deg": `${deg}deg` } as CSSProperties}
-                        />
-                      ))}
-                    </span>
-                  )}
-                  <span className={styles.cardCornerTop}>
-                    <span>{card.rank}</span>
-                    <span>{card.suit}</span>
-                  </span>
-                  <span className={styles.cardCenterSuit} aria-hidden="true">{card.suit}</span>
-                  <span className={styles.cardCornerBottom} aria-hidden="true">
-                    <span>{card.rank}</span>
-                    <span>{card.suit}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className={styles.tableFooterNote}>
-            <span className={styles.chipDotGold} aria-hidden="true" />
-            <p className={styles.tableTagline}>
-              {activeCardNote ?? (canResume ? "La table t’attend — reprends ta main" : "Cartes, bluff & mboko")}
-            </p>
-            <button
-              data-nj-skin="none"
-              type="button"
-              className={styles.shuffleBtn}
-              onClick={handleShuffleFan}
-              title="Rebattre la main"
-              aria-label="Rebattre les cartes de présentation"
-            >
-              ↻
-            </button>
-          </div>
-        </motion.div>
+        {/* Centre : Table ovale 3D en acajou & or + éventail vivant des 5 cartes (mémoïsé) */}
+        <HeroTableCenterpiece canResume={canResume} motionEnabled={motionProfile.enabled} />
 
         {/* Rail droit : Social · Rang · Parties · Académie */}
-        <motion.nav
-          className={styles.sideRailRight}
-          aria-label="Social et classements"
-          initial={entrancesOn ? { opacity: 0, x: 18 } : false}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.38, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-        >
+        <nav className={styles.sideRailRight} aria-label="Social et classements">
           <button
             data-nj-skin="none"
             type="button"
@@ -855,50 +973,18 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
               </span>
             </button>
           ))}
-        </motion.nav>
+        </nav>
       </section>
 
       {/* ═══ ZONE 3 : CONSOLE D'ACTION BASSE (sans barre de menu lourde !) ═══ */}
-      <motion.footer
-        className={styles.bottomConsole}
-        initial={entrancesOn ? { opacity: 0, y: 18 } : false}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-      >
-        {/* Carte Événement du Ter en direct */}
-        <button
-          data-nj-skin="none"
-          type="button"
-          className={styles.eventBanner}
-          onClick={() => openLink("events")}
-          onPointerEnter={() => preloadScene("events")}
-          onPointerDown={() => preloadScene("events")}
-          onFocus={() => preloadScene("events")}
-          aria-label={`Événement en cours : ${featuredEvent.title}, récompense ${featuredReward}`}
-        >
-          <span className={styles.bannerSheen} aria-hidden="true" />
-          <span className={styles.eventBannerThumb} aria-hidden="true">
-            <Image src={featuredEventArt.src} unoptimized={featuredEventArt.remote} alt="" fill sizes="120px" />
-            <span className={styles.livePulse} />
-          </span>
-          <span className={styles.eventBannerCopy}>
-            <span className={styles.eventBannerTop}>
-              <small>Événement du Ter</small>
-              <span className={styles.ticketChip}>Bronze · {bronzeTickets}</span>
-            </span>
-            <strong>{featuredEvent.title}</strong>
-            <span className={styles.eventBannerReward}>
-              <NjamboIcon name="sparkle" tone="gold" size={13} />
-              {featuredReward}
-            </span>
-            {featuredCountdown && featuredCountdown.phase !== "ended" && (
-              <span className={`${styles.eventBannerCountdown}${featuredCountdown.endingSoon ? ` ${styles.eventBannerCountdownSoon}` : ""}`}>
-                {featuredCountdown.endingSoon ? "⏳ " : ""}{featuredCountdown.label}
-              </span>
-            )}
-          </span>
-          <span className={styles.eventBannerChevron} aria-hidden="true">›</span>
-        </button>
+      <footer className={styles.bottomConsole}>
+        {/* Carte Événement du Ter en direct (mémoïsée) */}
+        <EventBannerCard
+          featuredEvent={featuredEvent}
+          bronzeTickets={bronzeTickets}
+          now={now}
+          onOpenEvents={openEvents}
+        />
 
         {/* Bloc central : Gros bouton 3D JOUER + 3 modes rapides */}
         <div className={styles.playCluster}>
@@ -928,13 +1014,13 @@ export const MenuScreen = memo(function MenuScreen({ resumeRoomType = null, onRe
                 key={mode.scene}
                 mode={mode}
                 locked={isGameModeLocked(mode, isGuest)}
-                onOpen={() => openLink(mode.scene)}
-                onPrefetch={() => preloadScene(mode.scene)}
+                onOpen={openLink}
+                onPrefetch={prefetchSceneStable}
               />
             ))}
           </nav>
         </div>
-      </motion.footer>
+      </footer>
 
       {/* ═══ POPUP MODALE : CADEAU DU QUARTIER ═══ */}
       <GameModal

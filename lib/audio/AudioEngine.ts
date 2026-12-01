@@ -499,10 +499,9 @@ class NjamboAudioEngine {
     const sameTrack = this.desiredMusic?.url === url;
     this.desiredMusic = { url, options: resolved };
 
-    // Précharge toujours la piste pour une transition instantanée dès que possible.
-    void this.preloadSample(url);
-
     if (this.musicMuted || this.pageHidden) return;
+    // Précharge la piste uniquement si la musique est active (évite decodeAudioData inutile en muet).
+    void this.preloadSample(url);
     if (sameTrack && this.activeMusic?.url === url) {
       if (Math.abs(this.activeMusic.baseVolume - resolved.volume) > 0.001) {
         this.activeMusic.baseVolume = resolved.volume;

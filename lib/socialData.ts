@@ -14,6 +14,7 @@ import {
 } from "@/lib/firestoreClient";
 import { db } from "@/lib/firebase";
 import { callBackend } from "@/lib/backend";
+import { subscribePlayerDoc } from "@/lib/playerDocStore";
 import type {
   ChatMessage,
   ConversationEntry,
@@ -139,7 +140,7 @@ export function listenDiscoverPlayers(
 }
 
 export function listenPlayer(uid: string, cb: (player: PublicPlayerProfile | null) => void): Unsubscribe {
-  return onSnapshot(doc(db, "players", uid), (snap) => {
+  return subscribePlayerDoc(uid, (snap) => {
     cb(snap.exists() ? publicPlayer(snap.id, snap.data()) : null);
   });
 }
@@ -235,7 +236,17 @@ export function listenSocialCounts(uid: string, cb: (counts: { notifications: nu
   let notifications = 0;
   let messages = 0;
   let requests = 0;
-  const emit = () => cb({ notifications, messages, requests });
+  let lastNotifications = 0;
+  let lastMessages = 0;
+  let lastRequests = 0;
+  // N'émet que si un compteur change réellement (évite 4 re-rendus à vide au boot quand tout vaut 0).
+  const emit = () => {
+    if (notifications === lastNotifications && messages === lastMessages && requests === lastRequests) return;
+    lastNotifications = notifications;
+    lastMessages = messages;
+    lastRequests = requests;
+    cb({ notifications, messages, requests });
+  };
   const unsubNotifs = listenNotifications(uid, (items) => {
     notifications = items.filter((item) => !item.read).length;
     emit();

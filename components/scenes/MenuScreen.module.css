@@ -7,6 +7,71 @@
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
+/* Supprime les doubles filter: drop-shadow() hérités de globals.css sur les 13 NjamboIcon
+   à l'intérieur des blocs animés du Salon (économise 13 passes GPU hors-écran à l'ouverture). */
+.lobbyScene :global(.njambo-asset-icon) {
+  filter: none;
+}
+
+/* Pré-montage sous le Splash : garde les 5 zones prêtes à l'entrée sans flash prématuré. */
+.awaitingReveal .topHud,
+.awaitingReveal .sideRailLeft,
+.awaitingReveal .tableCenterpiece,
+.awaitingReveal .sideRailRight,
+.awaitingReveal .bottomConsole {
+  opacity: 0;
+}
+
+.awaitingReveal .playCard {
+  animation: none;
+}
+
+/* Entrées 100 % CSS compositor GPU (remplace les 5 contrôleurs JS Framer Motion à l'ouverture). */
+.entrancesActive .topHud {
+  animation: menuEnterDown 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.entrancesActive .sideRailLeft {
+  animation: menuEnterLeft 360ms cubic-bezier(0.22, 1, 0.36, 1) 50ms both;
+}
+
+.entrancesActive .tableCenterpiece {
+  animation: menuEnterCenter 380ms cubic-bezier(0.22, 1, 0.36, 1) 30ms both;
+}
+
+.entrancesActive .sideRailRight {
+  animation: menuEnterRight 360ms cubic-bezier(0.22, 1, 0.36, 1) 70ms both;
+}
+
+.entrancesActive .bottomConsole {
+  animation: menuEnterUp 380ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+}
+
+@keyframes menuEnterDown {
+  from { opacity: 0; transform: translate3d(0, -14px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes menuEnterLeft {
+  from { opacity: 0; transform: translate3d(-18px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes menuEnterCenter {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes menuEnterRight {
+  from { opacity: 0; transform: translate3d(18px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes menuEnterUp {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
 .lobbyFrame {
   position: relative;
   display: flex;
@@ -31,8 +96,8 @@
   opacity: 0.85;
 }
 
-.motionFull:not(.pagePaused) .salonSpotlight,
-.motionBalanced:not(.pagePaused) .salonSpotlight {
+.motionFull.loopsReady:not(.pagePaused) .salonSpotlight,
+.motionBalanced.loopsReady:not(.pagePaused) .salonSpotlight {
   animation: spotBreath 7s ease-in-out infinite;
 }
 
@@ -59,8 +124,8 @@
   transform: rotate(var(--wm-rot, 0deg));
 }
 
-.motionFull:not(.pagePaused) .feltWatermarks span,
-.motionBalanced:not(.pagePaused) .feltWatermarks span {
+.motionFull.loopsReady:not(.pagePaused) .feltWatermarks span,
+.motionBalanced.loopsReady:not(.pagePaused) .feltWatermarks span {
   animation: watermarkDrift 12s ease-in-out infinite;
 }
 
@@ -81,12 +146,12 @@
   position: absolute;
   border-radius: 50%;
   background: var(--sr-gold-bright, #fff0a8);
-  box-shadow: 0 0 12px 3px rgba(255, 207, 64, 0.52);
+  box-shadow: 0 0 10px 2px rgba(255, 207, 64, 0.48);
   opacity: 0.42;
 }
 
-.motionFull:not(.pagePaused) .ambient span,
-.motionBalanced:not(.pagePaused) .ambient span {
+.motionFull.loopsReady:not(.pagePaused) .ambient span,
+.motionBalanced.loopsReady:not(.pagePaused) .ambient span {
   animation: sparkFloat 4.2s ease-in-out infinite;
 }
 
@@ -103,6 +168,7 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
+  contain: layout style;
 }
 
 .hudRow {
@@ -186,7 +252,7 @@
   z-index: -1;
 }
 
-.motionFull:not(.pagePaused) .avatarAura {
+.motionFull.loopsReady:not(.pagePaused) .avatarAura {
   animation: auraSoftPulse 3.4s ease-in-out infinite;
 }
 
@@ -307,7 +373,7 @@
 }
 
 .hudIconBtn :global(.njambo-asset-icon img) {
-  filter: brightness(1.2) contrast(1.06) saturate(1.22) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.52));
+  filter: none;
 }
 
 .countBadge {
@@ -401,7 +467,6 @@
 .resourceIcon img {
   display: block;
   object-fit: contain;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
 }
 
 .resourceBody {
@@ -427,6 +492,7 @@
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  contain: layout style;
 }
 
 .resourceLabel {
@@ -523,6 +589,7 @@
   flex-direction: column;
   gap: 9px;
   align-self: center;
+  contain: layout style;
 }
 
 /* Badges arcade émaillés 3D (façon Supercell / UNO) */
@@ -580,8 +647,8 @@
   transform: translateX(460%);
 }
 
-.motionFull:not(.pagePaused) .tilePulseGleam .tileGleam::after,
-.motionFull:not(.pagePaused) .tileReady .tileGleam::after {
+.motionFull.loopsReady:not(.pagePaused) .tilePulseGleam .tileGleam::after,
+.motionFull.loopsReady:not(.pagePaused) .tileReady .tileGleam::after {
   animation: tileAutoGleam 5.4s ease-in-out infinite;
 }
 
@@ -675,7 +742,8 @@
   --j-glow: rgba(75, 142, 255, 0.32);
 }
 
-.tileReady {
+.motionFull.loopsReady:not(.pagePaused) .tileReady,
+.motionBalanced.loopsReady:not(.pagePaused) .tileReady {
   animation: giftBounce 2.2s ease-in-out infinite;
 }
 
@@ -700,7 +768,7 @@
   transform: rotate(120deg) scale(1.08);
 }
 
-.motionFull:not(.pagePaused) .tileReady .wheelIconWrap img {
+.motionFull.loopsReady:not(.pagePaused) .tileReady .wheelIconWrap img {
   animation: miniWheelTease 3.6s ease-in-out infinite;
 }
 
@@ -727,7 +795,6 @@
 .tileIconWrap img {
   display: block;
   object-fit: contain;
-  filter: brightness(1.12) contrast(1.06) drop-shadow(0 3px 5px rgba(0, 0, 0, 0.45));
 }
 
 .tileMeta {
@@ -771,8 +838,8 @@
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.45);
 }
 
-.motionFull:not(.pagePaused) .alertDot::after,
-.motionBalanced:not(.pagePaused) .alertDot::after {
+.motionFull.loopsReady:not(.pagePaused) .alertDot::after,
+.motionBalanced.loopsReady:not(.pagePaused) .alertDot::after {
   content: "";
   position: absolute;
   inset: -3px;
@@ -819,7 +886,7 @@
   contain: strict;
 }
 
-.motionFull:not(.pagePaused) .tableSunburst {
+.motionFull.loopsReady:not(.pagePaused) .tableSunburst {
   animation: slowSpin 42s linear infinite;
 }
 
@@ -841,10 +908,11 @@
   box-shadow:
     inset 0 2px 3px rgba(255, 234, 178, 0.45),
     inset 0 -5px 10px rgba(0, 0, 0, 0.58),
-    0 22px 48px rgba(0, 0, 0, 0.56),
-    0 0 60px rgba(29, 228, 190, 0.22);
+    0 16px 26px rgba(0, 0, 0, 0.52),
+    0 0 32px rgba(29, 228, 190, 0.2);
   pointer-events: none;
   z-index: 0;
+  contain: layout style paint;
 }
 
 .tableRailShine {
@@ -899,8 +967,8 @@
   pointer-events: none;
 }
 
-.motionFull:not(.pagePaused) .feltLightSweep,
-.motionBalanced:not(.pagePaused) .feltLightSweep {
+.motionFull.loopsReady:not(.pagePaused) .feltLightSweep,
+.motionBalanced.loopsReady:not(.pagePaused) .feltLightSweep {
   animation: feltSweep 7.5s ease-in-out infinite;
 }
 
@@ -914,17 +982,17 @@
   position: absolute;
   bottom: 12%;
   z-index: 3;
-  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.65));
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.48));
   pointer-events: none;
 }
 .tablePropLeft { left: 11%; transform: rotate(-12deg); }
 .tablePropRight { right: 11%; transform: rotate(12deg); }
 
-.motionFull:not(.pagePaused) .tablePropLeft {
+.motionFull.loopsReady:not(.pagePaused) .tablePropLeft {
   animation: propBobL 4.4s ease-in-out infinite;
 }
 
-.motionFull:not(.pagePaused) .tablePropRight {
+.motionFull.loopsReady:not(.pagePaused) .tablePropRight {
   animation: propBobR 4.8s ease-in-out 0.8s infinite;
 }
 
@@ -973,8 +1041,8 @@
   box-shadow: 0 0 10px #46ff9c;
 }
 
-.motionFull:not(.pagePaused) .statusDot::after,
-.motionBalanced:not(.pagePaused) .statusDot::after {
+.motionFull.loopsReady:not(.pagePaused) .statusDot::after,
+.motionBalanced.loopsReady:not(.pagePaused) .statusDot::after {
   content: "";
   position: absolute;
   inset: -3px;
@@ -993,10 +1061,9 @@
 .brandCrown {
   display: inline-grid;
   place-items: center;
-  filter: drop-shadow(0 0 10px rgba(255, 207, 64, 0.72));
 }
 
-.motionFull:not(.pagePaused) .brandCrown {
+.motionFull.loopsReady:not(.pagePaused) .brandCrown {
   animation: crownFloat 3.6s ease-in-out infinite;
 }
 
@@ -1033,6 +1100,7 @@
   height: clamp(122px, 21vh, 184px);
   display: grid;
   place-items: center;
+  contain: layout style;
 }
 
 .deckBack {
@@ -1079,7 +1147,7 @@
     radial-gradient(circle at 28% 16%, #ffffff, #fff9ec 58%, #f2e0ba 100%);
   color: #16221e;
   box-shadow:
-    0 14px 28px rgba(0, 0, 0, 0.54),
+    0 10px 18px rgba(0, 0, 0, 0.5),
     inset 0 1.5px 0 #ffffff;
   cursor: pointer;
   z-index: var(--card-z, 1);
@@ -1090,9 +1158,8 @@
     border-color 210ms ease;
 }
 
-.motionFull .playCard,
-.motionBalanced .playCard {
-  animation: cardDealIn 520ms cubic-bezier(0.18, 0.92, 0.24, 1.12) backwards;
+.entrancesActive .playCard {
+  animation: cardDealIn 480ms cubic-bezier(0.18, 0.92, 0.24, 1.12) backwards;
   animation-delay: var(--deal-delay, 0s);
 }
 
@@ -1123,8 +1190,8 @@
   background: linear-gradient(112deg, transparent, rgba(255, 224, 112, 0.42) 48%, rgba(255, 255, 255, 0.55) 52%, transparent);
 }
 
-.motionFull:not(.pagePaused) .cardHolo::after,
-.motionBalanced:not(.pagePaused) .cardHolo::after {
+.motionFull.loopsReady:not(.pagePaused) .cardHolo::after,
+.motionBalanced.loopsReady:not(.pagePaused) .cardHolo::after {
   animation: cardFoilSweep 4.6s ease-in-out infinite;
 }
 
@@ -1202,7 +1269,7 @@
     inset 0 1.5px 0 #ffffff;
 }
 
-.motionFull:not(.pagePaused) .cardFan {
+.motionFull.loopsReady:not(.pagePaused) .cardFan {
   animation: fanBreath 4.8s ease-in-out infinite;
 }
 
@@ -1235,7 +1302,7 @@
   transform: translate(-50%, -50%);
   font-size: clamp(24px, 6vw, 38px);
   line-height: 1;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.14));
+  text-shadow: 0 2px 3px rgba(0, 0, 0, 0.14);
 }
 
 .tableFooterNote {
@@ -1306,6 +1373,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-items: end;
+  contain: layout style;
 }
 
 /* Carte Événement du Ter brillante */
@@ -1410,8 +1478,8 @@
   box-shadow: 0 0 0 2px rgba(8, 28, 20, 0.85), 0 0 10px #46ff9c;
 }
 
-.motionFull:not(.pagePaused) .livePulse::after,
-.motionBalanced:not(.pagePaused) .livePulse::after {
+.motionFull.loopsReady:not(.pagePaused) .livePulse::after,
+.motionBalanced.loopsReady:not(.pagePaused) .livePulse::after {
   content: "";
   position: absolute;
   inset: -3px;
@@ -1511,13 +1579,13 @@
     inset 0 2.5px 0 rgba(255, 255, 255, 0.78),
     inset 0 -3px 0 rgba(128, 56, 0, 0.25),
     0 6px 0 #7f3e03,
-    0 18px 34px rgba(0, 0, 0, 0.5),
-    0 0 36px rgba(255, 198, 42, 0.44);
+    0 14px 22px rgba(0, 0, 0, 0.48),
+    0 0 22px rgba(255, 198, 42, 0.4);
   cursor: pointer;
   transition: transform 105ms ease, box-shadow 105ms ease, filter 150ms ease;
 }
 
-.motionFull:not(.pagePaused) .heroPlayBtn:not(.heroPlayResume) {
+.motionFull.loopsReady:not(.pagePaused) .heroPlayBtn:not(.heroPlayResume) {
   animation: ctaAuraPulse 3.2s ease-in-out infinite;
 }
 
@@ -1569,8 +1637,8 @@
   pointer-events: none;
 }
 
-.motionFull:not(.pagePaused) .heroPlaySheen,
-.motionBalanced:not(.pagePaused) .heroPlaySheen {
+.motionFull.loopsReady:not(.pagePaused) .heroPlaySheen,
+.motionBalanced.loopsReady:not(.pagePaused) .heroPlaySheen {
   animation: ctaSheen 4s ease-in-out infinite;
 }
 
@@ -1624,8 +1692,8 @@
   transition: transform 180ms ease;
 }
 
-.motionFull:not(.pagePaused) .heroPlayArrow,
-.motionBalanced:not(.pagePaused) .heroPlayArrow {
+.motionFull.loopsReady:not(.pagePaused) .heroPlayArrow,
+.motionBalanced.loopsReady:not(.pagePaused) .heroPlayArrow {
   animation: arrowNudge 2.2s ease-in-out infinite;
 }
 
@@ -2055,6 +2123,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .topHud,
+  .sideRailLeft,
+  .tableCenterpiece,
+  .sideRailRight,
+  .bottomConsole,
   .salonSpotlight,
   .feltWatermarks span,
   .ambient span,

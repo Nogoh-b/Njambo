@@ -2,45 +2,48 @@ import { prefetchAssets } from "@/lib/assets/AssetLoader";
 import { menuManifest } from "@/lib/assets/manifests";
 import { loadGsap } from "@/lib/motion";
 import { IDLE_PREFETCH_SCENES, loadPowerParticles, preloadScene } from "@/lib/scenePreload";
-import { sysAsset } from "@/lib/assetPack";
 
 type IdleTask = () => void | Promise<unknown>;
 
 let started = false;
 
-/** Assets lourds réutilisés hors du home (dos de carte : pluie de fond + jeu). */
-const WARM_IMAGES = [
-  sysAsset("/assets/njambo/books/card-back-128.webp"),
-];
-
-function warmImage(src: string): void {
-  const img = new window.Image();
-  img.decoding = "async";
-  img.src = src;
-}
+/** Fenêtre de calme après l'ouverture de l'accueil (0 → ~600 ms d'animations d'entrée + marge) :
+ *  aucun décodage audio MP3 ni parsing de chunk ne vient voler le thread principal pendant l'ouverture. */
+const POST_OPENING_QUIET_MS = 1150;
+/** Écart minimal entre deux tâches de préchargement pour éviter les rafales de Long Tasks. */
+const INTER_TASK_GAP_MS = 220;
 
 const tasks: IdleTask[] = [
-  // Plus de warmAudio() : GXE arme l'unlock de son AudioContext tout seul,
-  // sur le premier geste réel (pointerdown/keydown), sans tâche idle dédiée.
-  () => prefetchAssets(menuManifest().background),
+  // 1. Images secondaires du salon d'abord (légères), sans saturer le CPU.
+  () => prefetchAssets(menuManifest().background.filter((ref) => ref.kind === "image")),
+  // 2. Sons du salon (dont la boucle musicale MP3, décodage WebAudio plus lourd) un cran après.
+  () => prefetchAssets(menuManifest().background.filter((ref) => ref.kind === "audio")),
+  // 3. Librairies d'animation différées.
   () => loadGsap(),
   loadPowerParticles,
-  // Chunks + assets critiques des scènes les plus visitées depuis le home (une par tâche idle).
+  // 4. Chunks + assets critiques des scènes les plus visitées depuis le home (une par tâche idle).
   ...IDLE_PREFETCH_SCENES.map((scene) => () => preloadScene(scene)),
 ];
 
-function scheduleIdle(task: () => void): void {
-  const requestIdle = (window as unknown as {
-    requestIdleCallback?: Window["requestIdleCallback"];
-  }).requestIdleCallback;
-  if (requestIdle) {
-    requestIdle.call(window, task);
-    return;
+function scheduleIdle(task: () => void, minDelayMs = INTER_TASK_GAP_MS): void {
+  const trigger = () => {
+    const requestIdle = (window as unknown as {
+      requestIdleCallback?: Window["requestIdleCallback"];
+    }).requestIdleCallback;
+    if (requestIdle) {
+      requestIdle.call(window, task, { timeout: 2500 });
+      return;
+    }
+    window.setTimeout(task, 200);
+  };
+  if (minDelayMs > 0) {
+    window.setTimeout(trigger, minDelayMs);
+  } else {
+    trigger();
   }
-  setTimeout(task, 400);
 }
 
-/** Précharge, une ressource à la fois, après la sortie du splash. */
+/** Précharge, une ressource à la fois, après la stabilisation complète de l'ouverture du Salon. */
 export function schedulePostSplashPreload(): void {
   if (started || typeof window === "undefined") return;
   started = true;
@@ -49,8 +52,8 @@ export function schedulePostSplashPreload(): void {
   const runNext = () => {
     const task = tasks[index++];
     if (!task) return;
-    Promise.resolve(task()).finally(() => scheduleIdle(runNext));
+    Promise.resolve(task()).finally(() => scheduleIdle(runNext, INTER_TASK_GAP_MS));
   };
 
-  scheduleIdle(runNext);
+  scheduleIdle(runNext, POST_OPENING_QUIET_MS);
 }

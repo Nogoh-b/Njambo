@@ -6,6 +6,7 @@ import { calculateEnergy, rankTier, type PlayerEconomy, type StoredPack } from "
 import { generateSecureId } from "@/lib/cryptoUtils";
 import { db } from "@/lib/firebase";
 import { backendCallable } from "@/lib/backendCallable";
+import { subscribePlayerDoc } from "@/lib/playerDocStore";
 import { useAuth } from "@/hooks/useAuth";
 
 interface PublicEconomy {
@@ -134,9 +135,14 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
       });
     });
     const unsubInventory = onSnapshot(doc(db, "inventories", user.uid), (snapshot) => setInventory((snapshot.data() ?? {}) as InventoryState));
-    const unsubPlayer = onSnapshot(doc(db, "players", user.uid), (snapshot) => {
+    const unsubPlayer = subscribePlayerDoc(user.uid, (snapshot) => {
       const crowns = Number(snapshot.get("crowns") ?? 1_000);
-      setRank({ crowns, badge: rankTier(crowns), placementMatchesRemaining: Number(snapshot.get("placementMatchesRemaining") ?? 5) });
+      const placementMatchesRemaining = Number(snapshot.get("placementMatchesRemaining") ?? 5);
+      setRank((prev) =>
+        prev.crowns === crowns && prev.placementMatchesRemaining === placementMatchesRemaining
+          ? prev
+          : { crowns, badge: rankTier(crowns), placementMatchesRemaining },
+      );
     });
     return () => { unsubEconomy(); unsubInventory(); unsubPlayer(); };
   }, [refresh, user]);
