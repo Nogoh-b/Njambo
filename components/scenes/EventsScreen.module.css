@@ -7,6 +7,31 @@
   color: var(--sr-ivory, #fff8ea);
 }
 
+/* Supprime les doubles filter: drop-shadow() hérités de globals.css sur les icônes
+   à l'intérieur des cartes animées (zéro passe GPU hors-écran superflue). */
+.scene :global(.njambo-asset-icon) {
+  filter: none;
+}
+
+/* Entrées 100 % CSS compositor (conserve exactement le ressort visuel sans Framer Motion JS). */
+.cascadeOn .hudBar {
+  animation: eventsHudIn 340ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+}
+
+.cascadeOn .galaTicketEnter {
+  animation: galaCardIn 400ms cubic-bezier(0.22, 1.12, 0.36, 1) var(--enter-delay, 0ms) both;
+}
+
+@keyframes eventsHudIn {
+  from { opacity: 0; transform: translate3d(0, -12px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes galaCardIn {
+  from { opacity: 0; transform: translate3d(0, 22px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
 .frame {
   position: relative;
   width: 100%;
@@ -99,6 +124,7 @@
     radial-gradient(circle at 14% 50%, rgba(255, 71, 114, 0.24), transparent 52%),
     linear-gradient(120deg, rgba(56, 22, 34, 0.95), rgba(18, 12, 15, 0.96));
   box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.2), 0 4px 0 #18070d, 0 10px 22px rgba(0, 0, 0, 0.42);
+  contain: layout style;
 }
 
 .hudLeft {
@@ -125,7 +151,11 @@
   font-size: 13px;
   font-weight: 900;
   cursor: pointer;
+  transition: transform 130ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
+
+.hoverOn .backBtn:hover { transform: translateY(-1px) scale(1.03); }
+.motionOn .backBtn:active { transform: scale(0.94); }
 
 .hudCopy {
   min-width: 0;
@@ -175,7 +205,11 @@
   gap: 5px;
   cursor: pointer;
   box-shadow: 0 3px 0 #055748;
+  transition: transform 130ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
+
+.hoverOn .guestMiniBtn:hover { transform: translateY(-1px) scale(1.03); }
+.motionOn .guestMiniBtn:active { transform: scale(0.94); }
 
 .ticketRack {
   display: flex;
@@ -198,10 +232,11 @@
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: transform 110ms ease;
+  transition: transform 130ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
 
-.ticketStubPill:hover { transform: translateY(-1px); }
+.hoverOn .ticketStubPill:hover { transform: translateY(-2px) scale(1.05); }
+.motionOn .ticketStubPill:active { transform: scale(0.93); }
 
 .tier_bronze { border-color: rgba(235, 140, 74, 0.72); }
 .tier_argent { border-color: rgba(190, 214, 238, 0.72); }
@@ -264,14 +299,23 @@
     0 0 16px color-mix(in srgb, var(--ev-glow) 70%, transparent);
   overflow: hidden;
   cursor: pointer;
-  transition: box-shadow 220ms ease, border-color 220ms ease;
+  contain: layout style paint;
+  transition: transform 180ms cubic-bezier(0.22, 1.15, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
 }
 
 .galaTicket:hover {
   border-color: color-mix(in srgb, var(--ev-accent) 92%, #ffffff);
   box-shadow:
-    0 26px 54px rgba(0, 0, 0, 0.64),
-    0 0 46px var(--ev-glow);
+    0 20px 38px rgba(0, 0, 0, 0.6),
+    0 0 32px var(--ev-glow);
+}
+
+.hoverOn .galaTicket:hover {
+  transform: translateY(-5px);
+}
+
+.motionOn .galaTicket:active {
+  transform: scale(0.988);
 }
 
 /* Reflet holographique de gala balayant le billet */
@@ -743,10 +787,6 @@
   object-fit: contain;
 }
 
-.decorOn .prizeItemChip img {
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
-}
-
 .galaCta {
   position: relative;
   width: 100%;
@@ -865,6 +905,8 @@
 .seasonPoints strong { color: #ffe58a; font-size: 15px; font-variant-numeric: tabular-nums; }
 
 @media (prefers-reduced-motion: reduce) {
+  .cascadeOn .hudBar,
+  .cascadeOn .galaTicketEnter,
   .ambientActive .terSpotlight,
   .ambientActive .terSpark,
   .decorOn .ticketFoilSheen,

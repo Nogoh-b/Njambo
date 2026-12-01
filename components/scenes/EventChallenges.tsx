@@ -31,13 +31,20 @@ export interface ChallengeItem {
   expiresAt: number;
 }
 
-export function useEventChallenges(eventId: string, active: boolean) {
+export function useEventChallenges(eventId: string, active: boolean, deferMs = 0) {
   const [challenges, setChallenges] = useState<ChallengeItem[] | null>(null);
   const reload = useCallback(async () => {
     if (!active) return;
     try { setChallenges((await callBackend<{ challenges: ChallengeItem[] }>("listMyChallenges", { eventId })).data.challenges); } catch { setChallenges([]); }
   }, [eventId, active]);
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    if (!active) return;
+    if (deferMs > 0) {
+      const timer = window.setTimeout(() => { void reload(); }, deferMs);
+      return () => window.clearTimeout(timer);
+    }
+    void reload();
+  }, [active, deferMs, reload]);
   return { challenges, reload };
 }
 

@@ -100,7 +100,22 @@ let liveOpsState: LiveOpsInternal = {
   loaded: { ...initialInternal.loaded },
 };
 let liveOpsSnapshot: LiveOpsContent = toPublicSnapshot(liveOpsState);
+export interface LiveOpsEventsState {
+  events: EventVersion[];
+  eventsLoaded: boolean;
+  error: string | null;
+}
+let liveOpsEventsSnapshot: LiveOpsEventsState = {
+  events: liveOpsState.events,
+  eventsLoaded: liveOpsState.loaded.events,
+  error: liveOpsState.error,
+};
 const SERVER_LIVE_OPS_SNAPSHOT: LiveOpsContent = toPublicSnapshot(initialInternal);
+const SERVER_LIVE_OPS_EVENTS_SNAPSHOT: LiveOpsEventsState = {
+  events: SERVER_LIVE_OPS_SNAPSHOT.events,
+  eventsLoaded: SERVER_LIVE_OPS_SNAPSHOT.eventsLoaded,
+  error: SERVER_LIVE_OPS_SNAPSHOT.error,
+};
 
 const liveOpsListeners = new Set<() => void>();
 const eventVersionCache = new Map<string, EventVersion>();
@@ -111,6 +126,17 @@ let eventsSeq = 0;
 function updateLiveOps(patch: (current: LiveOpsInternal) => LiveOpsInternal) {
   liveOpsState = patch(liveOpsState);
   liveOpsSnapshot = toPublicSnapshot(liveOpsState);
+  if (
+    liveOpsEventsSnapshot.events !== liveOpsState.events ||
+    liveOpsEventsSnapshot.eventsLoaded !== liveOpsState.loaded.events ||
+    liveOpsEventsSnapshot.error !== liveOpsState.error
+  ) {
+    liveOpsEventsSnapshot = {
+      events: liveOpsState.events,
+      eventsLoaded: liveOpsState.loaded.events,
+      error: liveOpsState.error,
+    };
+  }
   liveOpsListeners.forEach((listener) => listener());
 }
 
@@ -271,6 +297,12 @@ export function useLiveOpsContent(): LiveOpsContent {
  *  lorsque `offers`, `boosters` ou `shopConfig` arrivent au boot. */
 export function useLiveOpsEvents(): EventVersion[] {
   return useSyncExternalStore(subscribeLiveOps, () => liveOpsState.events, () => SERVER_LIVE_OPS_SNAPSHOT.events);
+}
+
+/** Sélecteur ciblé pour EventsScreen / EventDetailScreen (`events`, `eventsLoaded`, `error`) :
+ *  ignore les mises à jour de `offers`, `boosters` et `shopConfig`. */
+export function useLiveOpsEventsState(): LiveOpsEventsState {
+  return useSyncExternalStore(subscribeLiveOps, () => liveOpsEventsSnapshot, () => SERVER_LIVE_OPS_EVENTS_SNAPSHOT);
 }
 
 /* ═══════════════ Store partagé des parcours d'événements du joueur ═══════════════ */

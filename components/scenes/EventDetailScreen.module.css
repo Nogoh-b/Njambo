@@ -11,6 +11,57 @@
   color: var(--sr-ivory, #fff8ea);
 }
 
+/* Supprime les doubles filter: drop-shadow() de globals.css sur les icônes dans le plateau animé. */
+.scene :global(.njambo-asset-icon) {
+  filter: none;
+}
+
+/* Entrées 100 % CSS GPU (conserve toutes les cascades et ressorts sans Framer Motion JS). */
+.cascadeOn .hudBar {
+  animation: detailHudIn 340ms cubic-bezier(0.22, 1.12, 0.36, 1) both;
+}
+
+.cascadeOn .trailItem {
+  animation: trailNodeIn 380ms cubic-bezier(0.22, 1.12, 0.36, 1) var(--enter-delay, 0ms) both;
+}
+
+.cascadeOn .consolePane {
+  animation: consolePaneIn 380ms cubic-bezier(0.22, 1.12, 0.36, 1) 90ms both;
+}
+
+.motionOn .bannerToast {
+  animation: detailToastIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motionOn .inspectorInner {
+  animation: inspectorSlideIn 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes detailHudIn {
+  from { opacity: 0; transform: translate3d(0, -12px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes trailNodeIn {
+  from { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.94); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes consolePaneIn {
+  from { opacity: 0; transform: translate3d(0, 16px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes detailToastIn {
+  from { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.98); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes inspectorSlideIn {
+  from { opacity: 0; transform: translate3d(10px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
 .themeGold {
   --ev-accent: #ffcf40;
   --ev-deep: #7a4204;
@@ -49,6 +100,7 @@
     radial-gradient(circle at 14% 50%, color-mix(in srgb, var(--ev-accent) 22%, transparent), transparent 50%),
     linear-gradient(120deg, rgba(48, 28, 20, 0.95), rgba(16, 13, 12, 0.96));
   box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.2), 0 4px 0 #0b0705, 0 10px 22px rgba(0, 0, 0, 0.42);
+  contain: layout style;
 }
 
 .hudLeft {
@@ -75,7 +127,11 @@
   font-size: 13px;
   font-weight: 900;
   cursor: pointer;
+  transition: transform 130ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
+
+.motionOn .backBtn:hover { transform: translateY(-1px) scale(1.03); }
+.motionOn .backBtn:active { transform: scale(0.94); }
 
 .hudCopy {
   min-width: 0;
@@ -128,17 +184,19 @@
 }
 
 .lifeGemOn {
+  display: inline-block;
   color: #ff5b82;
-  text-shadow: 0 0 8px rgba(255, 71, 114, 0.8);
+  text-shadow: 0 0 9px rgba(255, 71, 114, 0.85);
 }
 
 .decorOn .lifeGemOn {
   animation: lifeGemPulse 2.8s ease-in-out infinite;
 }
 
+/* 100 % GPU (transform + opacity) : évite le repaint CPU de text-shadow à 60 fps. */
 @keyframes lifeGemPulse {
-  0%, 100% { text-shadow: 0 0 6px rgba(255, 71, 114, 0.68); opacity: 0.92; }
-  50% { text-shadow: 0 0 13px rgba(255, 110, 148, 1); opacity: 1; }
+  0%, 100% { transform: scale(1); opacity: 0.84; }
+  50% { transform: scale(1.12); opacity: 1; }
 }
 
 .lifeGemOff {
@@ -166,7 +224,11 @@
   align-items: center;
   gap: 5px;
   cursor: pointer;
+  transition: transform 130ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
+
+.motionOn .ticketHudPill:hover { transform: translateY(-2px) scale(1.04); }
+.motionOn .ticketHudPill:active { transform: scale(0.93); }
 
 .tier_bronze { border-color: rgba(235, 140, 74, 0.78); }
 .tier_argent { border-color: rgba(190, 214, 238, 0.78); }
@@ -207,9 +269,10 @@
   border-radius: 24px;
   border: 1.5px solid color-mix(in srgb, var(--ev-accent) 50%, rgba(255, 212, 92, 0.3));
   background: #0d1a16;
-  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.16), 0 18px 36px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.16), 0 14px 26px rgba(0, 0, 0, 0.48);
   overflow: hidden;
   isolation: isolate;
+  contain: layout style paint;
 }
 
 .mapArtLayer {
@@ -413,6 +476,10 @@
 .tableNodeBtn:hover {
   transform: translateY(-3px);
   border-color: color-mix(in srgb, var(--ev-accent) 72%, #ffffff);
+}
+
+.motionOn .tableNodeBtn:active {
+  transform: scale(0.95);
 }
 
 .state_locked {
@@ -682,6 +749,8 @@
   pointer-events: none;
   z-index: 0;
   opacity: 0.65;
+  will-change: transform;
+  contain: strict;
 }
 
 .decorOn .pedestalRays {
@@ -776,7 +845,8 @@
   background:
     radial-gradient(ellipse 85% 42% at 50% 0%, color-mix(in srgb, var(--ev-accent) 16%, transparent), transparent 62%),
     linear-gradient(168deg, rgba(44, 29, 21, 0.96), rgba(16, 12, 11, 0.98));
-  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.18), 0 16px 34px rgba(0, 0, 0, 0.48);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.18), 0 14px 26px rgba(0, 0, 0, 0.46);
+  contain: layout style;
 }
 
 /* Inspecteur de table */
@@ -787,6 +857,7 @@
   border: 1px solid rgba(255, 212, 92, 0.28);
   background: linear-gradient(160deg, rgba(16, 30, 25, 0.92), rgba(10, 17, 15, 0.95));
   overflow: hidden;
+  contain: layout style;
 }
 
 .inspectorInner {
@@ -1057,8 +1128,8 @@
   transition: transform 105ms ease, filter 140ms ease;
 }
 
-.actionCta:hover:not(:disabled) { filter: brightness(1.07); transform: translateY(-1px); }
-.actionCta:active:not(:disabled) { transform: translateY(3px); }
+.actionCta:hover:not(:disabled) { filter: brightness(1.07); transform: translateY(-2px) scale(1.01); }
+.actionCta:active:not(:disabled) { transform: translateY(3px) scale(0.975); }
 .actionCta:disabled { opacity: 0.48; filter: grayscale(0.45); cursor: not-allowed; }
 
 .ctaSheen {
@@ -1294,6 +1365,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cascadeOn .hudBar,
+  .cascadeOn .trailItem,
+  .cascadeOn .consolePane,
+  .motionOn .bannerToast,
+  .motionOn .inspectorInner,
   .decorOn .lifeGemOn,
   .decorOn .mapVignette,
   .decorOn .mapSpark,

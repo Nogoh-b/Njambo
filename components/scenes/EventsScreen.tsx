@@ -6,13 +6,12 @@ import { eventCountdown } from "@/lib/eventCountdown";
 import { TICKET_ART, rewardVisual } from "@/lib/eventRewards";
 import { useSeasons } from "@/hooks/useSeasons";
 import { canClaimTier, reachedTiers } from "@/domain";
-import { memo, useCallback, useEffect, useState, type CSSProperties } from "react";
-import { motion } from "motion/react";
+import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { type EventVersion } from "@/domain";
 import { useAuth } from "@/hooks/useAuth";
-import { useEconomy } from "@/contexts/EconomyContext";
+import { useInventory } from "@/contexts/EconomyContext";
 import { useGame } from "@/contexts/GameContext";
-import { useLiveOpsContent, usePlayerEventRuns } from "@/hooks/useLiveOpsContent";
+import { useLiveOpsEventsState, usePlayerEventRuns, type PlayerEventRun } from "@/hooks/useLiveOpsContent";
 import { useMotionProfile, usePageActive } from "@/lib/motion";
 import { EventCountdown } from "@/components/events/EventCountdown";
 import { AuthGate } from "@/components/ui/AuthGate";
@@ -68,27 +67,253 @@ function eventDates(event: EventVersion) {
   return `${start} – ${EVENT_DATE_FORMATTER.format(event.endsAt)}`;
 }
 
+const EventGalaCard = memo(function EventGalaCard({
+  event,
+  index,
+  run,
+  ticketCount,
+  now,
+  cascadeOn,
+  loopsReady,
+  onOpenDetail,
+  onRefreshNow,
+}: {
+  event: EventVersion;
+  index: number;
+  run: PlayerEventRun | undefined;
+  ticketCount: number;
+  now: number;
+  cascadeOn: boolean;
+  loopsReady: boolean;
+  onOpenDetail: (eventId: string) => void;
+  onRefreshNow: () => void;
+}) {
+  const availability = eventState(event, now);
+  const state: EventState = run?.status === "eliminated" ? "eliminated" : availability;
+  const status = EVENT_STATES[state];
+  const art = eventArt(event, "thumb");
+  const isPvp = event.mode === "pvp";
+  const stageCount = event.stages.length;
+  const completedStages = run?.status === "eliminated" ? 0 : (run?.stageIndex ?? 0);
+  const lossesUsed = run?.losses ?? 0;
+  const livesLeft = Math.max(0, event.allowedLosses - lossesUsed);
+  const countdown = eventCountdown(event, now);
+  const animateEnter = cascadeOn && index < EVENTS_INITIAL_BATCH;
+
+  return (
+    <article
+      className={`${styles.galaTicket} ${isPvp ? styles.themeTeal : styles.themeGold}${animateEnter ? ` ${styles.galaTicketEnter}` : ""}`}
+      style={{
+        "--foil-delay": `${0.7 + index * 2.1}s`,
+        "--enter-delay": animateEnter ? `${Math.min(index, 4) * 80}ms` : "0ms",
+      } as CSSProperties}
+      onClick={() => onOpenDetail(event.eventId)}
+      onPointerEnter={() => preloadScene("event_detail")}
+      onPointerDown={() => preloadScene("event_detail")}
+    >
+      <span className={styles.ticketFoilSheen} aria-hidden="true" />
+
+      {/* ─── PARTIE HAUTE : AFFICHE ILLUSTRÉE + SENTIER MINI-TABLES ─── */}
+      <div className={styles.posterTopZone}>
+        <Image
+          src={art.src}
+          unoptimized={art.remote}
+          alt=""
+          fill
+          priority={index === 0}
+          sizes="(min-width: 780px) 48vw, 96vw"
+          className={styles.posterArt}
+        />
+        <span className={styles.posterShade} aria-hidden="true" />
+        <span className={styles.posterInnerRim} aria-hidden="true" />
+
+        {/* Sceau de statut + Souche de billet physique */}
+        <div className={styles.posterBadgesRow}>
+          <span className={`${styles.statusSeal} ${styles[status.className]}`}>
+            <span className={styles.statusDot} aria-hidden="true" />
+            {status.label}
+          </span>
+
+          <div className={`${styles.entryPassTag} ${styles[`tier_${event.ticketTier}`]}`}>
+            <Image src={TICKET_ART[event.ticketTier]} alt="" width={20} height={20} />
+            <div className={styles.entryPassCopy}>
+              <small>Ticket {event.ticketTier}</small>
+              <strong>{ticketCount > 0 ? `×${ticketCount} prêt` : "Boutique"}</strong>
+            </div>
+          </div>
+        </div>
+
+        {/* Bandeau milieu : titre + mode */}
+        <div className={styles.posterTitleBlock}>
+          <div className={styles.modeMetaRow}>
+            <span className={styles.modePill}>
+              <NjamboIcon name={isPvp ? "users" : "bot"} tone={isPvp ? "teal" : "gold"} size={14} />
+              {isPvp ? "Tournoi PvP" : "Défi IA"}
+            </span>
+            {!countdown || countdown.phase === "ended" ? (
+              <span className={styles.datePill}>{eventDates(event)}</span>
+            ) : (
+              <span className={`${styles.datePill}${countdown.endingSoon ? ` ${styles.datePillSoon}` : ""}`}>
+                {countdown.endingSoon ? "⏳ " : ""}{countdown.label}
+              </span>
+            )}
+          </div>
+          <h2>{event.title}</h2>
+          <p className={styles.posterDesc}>{event.description}</p>
+        </div>
+
+        {/* Chronomètre live animé (horloge 1 s partagée + animations conservées) */}
+        <EventCountdown
+          startsAt={event.startsAt}
+          endsAt={event.endsAt}
+          accent={isPvp ? "teal" : "gold"}
+          variant="card"
+          className={styles.cardCountdown}
+          loopsReady={loopsReady}
+          onBoundaryReached={onRefreshNow}
+        />
+
+        {/* Mini-sentier de tables ovales en aperçu vivant sur l'affiche */}
+        <div className={styles.miniTrailBar} aria-label={`Parcours de ${stageCount} tables`}>
+          <div className={styles.miniTrailNodes}>
+            {event.stages.map((stage, sIdx) => {
+              const done = Boolean(run && run.status !== "eliminated" && sIdx < completedStages);
+              const current = Boolean(
+                (run && run.status !== "eliminated" && sIdx === completedStages) ||
+                  (!run && sIdx === 0),
+              );
+              return (
+                <div key={stage.id} className={styles.miniTrailStep}>
+                  <span
+                    className={`${styles.miniOvalNode}${done ? ` ${styles.miniOvalDone}` : ""}${current ? ` ${styles.miniOvalNow}` : ""}`}
+                    title={stage.title}
+                  >
+                    {done ? "✓" : stage.order}
+                  </span>
+                  <span
+                    className={`${styles.miniTrailWire}${done ? ` ${styles.miniTrailWireLit}` : ""}`}
+                    aria-hidden="true"
+                  />
+                </div>
+              );
+            })}
+            <span className={styles.miniTrophyGoal} aria-hidden="true">
+              <NjamboIcon name="trophy" tone="gold" size={16} />
+            </span>
+          </div>
+
+          {/* Jetons de vies physiques */}
+          <div className={styles.livesPips} title={`${livesLeft}/${event.allowedLosses} vies`}>
+            {Array.from({ length: event.allowedLosses }, (_, lIdx) => {
+              const alive = lIdx < livesLeft;
+              return (
+                <span
+                  key={lIdx}
+                  className={`${styles.lifePip}${alive ? ` ${styles.lifeAlive}` : ` ${styles.lifeSpent}`}`}
+                  aria-hidden="true"
+                >
+                  ♦
+                </span>
+              );
+            })}
+            <span className={styles.livesCaption}>{event.allowedLosses} vies</span>
+          </div>
+        </div>
+      </div>
+
+      {/* ─── PERFORATION DE BILLET AVEC ENCOCHES SEMI-CIRCULAIRES ─── */}
+      <div className={styles.ticketPerforation} aria-hidden="true">
+        <span className={styles.notchLeft} />
+        <span className={styles.perfDashes} />
+        <span className={styles.notchRight} />
+      </div>
+
+      {/* ─── SOUCHE BASSE : TRÉSOR FINAL 2,5D + BOUTON 3D ─── */}
+      <div className={styles.ticketStubBody}>
+        <div className={styles.prizeShowcase}>
+          <span className={styles.prizeEyebrow}>Grand Prix final</span>
+          <div className={styles.prizeItemsRow}>
+            {event.finalReward.map((reward, rIdx) => {
+              const vis = rewardVisual(reward);
+              return (
+                <span key={rIdx} className={styles.prizeItemChip}>
+                  <Image src={vis.src} unoptimized={vis.src.startsWith("http")} alt="" width={24} height={24} />
+                  <strong>{vis.label}</strong>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+
+        <button
+          data-nj-skin="none"
+          type="button"
+          className={styles.galaCta}
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenDetail(event.eventId);
+          }}
+        >
+          <span className={styles.ctaSheen} aria-hidden="true" />
+          <span className={styles.ctaCopy}>
+            <strong>
+              {run && run.status !== "eliminated"
+                ? `REPRENDRE · ÉTAPE ${Math.min(completedStages + 1, stageCount)}`
+                : "OUVRIR LE PLATEAU"}
+            </strong>
+            <small>{stageCount} tables à conquérir</small>
+          </span>
+          <span className={styles.ctaArrow} aria-hidden="true">→</span>
+        </button>
+      </div>
+    </article>
+  );
+});
+
 export const EventsScreen = memo(function EventsScreen() {
   const { navigateTo, goBack, backLabelFor, setEventDetailId } = useGame();
   const { user } = useAuth();
-  const { inventory } = useEconomy();
-  const { events, eventsLoaded, error: contentError } = useLiveOpsContent();
+  const inventory = useInventory();
+  const { events, eventsLoaded, error: contentError } = useLiveOpsEventsState();
   const { runs, error: runsError } = usePlayerEventRuns(user && !user.isAnonymous ? user.uid : undefined);
   const motionProfile = useMotionProfile();
   const pageActive = usePageActive();
-  const tickets = { bronze: 0, argent: 0, or: 0, ...(inventory.tickets ?? {}) };
+  const tickets = useMemo(
+    () => ({ bronze: 0, argent: 0, or: 0, ...(inventory.tickets ?? {}) }),
+    [inventory.tickets],
+  );
   const [now, setNow] = useState(() => Date.now());
   const { seasons } = useSeasons();
   const activeSeason = seasons?.[0] ?? null;
-  const seasonClaimable = Boolean(activeSeason && activeSeason.season.tiers.some((_, index) =>
-    canClaimTier(activeSeason.season, activeSeason.progress, index, "free", now).ok
-    || canClaimTier(activeSeason.season, activeSeason.progress, index, "premium", now).ok));
+  const seasonClaimable = useMemo(
+    () => Boolean(activeSeason && activeSeason.season.tiers.some((_, index) =>
+      canClaimTier(activeSeason.season, activeSeason.progress, index, "free", now).ok
+      || canClaimTier(activeSeason.season, activeSeason.progress, index, "premium", now).ok)),
+    [activeSeason, now],
+  );
   const [authOpen, setAuthOpen] = useState(false);
   const [showAllEvents, setShowAllEvents] = useState(() => events.length <= EVENTS_INITIAL_BATCH);
   const isGuest = !user || user.isAnonymous;
-  const decorOn = motionProfile.enabled && motionProfile.allowDecorativeLoop && pageActive;
   const cascadeOn = motionProfile.enabled && motionProfile.allowEntranceCascade;
   const hoverOn = motionProfile.enabled && motionProfile.level !== "lite";
+  const wantDecor = motionProfile.enabled && motionProfile.allowDecorativeLoop && pageActive;
+
+  // Démarre les boucles décoratives (sparks, reflets, halos, shimmers) ~380 ms après
+  // l'entrée pour conserver 100 % des animations sans surcharger la frame 0.
+  const [loopsReady, setLoopsReady] = useState(() => !cascadeOn && wantDecor);
+  useEffect(() => {
+    if (!wantDecor) {
+      setLoopsReady(false);
+      return;
+    }
+    if (!cascadeOn) {
+      setLoopsReady(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setLoopsReady(true), 380);
+    return () => window.clearTimeout(timer);
+  }, [cascadeOn, wantDecor]);
+  const decorOn = wantDecor && loopsReady;
 
   const refreshNow = useCallback(() => setNow(Date.now()), []);
 
@@ -112,7 +337,20 @@ export const EventsScreen = memo(function EventsScreen() {
     return () => window.clearTimeout(timer);
   }, [events, eventsLoaded]);
 
-  const visibleEvents = showAllEvents ? events : events.slice(0, EVENTS_INITIAL_BATCH);
+  const visibleEvents = useMemo(
+    () => (showAllEvents ? events : events.slice(0, EVENTS_INITIAL_BATCH)),
+    [events, showAllEvents],
+  );
+
+  const runsByEventId = useMemo(() => {
+    const map = new Map<string, PlayerEventRun>();
+    for (const candidate of runs) {
+      if (["active", "matchmaking", "eliminated"].includes(candidate.status) && !map.has(candidate.eventId)) {
+        map.set(candidate.eventId, candidate);
+      }
+    }
+    return map;
+  }, [runs]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -123,10 +361,12 @@ export const EventsScreen = memo(function EventsScreen() {
     if (!isGuest && authOpen) setAuthOpen(false);
   }, [isGuest, authOpen]);
 
-  const openDetail = (eventId: string) => {
+  const openDetail = useCallback((eventId: string) => {
     setEventDetailId(eventId);
     navigateTo("event_detail");
-  };
+  }, [navigateTo, setEventDetailId]);
+
+  const backLabel = backLabelFor("menu");
 
   return (
     <GameShell
@@ -134,7 +374,13 @@ export const EventsScreen = memo(function EventsScreen() {
       dock={false}
       scroll={false}
       className={styles.scene}
-      contentClassName={`${styles.frame}${decorOn ? ` ${styles.decorOn}` : ""}`}
+      contentClassName={[
+        styles.frame,
+        motionProfile.enabled ? styles.motionOn : "",
+        hoverOn ? styles.hoverOn : "",
+        cascadeOn ? styles.cascadeOn : "",
+        decorOn ? styles.decorOn : "",
+      ].filter(Boolean).join(" ")}
     >
       {/* ═══ AMBIANCE GALA SALON ROYAL ═══ */}
       <div className={`${styles.terAmbient}${decorOn ? ` ${styles.ambientActive}` : ""}`} aria-hidden="true">
@@ -159,25 +405,18 @@ export const EventsScreen = memo(function EventsScreen() {
       </div>
 
       {/* ═══ HUD HAUT : RETOUR + TITRE + PORTE-BILLETS PHYSIQUES ═══ */}
-      <motion.header
-        className={styles.hudBar}
-        initial={cascadeOn ? { opacity: 0, y: -12 } : false}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 420, damping: 30 }}
-      >
+      <header className={styles.hudBar}>
         <div className={styles.hudLeft}>
-          <motion.button
+          <button
             data-nj-skin="none"
             type="button"
             className={styles.backBtn}
             onClick={() => goBack("menu")}
-            aria-label={`Retour à ${backLabelFor("menu")}`}
-            whileHover={hoverOn ? { y: -1, scale: 1.03 } : undefined}
-            whileTap={motionProfile.enabled ? { scale: 0.94 } : undefined}
+            aria-label={`Retour à ${backLabel}`}
           >
             <span aria-hidden="true">←</span>
-            <span className={styles.backLabel}>{backLabelFor("menu")}</span>
-          </motion.button>
+            <span className={styles.backLabel}>{backLabel}</span>
+          </button>
 
           <div className={styles.hudCopy}>
             <span className={styles.hudKicker}>{t("events.kicker")}</span>
@@ -187,38 +426,34 @@ export const EventsScreen = memo(function EventsScreen() {
 
         <div className={styles.hudRight}>
           {isGuest && (
-            <motion.button
+            <button
               data-nj-skin="none"
               type="button"
               className={styles.guestMiniBtn}
               onClick={() => setAuthOpen(true)}
-              whileHover={hoverOn ? { y: -1, scale: 1.03 } : undefined}
-              whileTap={motionProfile.enabled ? { scale: 0.94 } : undefined}
             >
               <NjamboIcon name="profile" tone="teal" size={15} />
               <span>Connexion</span>
-            </motion.button>
+            </button>
           )}
 
           <div className={styles.ticketRack} aria-label="Tes billets d'entrée">
             {(["bronze", "argent", "or"] as const).map((tier) => (
-              <motion.button
+              <button
                 key={tier}
                 data-nj-skin="none"
                 type="button"
                 className={`${styles.ticketStubPill} ${styles[`tier_${tier}`]}`}
                 onClick={() => navigateTo("shop")}
                 title={`Tickets ${tier} : ${tickets[tier]} — Ouvrir la boutique`}
-                whileHover={hoverOn ? { y: -2, scale: 1.05 } : undefined}
-                whileTap={motionProfile.enabled ? { scale: 0.93 } : undefined}
               >
                 <Image src={TICKET_ART[tier]} alt="" width={19} height={19} />
                 <strong>{tickets[tier]}</strong>
-              </motion.button>
+              </button>
             ))}
           </div>
         </div>
-      </motion.header>
+      </header>
 
       {(contentError || runsError) && (
         <div className={styles.errorStrip} role="alert">{runsError ?? contentError}</div>
@@ -245,197 +480,20 @@ export const EventsScreen = memo(function EventsScreen() {
       {/* ═══ VITRINE DES BILLETS & AFFICHES DE GALA ═══ */}
       <section className={styles.galaStage} aria-label="Événements et tournois disponibles">
         <div className={styles.galaGrid}>
-          {visibleEvents.map((event, index) => {
-            const availability = eventState(event, now);
-            const run = runs.find(
-              (candidate) =>
-                candidate.eventId === event.eventId &&
-                ["active", "matchmaking", "eliminated"].includes(candidate.status),
-            );
-            const state: EventState = run?.status === "eliminated" ? "eliminated" : availability;
-            const status = EVENT_STATES[state];
-            const ticketCount = tickets[event.ticketTier] ?? 0;
-            const art = eventArt(event, "thumb");
-            const isPvp = event.mode === "pvp";
-            const stageCount = event.stages.length;
-            const completedStages = run?.status === "eliminated" ? 0 : (run?.stageIndex ?? 0);
-            const lossesUsed = run?.losses ?? 0;
-            const livesLeft = Math.max(0, event.allowedLosses - lossesUsed);
-
-            return (
-              <motion.article
-                key={event.eventId}
-                className={`${styles.galaTicket} ${isPvp ? styles.themeTeal : styles.themeGold}`}
-                style={{ "--foil-delay": `${0.7 + index * 2.1}s` } as CSSProperties}
-                onClick={() => openDetail(event.eventId)}
-                onPointerEnter={() => preloadScene("event_detail")}
-                onPointerDown={() => preloadScene("event_detail")}
-                initial={cascadeOn && index < EVENTS_INITIAL_BATCH ? { opacity: 0, y: 24, scale: 0.97 } : false}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{
-                  type: "spring",
-                  stiffness: 340,
-                  damping: 26,
-                  delay: cascadeOn && index < EVENTS_INITIAL_BATCH ? Math.min(index, 4) * 0.09 : 0,
-                }}
-                whileHover={hoverOn ? { y: -5 } : undefined}
-                whileTap={motionProfile.enabled ? { scale: 0.988 } : undefined}
-              >
-                <span className={styles.ticketFoilSheen} aria-hidden="true" />
-
-                {/* ─── PARTIE HAUTE : AFFICHE ILLUSTRÉE + SENTIER MINI-TABLES ─── */}
-                <div className={styles.posterTopZone}>
-                  <Image
-                    src={art.src}
-                    unoptimized={art.remote}
-                    alt=""
-                    fill
-                    priority={index === 0}
-                    sizes="(min-width: 780px) 48vw, 96vw"
-                    className={styles.posterArt}
-                  />
-                  <span className={styles.posterShade} aria-hidden="true" />
-                  <span className={styles.posterInnerRim} aria-hidden="true" />
-
-                  {/* Sceau de statut + Souche de billet physique */}
-                  <div className={styles.posterBadgesRow}>
-                    <span className={`${styles.statusSeal} ${styles[status.className]}`}>
-                      <span className={styles.statusDot} aria-hidden="true" />
-                      {status.label}
-                    </span>
-
-                    <div className={`${styles.entryPassTag} ${styles[`tier_${event.ticketTier}`]}`}>
-                      <Image src={TICKET_ART[event.ticketTier]} alt="" width={20} height={20} />
-                      <div className={styles.entryPassCopy}>
-                        <small>Ticket {event.ticketTier}</small>
-                        <strong>{ticketCount > 0 ? `×${ticketCount} prêt` : "Boutique"}</strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Bandeau milieu : titre + mode */}
-                  <div className={styles.posterTitleBlock}>
-                    <div className={styles.modeMetaRow}>
-                      <span className={styles.modePill}>
-                        <NjamboIcon name={isPvp ? "users" : "bot"} tone={isPvp ? "teal" : "gold"} size={14} />
-                        {isPvp ? "Tournoi PvP" : "Défi IA"}
-                      </span>
-                      {(() => {
-                        const countdown = eventCountdown(event, now);
-                        if (!countdown || countdown.phase === "ended") return <span className={styles.datePill}>{eventDates(event)}</span>;
-                        return <span className={`${styles.datePill}${countdown.endingSoon ? ` ${styles.datePillSoon}` : ""}`}>{countdown.endingSoon ? "⏳ " : ""}{countdown.label}</span>;
-                      })()}
-                    </div>
-                    <h2>{event.title}</h2>
-                    <p className={styles.posterDesc}>{event.description}</p>
-                  </div>
-
-                  {/* Chronomètre live animé (temps restant ou ouverture prochaine) */}
-                  <EventCountdown
-                    startsAt={event.startsAt}
-                    endsAt={event.endsAt}
-                    accent={isPvp ? "teal" : "gold"}
-                    variant="card"
-                    className={styles.cardCountdown}
-                    onBoundaryReached={refreshNow}
-                  />
-
-                  {/* Mini-sentier de tables ovales en aperçu vivant sur l'affiche */}
-                  <div className={styles.miniTrailBar} aria-label={`Parcours de ${stageCount} tables`}>
-                    <div className={styles.miniTrailNodes}>
-                      {event.stages.map((stage, sIdx) => {
-                        const done = Boolean(run && run.status !== "eliminated" && sIdx < completedStages);
-                        const current = Boolean(
-                          (run && run.status !== "eliminated" && sIdx === completedStages) ||
-                            (!run && sIdx === 0),
-                        );
-                        return (
-                          <div key={stage.id} className={styles.miniTrailStep}>
-                            <span
-                              className={`${styles.miniOvalNode}${done ? ` ${styles.miniOvalDone}` : ""}${current ? ` ${styles.miniOvalNow}` : ""}`}
-                              title={stage.title}
-                            >
-                              {done ? "✓" : stage.order}
-                            </span>
-                            <span
-                              className={`${styles.miniTrailWire}${done ? ` ${styles.miniTrailWireLit}` : ""}`}
-                              aria-hidden="true"
-                            />
-                          </div>
-                        );
-                      })}
-                      <span className={styles.miniTrophyGoal} aria-hidden="true">
-                        <NjamboIcon name="trophy" tone="gold" size={16} />
-                      </span>
-                    </div>
-
-                    {/* Jetons de vies physiques */}
-                    <div className={styles.livesPips} title={`${livesLeft}/${event.allowedLosses} vies`}>
-                      {Array.from({ length: event.allowedLosses }, (_, lIdx) => {
-                        const alive = lIdx < livesLeft;
-                        return (
-                          <span
-                            key={lIdx}
-                            className={`${styles.lifePip}${alive ? ` ${styles.lifeAlive}` : ` ${styles.lifeSpent}`}`}
-                            aria-hidden="true"
-                          >
-                            ♦
-                          </span>
-                        );
-                      })}
-                      <span className={styles.livesCaption}>{event.allowedLosses} vies</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* ─── PERFORATION DE BILLET AVEC ENCOCHES SEMI-CIRCULAIRES ─── */}
-                <div className={styles.ticketPerforation} aria-hidden="true">
-                  <span className={styles.notchLeft} />
-                  <span className={styles.perfDashes} />
-                  <span className={styles.notchRight} />
-                </div>
-
-                {/* ─── SOUCHE BASSE : TRÉSOR FINAL 2,5D + BOUTON 3D ─── */}
-                <div className={styles.ticketStubBody}>
-                  <div className={styles.prizeShowcase}>
-                    <span className={styles.prizeEyebrow}>Grand Prix final</span>
-                    <div className={styles.prizeItemsRow}>
-                      {event.finalReward.map((reward, rIdx) => {
-                        const vis = rewardVisual(reward);
-                        return (
-                          <span key={rIdx} className={styles.prizeItemChip}>
-                            <Image src={vis.src} unoptimized={vis.src.startsWith("http")} alt="" width={24} height={24} />
-                            <strong>{vis.label}</strong>
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <button
-                    data-nj-skin="none"
-                    type="button"
-                    className={styles.galaCta}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openDetail(event.eventId);
-                    }}
-                  >
-                    <span className={styles.ctaSheen} aria-hidden="true" />
-                    <span className={styles.ctaCopy}>
-                      <strong>
-                        {run && run.status !== "eliminated"
-                          ? `REPRENDRE · ÉTAPE ${Math.min(completedStages + 1, stageCount)}`
-                          : "OUVRIR LE PLATEAU"}
-                      </strong>
-                      <small>{stageCount} tables à conquérir</small>
-                    </span>
-                    <span className={styles.ctaArrow} aria-hidden="true">→</span>
-                  </button>
-                </div>
-              </motion.article>
-            );
-          })}
+          {visibleEvents.map((event, index) => (
+            <EventGalaCard
+              key={event.eventId}
+              event={event}
+              index={index}
+              run={runsByEventId.get(event.eventId)}
+              ticketCount={tickets[event.ticketTier] ?? 0}
+              now={now}
+              cascadeOn={cascadeOn}
+              loopsReady={loopsReady}
+              onOpenDetail={openDetail}
+              onRefreshNow={refreshNow}
+            />
+          ))}
         </div>
       </section>
 

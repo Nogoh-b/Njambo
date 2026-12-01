@@ -47,12 +47,13 @@ export function useSeasons() {
 
   const load = useCallback(async (force: boolean) => {
     if (!uid) {
-      setSeasons([]);
+      setSeasons((prev) => (prev && prev.length === 0 ? prev : []));
       return;
     }
     try {
-      setError(null);
-      setSeasons(await fetchSeasons(uid, force));
+      setError((prev) => (prev === null ? prev : null));
+      const next = await fetchSeasons(uid, force);
+      setSeasons((prev) => (prev === next ? prev : next));
     } catch {
       setError("Saison indisponible pour le moment.");
     }
@@ -62,11 +63,14 @@ export function useSeasons() {
 
   useEffect(() => {
     if (!uid) {
-      setSeasons([]);
+      setSeasons((prev) => (prev && prev.length === 0 ? prev : []));
       return;
     }
     const cached = seasonsCache.get(uid);
-    if (cached) setSeasons(cached.data);
+    if (cached) {
+      setSeasons((prev) => (prev === cached.data ? prev : cached.data));
+      if (Date.now() - cached.fetchedAt < CACHE_TTL_MS) return;
+    }
     void load(false);
   }, [uid, load]);
 

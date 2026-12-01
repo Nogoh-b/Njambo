@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useMotionProfile, usePageActive } from "@/lib/motion";
 import styles from "./EventCountdown.module.css";
 
@@ -10,8 +10,45 @@ export interface EventCountdownProps {
   accent?: "gold" | "teal";
   variant?: "card" | "banner";
   className?: string;
+  /** Diffère le démarrage des boucles décoratives (reflet, halo, pulse) après l'entrée de l'écran. */
+  loopsReady?: boolean;
   /** Déclenché une fois quand l'horloge franchit startsAt ou endsAt. */
   onBoundaryReached?: () => void;
+}
+
+/* ── Horloge 1 s partagée entre tous les EventCountdown montés ──
+   Au lieu de N setInterval(1000) désynchronisés qui réveillent le thread principal
+   4 fois par seconde sur la grille Événements, un seul ticker synchronisé pilote tout. */
+let sharedNow = Date.now();
+let sharedTimer: number | null = null;
+const clockListeners = new Set<() => void>();
+
+function subscribeSharedClock(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  clockListeners.add(listener);
+  if (sharedTimer === null) {
+    sharedNow = Date.now();
+    sharedTimer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      sharedNow = Date.now();
+      clockListeners.forEach((cb) => cb());
+    }, 1_000);
+  }
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0 && sharedTimer !== null) {
+      window.clearInterval(sharedTimer);
+      sharedTimer = null;
+    }
+  };
+}
+
+function getSharedNow(): number {
+  return sharedNow;
+}
+
+function subscribeNoop(): () => void {
+  return () => {};
 }
 
 interface TimeParts {
@@ -58,21 +95,29 @@ function formatDeadlineHint(timestamp: number): string {
 }
 
 /**
- * Chronomètre vivant isolé (tick 1 s sans re-render du parent).
+ * Chronomètre vivant isolé (horloge 1 s partagée entre cartes, sans re-render du parent).
  * Affiche le temps restant avant fin (ou avant ouverture si à venir),
- * avec flip animé des secondes, halo d'urgence (< 24 h / < 1 h) et jauge vivante.
+ * avec flip animé des secondes sans recréation DOM, halo d'urgence (< 24 h / < 1 h) et jauge vivante.
  */
-export function EventCountdown({
+export const EventCountdown = memo(function EventCountdown({
   startsAt,
   endsAt,
   accent = "gold",
   variant = "card",
   className,
+  loopsReady = true,
   onBoundaryReached,
 }: EventCountdownProps) {
   const motionProfile = useMotionProfile();
   const pageActive = usePageActive();
-  const [now, setNow] = useState<number>(() => Date.now());
+  const [staticMountNow] = useState<number>(() => Date.now());
+  const initiallyEnded = endsAt <= staticMountNow;
+  const subscribed = !initiallyEnded && pageActive;
+  const now = useSyncExternalStore(
+    subscribed ? subscribeSharedClock : subscribeNoop,
+    subscribed ? getSharedNow : () => staticMountNow,
+    () => staticMountNow,
+  );
   const prevPhaseRef = useRef<"upcoming" | "active" | "ended" | null>(null);
   const boundaryCbRef = useRef(onBoundaryReached);
   boundaryCbRef.current = onBoundaryReached;
@@ -87,22 +132,6 @@ export function EventCountdown({
     }
     prevPhaseRef.current = phase;
   }, [phase]);
-
-  /* Tick 1 s tant que l'événement n'est pas terminé. Pas de setNow synchrone
-     au montage initial (useState initialise déjà à Date.now()) : évite un double
-     rendu immédiat de chaque carte d'événement à l'entrée de l'écran. */
-  const boundsRef = useRef({ startsAt, endsAt });
-  useEffect(() => {
-    if (boundsRef.current.startsAt !== startsAt || boundsRef.current.endsAt !== endsAt) {
-      boundsRef.current = { startsAt, endsAt };
-      setNow(Date.now());
-    }
-    if (phase === "ended") return;
-    const id = window.setInterval(() => {
-      setNow(Date.now());
-    }, 1_000);
-    return () => window.clearInterval(id);
-  }, [phase, startsAt, endsAt]);
 
   const targetMs = phase === "upcoming" ? startsAt : endsAt;
   const remainingMs = Math.max(0, targetMs - now);
@@ -149,7 +178,8 @@ export function EventCountdown({
     return "Saison active";
   }, [endsAt, phase, startsAt, withinOneYear]);
 
-  const animated = motionProfile.enabled && motionProfile.allowDecorativeLoop && pageActive && phase !== "ended";
+  const animated = motionProfile.enabled && motionProfile.allowDecorativeLoop && pageActive && loopsReady && phase !== "ended";
+  const secFlipClass = parts.seconds % 2 === 0 ? styles.secPopA : styles.secPopB;
 
   const units: Array<{ id: string; value: string; suffix: string; isSeconds?: boolean }> = [];
   if (parts.days > 0) {
@@ -220,8 +250,7 @@ export function EventCountdown({
                 )}
                 <span className={`${styles.unitBox}${unit.isSeconds ? ` ${styles.unitSeconds}` : ""}`}>
                   <span
-                    key={unit.isSeconds && animated ? `s-${parts.seconds}` : unit.id}
-                    className={`${styles.unitValue}${unit.isSeconds ? ` ${styles.secPop}` : ""}`}
+                    className={`${styles.unitValue}${unit.isSeconds && animated ? ` ${secFlipClass}` : ""}`}
                   >
                     {unit.value}
                   </span>
@@ -242,4 +271,4 @@ export function EventCountdown({
       )}
     </div>
   );
-}
+});

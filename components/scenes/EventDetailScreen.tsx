@@ -2,14 +2,13 @@
 
 import Image from "@/components/ui/GameImage";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { useSfx } from "@gxe/react";
 import { canRevive, normalizeEventVersion, type EventStage, type EventVersion } from "@/domain";
 import { TICKET_ART, rewardVisual } from "@/lib/eventRewards";
 import { useAuth } from "@/hooks/useAuth";
 import { useEconomy } from "@/contexts/EconomyContext";
 import { useGame } from "@/contexts/GameContext";
-import { useLiveOpsContent, usePlayerEventRuns } from "@/hooks/useLiveOpsContent";
+import { useLiveOpsEventsState, usePlayerEventRuns, type PlayerEventRun } from "@/hooks/useLiveOpsContent";
 import { useMotionProfile, usePageActive } from "@/lib/motion";
 import { EventCountdown } from "@/components/events/EventCountdown";
 import { prefetchAssets } from "@/lib/assets/AssetLoader";
@@ -62,6 +61,241 @@ function eventDates(event: EventVersion) {
   return `${start} — ${DETAIL_DATE_FORMATTER.format(event.endsAt)}`;
 }
 
+function computeStageState(run: PlayerEventRun | undefined, idx: number): StageState {
+  if (!run) return idx === 0 ? "current" : "locked";
+  if (run.status === "completed") return "completed";
+  if (run.status === "eliminated") return idx < run.stageIndex ? "completed" : "locked";
+  if (idx < run.stageIndex) return "completed";
+  if (idx === run.stageIndex) return "current";
+  return "locked";
+}
+
+/* ═══ Sentier de mini-tables isolé (mémoïsé) ═══ */
+const CampaignTrail = memo(function CampaignTrail({
+  event,
+  run,
+  inspectedIndex,
+  freshUnlockIndex,
+  cascadeOn,
+  onSelectStage,
+}: {
+  event: EventVersion;
+  run: PlayerEventRun | undefined;
+  inspectedIndex: number;
+  freshUnlockIndex: number | null;
+  cascadeOn: boolean;
+  onSelectStage: (index: number) => void;
+}) {
+  return (
+    <div className={styles.trailViewport}>
+      <ol className={styles.trailList} aria-label="Étapes du parcours">
+        {event.stages.map((stage, idx) => {
+          const state = computeStageState(run, idx);
+          const selected = idx === inspectedIndex;
+          const diff = DIFFICULTY_META[stage.difficulty];
+          const isBoss = Boolean(stage.boss) || idx === event.stages.length - 1;
+          const laneClass = idx % 2 === 0 ? styles.laneLeft : styles.laneRight;
+          const firstReward = stage.reward[0] ? rewardVisual(stage.reward[0]) : null;
+
+          return (
+            <li
+              key={stage.id}
+              className={`${styles.trailItem} ${laneClass}`}
+              style={{ "--enter-delay": cascadeOn ? `${Math.min(idx, 5) * 60}ms` : "0ms" } as CSSProperties}
+              aria-current={state === "current" ? "step" : undefined}
+            >
+              <button
+                data-nj-skin="none"
+                type="button"
+                aria-pressed={selected}
+                className={`${styles.tableNodeBtn} ${styles[`state_${state}`]}${selected ? ` ${styles.nodeSelected}` : ""}${isBoss ? ` ${styles.nodeBoss}` : ""}${idx === freshUnlockIndex ? ` ${styles.nodeJustUnlocked}` : ""}`}
+                onClick={() => onSelectStage(idx)}
+                aria-label={`Table ${stage.order} : ${stage.title}, ${diff.label}, ${stage.playerCount} joueurs`}
+              >
+                {state === "current" && (
+                  <span className={styles.currentBeacon} aria-hidden="true" />
+                )}
+
+                {state === "current" && (
+                  <span className={styles.nextBadge}>
+                    {run ? "EN COURS" : "DÉPART"}
+                  </span>
+                )}
+
+                <span className={styles.miniTableShell}>
+                  <span className={`${styles.miniSeatDot} ${styles.msN}`} aria-hidden="true" />
+                  <span className={`${styles.miniSeatDot} ${styles.msS}`} aria-hidden="true" />
+                  {stage.playerCount >= 3 && (
+                    <span className={`${styles.miniSeatDot} ${styles.msW}`} aria-hidden="true" />
+                  )}
+                  {stage.playerCount >= 4 && (
+                    <span className={`${styles.miniSeatDot} ${styles.msE}`} aria-hidden="true" />
+                  )}
+
+                  <span className={styles.miniTableFelt}>
+                    <span className={styles.miniFeltCards} aria-hidden="true">
+                      <span className={styles.miniCardChip} />
+                      <span className={styles.miniCardChip} />
+                    </span>
+                    <span className={styles.miniStageMedal}>
+                      {state === "completed" ? "✓" : isBoss ? <NjamboIcon name="crown" tone="gold" size={14} /> : stage.order}
+                    </span>
+                  </span>
+                </span>
+
+                <span className={styles.nodeCaption}>
+                  <strong className={styles.nodeTitle}>{stage.title}</strong>
+                  <span className={styles.nodeSubRow}>
+                    <span className={`${styles.nodeStars} ${styles[diff.className]}`}>
+                      {diff.stars}
+                    </span>
+                    {firstReward && (
+                      <span className={styles.nodeLoot}>+{firstReward.label}</span>
+                    )}
+                  </span>
+                </span>
+              </button>
+
+              <span
+                className={`${styles.goldenWire}${state === "completed" ? ` ${styles.goldenWireLit}` : ""}${freshUnlockIndex !== null && idx === freshUnlockIndex - 1 ? ` ${styles.goldenWireIgnite}` : ""}`}
+                aria-hidden="true"
+              />
+            </li>
+          );
+        })}
+
+        {/* ── SOMMET DU SENTIER : PIÉDESTAL DU COFFRE GRAND PRIX ── */}
+        <li
+          className={`${styles.trailItem} ${styles.laneCenter}`}
+          style={{ "--enter-delay": cascadeOn ? `${Math.min(event.stages.length, 5) * 60 + 50}ms` : "0ms" } as CSSProperties}
+        >
+          <div className={styles.grandPrizePedestal} aria-label="Coffre du Grand Prix final">
+            <span className={styles.pedestalRays} aria-hidden="true" />
+            <span className={styles.pedestalSheen} aria-hidden="true" />
+            <span className={styles.pedestalGlow} aria-hidden="true" />
+            <span className={styles.pedestalCrown}>GRAND PRIX</span>
+            <div className={styles.pedestalLootIcons}>
+              {event.finalReward.map((reward, rIdx) => {
+                const vis = rewardVisual(reward);
+                return (
+                  <span key={rIdx} className={styles.pedestalLootItem}>
+                    <Image src={vis.src} unoptimized={vis.src.startsWith("http")} alt="" width={30} height={30} />
+                    <strong>{vis.label}</strong>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </li>
+      </ol>
+    </div>
+  );
+});
+
+/* ═══ Inspecteur de l'étape sélectionnée (mémoïsé, glissement CSS pur) ═══ */
+const StageInspectorCard = memo(function StageInspectorCard({
+  stage,
+  totalStages,
+  stageStateValue,
+  isPvp,
+  hasSeason,
+  defaultTurnSeconds,
+}: {
+  stage: EventStage;
+  totalStages: number;
+  stageStateValue: StageState;
+  isPvp: boolean;
+  hasSeason: boolean;
+  defaultTurnSeconds: number;
+}) {
+  const diff = DIFFICULTY_META[stage.difficulty];
+
+  return (
+    <article className={styles.inspectorCard}>
+      <div key={stage.id} className={styles.inspectorInner}>
+        <div className={styles.inspectorTop}>
+          <span className={styles.inspectorStepTag}>
+            Table {stage.order} / {totalStages}
+          </span>
+          <span className={`${styles.inspectorStatePill} ${styles[`pill_${stageStateValue}`]}`}>
+            {stageStateValue === "completed"
+              ? "Validée ✓"
+              : stageStateValue === "current"
+              ? "Prochaine table"
+              : "À débloquer"}
+          </span>
+        </div>
+
+        <h2 className={styles.inspectorTitle}>{stage.title}</h2>
+
+        <div className={styles.inspectorSpecs}>
+          <span className={`${styles.specCrest} ${styles[diff.className]}`}>
+            <span className={styles.specStars}>{diff.stars}</span>
+            <strong>{diff.label}</strong>
+          </span>
+
+          <span className={styles.specPill}>
+            <NjamboIcon name={isPvp ? "users" : "bot"} tone={isPvp ? "teal" : "gold"} size={15} />
+            <span>{stage.playerCount} joueurs</span>
+          </span>
+
+          {stage.crownsEnabled && (
+            <span className={`${styles.specPill} ${styles.specGold}`}>
+              <NjamboIcon name="crown" tone="gold" size={14} />
+              <span>Couronnes</span>
+            </span>
+          )}
+
+          {stage.powersAllowed && !stage.modifiers.includes("no_powers") && (
+            <span className={styles.specPill}>
+              <NjamboIcon name="sparkle" tone="cobalt" size={14} />
+              <span>Pouvoirs</span>
+            </span>
+          )}
+          {(stage.modifiers.includes("no_powers") || !stage.powersAllowed) && (
+            <span className={`${styles.specPill} ${styles.specRule}`}>✕ Sans pouvoirs</span>
+          )}
+          {stage.modifiers.includes("double_stake") && (
+            <span className={`${styles.specPill} ${styles.specRule}`}>×2 Mise doublée</span>
+          )}
+          <span className={`${styles.specPill} ${styles.specRule}`}>
+            <NjamboIcon name="hourglass" tone="gold" size={13} />
+            <span>{stage.modifiers.includes("turn_timer") ? stage.turnTimerSeconds ?? defaultTurnSeconds : defaultTurnSeconds} s par tour</span>
+          </span>
+          <span className={styles.specPill}>{stage.matchCount ?? 1} manche(s)</span>
+          {hasSeason && stage.seasonPoints > 0 && (
+            <span className={`${styles.specPill} ${styles.specGold}`}>
+              <NjamboIcon name="trophy" tone="gold" size={13} />
+              <span>+{stage.seasonPoints} pts de saison</span>
+            </span>
+          )}
+          {stage.boss && (
+            <span className={`${styles.specPill} ${styles.specBoss}`}>
+              <NjamboIcon name="crown" tone="gold" size={13} />
+              <span>Boss : {stage.boss.name}</span>
+            </span>
+          )}
+        </div>
+
+        <div className={styles.stageLootBox}>
+          <small>Récompense de cette table</small>
+          <div className={styles.stageLootChips}>
+            {stage.reward.map((reward, rIdx) => {
+              const vis = rewardVisual(reward);
+              return (
+                <span key={rIdx} className={styles.lootChip}>
+                  <Image src={vis.src} unoptimized={vis.src.startsWith("http")} alt="" width={22} height={22} />
+                  <strong>{vis.label}</strong>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+});
+
 export const EventDetailScreen = memo(function EventDetailScreen({
   onStart,
   previewEvent,
@@ -79,15 +313,29 @@ export const EventDetailScreen = memo(function EventDetailScreen({
   const gxeSfx = useSfx();
   const { user } = useAuth();
   const { economy, inventory, loading: economyLoading, command, refresh: refreshEconomy } = useEconomy();
-  const { events, eventsLoaded, error: contentError } = useLiveOpsContent();
+  const { events, eventsLoaded, error: contentError } = useLiveOpsEventsState();
   const contentLoading = !eventsLoaded;
   const { runs, error: runsError } = usePlayerEventRuns(
     user && !user.isAnonymous ? user.uid : undefined,
   );
   const motionProfile = useMotionProfile();
   const pageActive = usePageActive();
-  const decorOn = motionProfile.enabled && motionProfile.allowDecorativeLoop && pageActive;
   const cascadeOn = motionProfile.enabled && motionProfile.allowEntranceCascade;
+  const wantDecor = motionProfile.enabled && motionProfile.allowDecorativeLoop && pageActive;
+  const [loopsReady, setLoopsReady] = useState(() => !cascadeOn && wantDecor);
+  useEffect(() => {
+    if (!wantDecor) {
+      setLoopsReady(false);
+      return;
+    }
+    if (!cascadeOn) {
+      setLoopsReady(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setLoopsReady(true), 380);
+    return () => window.clearTimeout(timer);
+  }, [cascadeOn, wantDecor]);
+  const decorOn = wantDecor && loopsReady;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{
     severity: "success" | "warning" | "error";
@@ -104,6 +352,7 @@ export const EventDetailScreen = memo(function EventDetailScreen({
   const [leaderboardRefresh, setLeaderboardRefresh] = useState(0);
 
   const refreshNow = useCallback(() => setNow(Date.now()), []);
+  const handleSelectStage = useCallback((idx: number) => setSelectedStageIndex(idx), []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -118,11 +367,12 @@ export const EventDetailScreen = memo(function EventDetailScreen({
     event?.eventId,
     rankingEnabled && !preview && Boolean(user),
     leaderboardRefresh,
+    360,
   );
   const countdown = event ? eventCountdown(event, now) : null;
-  /* Défis entre amis (phase 7) : badge du nombre de duels à traiter. */
+  /* Défis entre amis (phase 7) : badge du nombre de duels à traiter (différé après l'entrée). */
   const challengesEnabled = Boolean(event?.friendChallenges.enabled) && !preview && Boolean(user && !user.isAnonymous);
-  const { challenges, reload: reloadChallenges } = useEventChallenges(event?.eventId ?? "", challengesEnabled);
+  const { challenges, reload: reloadChallenges } = useEventChallenges(event?.eventId ?? "", challengesEnabled, 360);
   const challengesToHandle = (challenges ?? []).filter((item) => item.status === "pending" && item.toUid === user?.uid).length;
   const challengesLive = (challenges ?? []).filter((item) => item.status === "accepted").length;
   const tickets = { bronze: 0, argent: 0, or: 0, ...(inventory.tickets ?? {}) };
@@ -324,7 +574,11 @@ export const EventDetailScreen = memo(function EventDetailScreen({
 
   useEffect(() => {
     if (!event) return;
-    prefetchAssets(eventDetailManifest(event).critical);
+    // Différé après l'entrée de la fiche pour ne pas concurrencer la cascade initiale.
+    const timer = window.setTimeout(() => {
+      prefetchAssets(eventDetailManifest(event).critical);
+    }, 420);
+    return () => window.clearTimeout(timer);
   }, [event]);
 
   /* État chargement ou introuvable */
@@ -413,19 +667,9 @@ export const EventDetailScreen = memo(function EventDetailScreen({
     }
   };
 
-  const stageState = (idx: number): StageState => {
-    if (!run) return idx === 0 ? "current" : "locked";
-    if (runCompleted) return "completed";
-    if (run.status === "eliminated") return idx < run.stageIndex ? "completed" : "locked";
-    if (idx < run.stageIndex) return "completed";
-    if (idx === run.stageIndex) return "current";
-    return "locked";
-  };
-
   const inspectedIndex = Math.min(selectedStageIndex, Math.max(0, event.stages.length - 1));
   const inspectedStage = event.stages[inspectedIndex] ?? event.stages[0];
-  const inspectedState = stageState(inspectedIndex);
-  const inspectedDiff = DIFFICULTY_META[inspectedStage.difficulty];
+  const inspectedState = computeStageState(run, inspectedIndex);
 
   const ctaContent = (() => {
     if (busy) return { title: "RÉSERVATION…", sub: "Validation du billet en cours" };
@@ -486,28 +730,26 @@ export const EventDetailScreen = memo(function EventDetailScreen({
       dock={false}
       scroll={false}
       className={`${styles.scene} ${themeClass}`}
-      contentClassName={`${styles.frame}${decorOn ? ` ${styles.decorOn}` : ""}`}
+      contentClassName={[
+        styles.frame,
+        motionProfile.enabled ? styles.motionOn : "",
+        cascadeOn ? styles.cascadeOn : "",
+        decorOn ? styles.decorOn : "",
+      ].filter(Boolean).join(" ")}
     >
       {/* ═══ 1. HUD HAUT COMPACT ═══ */}
-      <motion.header
-        className={styles.hudBar}
-        initial={cascadeOn ? { opacity: 0, y: -12 } : false}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 420, damping: 30 }}
-      >
+      <header className={styles.hudBar}>
         <div className={styles.hudLeft}>
-          <motion.button
+          <button
             data-nj-skin="none"
             type="button"
             className={styles.backBtn}
             onClick={() => goBack("events")}
             aria-label={`Retour à ${backLabelFor("events")}`}
-            whileHover={motionProfile.enabled ? { y: -1, scale: 1.03 } : undefined}
-            whileTap={motionProfile.enabled ? { scale: 0.94 } : undefined}
           >
             <span aria-hidden="true">←</span>
             <span className={styles.backLabel}>{backLabelFor("events")}</span>
-          </motion.button>
+          </button>
 
           <div className={styles.hudCopy}>
             <span className={styles.hudKicker}>{theme.label}</span>
@@ -531,37 +773,28 @@ export const EventDetailScreen = memo(function EventDetailScreen({
           </div>
 
           {/* Billet requis en stock */}
-          <motion.button
+          <button
             data-nj-skin="none"
             type="button"
             className={`${styles.ticketHudPill} ${styles[`tier_${ticketTier}`]}`}
             onClick={() => navigateTo("shop")}
             aria-label={`Ticket ${ticketTier} en stock : ${ticketCount}`}
-            whileHover={motionProfile.enabled ? { y: -2, scale: 1.04 } : undefined}
-            whileTap={motionProfile.enabled ? { scale: 0.93 } : undefined}
           >
             <Image src={TICKET_ART[ticketTier]} alt="" width={20} height={20} />
             <strong>×{ticketCount}</strong>
-          </motion.button>
+          </button>
         </div>
-      </motion.header>
+      </header>
 
       {/* Alertes ponctuelles */}
-      <AnimatePresence>
-        {(message || contentError || runsError) && (
-          <motion.div
-            key="event-toast"
-            className={`${styles.bannerToast} ${styles[`toast_${message?.severity ?? "warning"}`]}`}
-            role="alert"
-            initial={motionProfile.enabled ? { opacity: 0, y: -8, scale: 0.98 } : false}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={motionProfile.enabled ? { opacity: 0, y: -6 } : undefined}
-            transition={{ duration: 0.2 }}
-          >
-            {message?.text ?? runsError ?? contentError}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {(message || contentError || runsError) && (
+        <div
+          className={`${styles.bannerToast} ${styles[`toast_${message?.severity ?? "warning"}`]}`}
+          role="alert"
+        >
+          {message?.text ?? runsError ?? contentError}
+        </div>
+      )}
 
       {/* ═══ 2. ARÈNE CAMPAGNE : PLATEAU DE MINI-TABLES + CONSOLE INSPECTEUR ═══ */}
       <div className={styles.campaignGrid}>
@@ -616,6 +849,7 @@ export const EventDetailScreen = memo(function EventDetailScreen({
               accent={isPvp ? "teal" : "gold"}
               variant="banner"
               className={styles.detailCountdown}
+              loopsReady={loopsReady}
               onBoundaryReached={refreshNow}
             />
           </div>
@@ -630,234 +864,31 @@ export const EventDetailScreen = memo(function EventDetailScreen({
               preview={preview}
             />
           ) : (
-          /* Sentier sinueux (Desktop) / Frise horizontale (Mobile) des mini-tables ovales */
-          <div className={styles.trailViewport}>
-            <ol className={styles.trailList} aria-label="Étapes du parcours">
-              {event.stages.map((stage, idx) => {
-                const state = stageState(idx);
-                const selected = idx === inspectedIndex;
-                const diff = DIFFICULTY_META[stage.difficulty];
-                const isBoss = Boolean(stage.boss) || idx === event.stages.length - 1;
-                const laneClass = idx % 2 === 0 ? styles.laneLeft : styles.laneRight;
-                const firstReward = stage.reward[0] ? rewardVisual(stage.reward[0]) : null;
-
-                return (
-                  <motion.li
-                    key={stage.id}
-                    className={`${styles.trailItem} ${laneClass}`}
-                    aria-current={state === "current" ? "step" : undefined}
-                    initial={cascadeOn ? { opacity: 0, y: 16, scale: 0.94 } : false}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{
-                      type: "spring",
-                      stiffness: 380,
-                      damping: 26,
-                      delay: cascadeOn ? Math.min(idx, 5) * 0.065 : 0,
-                    }}
-                  >
-                    <motion.button
-                      data-nj-skin="none"
-                      type="button"
-                      aria-pressed={selected}
-                      className={`${styles.tableNodeBtn} ${styles[`state_${state}`]}${selected ? ` ${styles.nodeSelected}` : ""}${isBoss ? ` ${styles.nodeBoss}` : ""}${idx === freshUnlockIndex ? ` ${styles.nodeJustUnlocked}` : ""}`}
-                      onClick={() => setSelectedStageIndex(idx)}
-                      aria-label={`Table ${stage.order} : ${stage.title}, ${diff.label}, ${stage.playerCount} joueurs`}
-                      whileTap={motionProfile.enabled ? { scale: 0.95 } : undefined}
-                    >
-                      {state === "current" && (
-                        <span className={styles.currentBeacon} aria-hidden="true" />
-                      )}
-
-                      {/* Étiquette flottante "PROCHAINE" sur l'étape active */}
-                      {state === "current" && (
-                        <span className={styles.nextBadge}>
-                          {run ? "EN COURS" : "DÉPART"}
-                        </span>
-                      )}
-
-                      {/* Mini table ovale 3D acajou & émeraude */}
-                      <span className={styles.miniTableShell}>
-                        {/* Sièges lumineux autour de la mini-table */}
-                        <span className={`${styles.miniSeatDot} ${styles.msN}`} aria-hidden="true" />
-                        <span className={`${styles.miniSeatDot} ${styles.msS}`} aria-hidden="true" />
-                        {stage.playerCount >= 3 && (
-                          <span className={`${styles.miniSeatDot} ${styles.msW}`} aria-hidden="true" />
-                        )}
-                        {stage.playerCount >= 4 && (
-                          <span className={`${styles.miniSeatDot} ${styles.msE}`} aria-hidden="true" />
-                        )}
-
-                        <span className={styles.miniTableFelt}>
-                          <span className={styles.miniFeltCards} aria-hidden="true">
-                            <span className={styles.miniCardChip} />
-                            <span className={styles.miniCardChip} />
-                          </span>
-                          <span className={styles.miniStageMedal}>
-                            {state === "completed" ? "✓" : isBoss ? <NjamboIcon name="crown" tone="gold" size={14} /> : stage.order}
-                          </span>
-                        </span>
-                      </span>
-
-                      {/* Légende compacte sous la mini-table */}
-                      <span className={styles.nodeCaption}>
-                        <strong className={styles.nodeTitle}>{stage.title}</strong>
-                        <span className={styles.nodeSubRow}>
-                          <span className={`${styles.nodeStars} ${styles[diff.className]}`}>
-                            {diff.stars}
-                          </span>
-                          {firstReward && (
-                            <span className={styles.nodeLoot}>+{firstReward.label}</span>
-                          )}
-                        </span>
-                      </span>
-                    </motion.button>
-
-                    {/* Connecteur doré vers l'étape suivante */}
-                    <span
-                      className={`${styles.goldenWire}${state === "completed" ? ` ${styles.goldenWireLit}` : ""}${freshUnlockIndex !== null && idx === freshUnlockIndex - 1 ? ` ${styles.goldenWireIgnite}` : ""}`}
-                      aria-hidden="true"
-                    />
-                  </motion.li>
-                );
-              })}
-
-              {/* ── SOMMET DU SENTIER : PIÉDESTAL DU COFFRE GRAND PRIX ── */}
-              <motion.li
-                className={`${styles.trailItem} ${styles.laneCenter}`}
-                initial={cascadeOn ? { opacity: 0, y: 18, scale: 0.92 } : false}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{
-                  type: "spring",
-                  stiffness: 340,
-                  damping: 24,
-                  delay: cascadeOn ? Math.min(event.stages.length, 5) * 0.065 + 0.05 : 0,
-                }}
-              >
-                <div className={styles.grandPrizePedestal} aria-label="Coffre du Grand Prix final">
-                  <span className={styles.pedestalRays} aria-hidden="true" />
-                  <span className={styles.pedestalSheen} aria-hidden="true" />
-                  <span className={styles.pedestalGlow} aria-hidden="true" />
-                  <span className={styles.pedestalCrown}>GRAND PRIX</span>
-                  <div className={styles.pedestalLootIcons}>
-                    {event.finalReward.map((reward, rIdx) => {
-                      const vis = rewardVisual(reward);
-                      return (
-                        <span key={rIdx} className={styles.pedestalLootItem}>
-                          <Image src={vis.src} unoptimized={vis.src.startsWith("http")} alt="" width={30} height={30} />
-                          <strong>{vis.label}</strong>
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              </motion.li>
-            </ol>
-          </div>
+            <CampaignTrail
+              event={event}
+              run={run}
+              inspectedIndex={inspectedIndex}
+              freshUnlockIndex={freshUnlockIndex}
+              cascadeOn={cascadeOn}
+              onSelectStage={handleSelectStage}
+            />
           )}
         </section>
 
         {/* ─── DROITE (DESKTOP) / BAS (MOBILE) : CONSOLE INSPECTEUR + BILLET + CTA ─── */}
-        <motion.section
+        <section
           className={styles.consolePane}
           aria-label="Détail de la table et participation"
-          initial={cascadeOn ? { opacity: 0, y: 16 } : false}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ type: "spring", stiffness: 360, damping: 28, delay: cascadeOn ? 0.1 : 0 }}
         >
-          {/* 1. INSPECTEUR DE LA TABLE SÉLECTIONNÉE */}
-          <article className={styles.inspectorCard}>
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={inspectedStage.id}
-                className={styles.inspectorInner}
-                initial={motionProfile.enabled ? { opacity: 0, x: 10 } : false}
-                animate={{ opacity: 1, x: 0 }}
-                exit={motionProfile.enabled ? { opacity: 0, x: -10 } : undefined}
-                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              >
-                <div className={styles.inspectorTop}>
-                  <span className={styles.inspectorStepTag}>
-                    Table {inspectedStage.order} / {event.stages.length}
-                  </span>
-                  <span className={`${styles.inspectorStatePill} ${styles[`pill_${inspectedState}`]}`}>
-                    {inspectedState === "completed"
-                      ? "Validée ✓"
-                      : inspectedState === "current"
-                      ? "Prochaine table"
-                      : "À débloquer"}
-                  </span>
-                </div>
-
-                <h2 className={styles.inspectorTitle}>{inspectedStage.title}</h2>
-
-                {/* Éléments physiques de cette étape */}
-                <div className={styles.inspectorSpecs}>
-                  <span className={`${styles.specCrest} ${styles[inspectedDiff.className]}`}>
-                    <span className={styles.specStars}>{inspectedDiff.stars}</span>
-                    <strong>{inspectedDiff.label}</strong>
-                  </span>
-
-                  <span className={styles.specPill}>
-                    <NjamboIcon name={isPvp ? "users" : "bot"} tone={isPvp ? "teal" : "gold"} size={15} />
-                    <span>{inspectedStage.playerCount} joueurs</span>
-                  </span>
-
-                  {inspectedStage.crownsEnabled && (
-                    <span className={`${styles.specPill} ${styles.specGold}`}>
-                      <NjamboIcon name="crown" tone="gold" size={14} />
-                      <span>Couronnes</span>
-                    </span>
-                  )}
-
-                  {inspectedStage.powersAllowed && !inspectedStage.modifiers.includes("no_powers") && (
-                    <span className={styles.specPill}>
-                      <NjamboIcon name="sparkle" tone="cobalt" size={14} />
-                      <span>Pouvoirs</span>
-                    </span>
-                  )}
-                  {(inspectedStage.modifiers.includes("no_powers") || !inspectedStage.powersAllowed) && (
-                    <span className={`${styles.specPill} ${styles.specRule}`}>✕ Sans pouvoirs</span>
-                  )}
-                  {inspectedStage.modifiers.includes("double_stake") && (
-                    <span className={`${styles.specPill} ${styles.specRule}`}>×2 Mise doublée</span>
-                  )}
-                  <span className={`${styles.specPill} ${styles.specRule}`}>
-                    <NjamboIcon name="hourglass" tone="gold" size={13} />
-                    <span>{inspectedStage.modifiers.includes("turn_timer") ? inspectedStage.turnTimerSeconds ?? cfg.turnSeconds : cfg.turnSeconds} s par tour</span>
-                  </span>
-                  <span className={styles.specPill}>{inspectedStage.matchCount ?? 1} manche(s)</span>
-                  {event.seasonId && inspectedStage.seasonPoints > 0 && (
-                    <span className={`${styles.specPill} ${styles.specGold}`}>
-                      <NjamboIcon name="trophy" tone="gold" size={13} />
-                      <span>+{inspectedStage.seasonPoints} pts de saison</span>
-                    </span>
-                  )}
-                  {inspectedStage.boss && (
-                    <span className={`${styles.specPill} ${styles.specBoss}`}>
-                      <NjamboIcon name="crown" tone="gold" size={13} />
-                      <span>Boss : {inspectedStage.boss.name}</span>
-                    </span>
-                  )}
-                </div>
-
-                {/* Récompense de l'étape inspectée */}
-                <div className={styles.stageLootBox}>
-                  <small>Récompense de cette table</small>
-                  <div className={styles.stageLootChips}>
-                    {inspectedStage.reward.map((reward, rIdx) => {
-                      const vis = rewardVisual(reward);
-                      return (
-                        <span key={rIdx} className={styles.lootChip}>
-                          <Image src={vis.src} unoptimized={vis.src.startsWith("http")} alt="" width={22} height={22} />
-                          <strong>{vis.label}</strong>
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              </motion.div>
-            </AnimatePresence>
-          </article>
+          {/* 1. INSPECTEUR DE LA TABLE SÉLECTIONNÉE (mémoïsé) */}
+          <StageInspectorCard
+            stage={inspectedStage}
+            totalStages={event.stages.length}
+            stageStateValue={inspectedState}
+            isPvp={isPvp}
+            hasSeason={Boolean(event.seasonId)}
+            defaultTurnSeconds={cfg.turnSeconds}
+          />
 
           {/* 2. SOUCHE DE BILLET PERFORÉ + VIES & PROGRESSION */}
           <div className={`${styles.ticketStubCard} ${styles[`stub_${ticketTier}`]}`}>
@@ -926,14 +957,12 @@ export const EventDetailScreen = memo(function EventDetailScreen({
           )}
 
           {/* 3. GROS BOUTON 3D D'ACTION */}
-          <motion.button
+          <button
             data-nj-skin="none"
             type="button"
             disabled={ctaDisabled}
             className={styles.actionCta}
             onClick={handlePrimaryAction}
-            whileHover={motionProfile.enabled && !ctaDisabled ? { y: -2, scale: 1.01 } : undefined}
-            whileTap={motionProfile.enabled && !ctaDisabled ? { scale: 0.975 } : undefined}
           >
             <span className={styles.ctaSheen} aria-hidden="true" />
             <span className={styles.ctaIcon} aria-hidden="true">
@@ -948,8 +977,8 @@ export const EventDetailScreen = memo(function EventDetailScreen({
               <small>{ctaContent.sub}</small>
             </span>
             <span className={styles.ctaArrow} aria-hidden="true">→</span>
-          </motion.button>
-        </motion.section>
+          </button>
+        </section>
       </div>
 
       {challengesOpen && user && (

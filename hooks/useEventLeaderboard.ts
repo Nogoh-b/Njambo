@@ -22,7 +22,7 @@ export interface EventLeaderboardData {
   me: RankedEntry | null;
 }
 
-export function useEventLeaderboard(eventId: string | null | undefined, active: boolean, refreshKey = 0) {
+export function useEventLeaderboard(eventId: string | null | undefined, active: boolean, refreshKey = 0, deferMs = 0) {
   const [data, setData] = useState<EventLeaderboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,7 +36,14 @@ export function useEventLeaderboard(eventId: string | null | undefined, active: 
     }
   }, [eventId, active]);
 
-  useEffect(() => { void reload(); }, [reload, refreshKey]);
+  useEffect(() => {
+    if (!eventId || !active) return;
+    if (deferMs > 0 && refreshKey === 0) {
+      const timer = window.setTimeout(() => { void reload(); }, deferMs);
+      return () => window.clearTimeout(timer);
+    }
+    void reload();
+  }, [active, deferMs, eventId, reload, refreshKey]);
 
   return { data: active ? data : null, error, reload };
 }

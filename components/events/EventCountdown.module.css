@@ -23,6 +23,7 @@
     0 6px 16px rgba(0, 0, 0, 0.42);
   overflow: hidden;
   isolation: isolate;
+  contain: layout style;
 }
 
 /* ── Variantes de taille ── */
@@ -256,11 +257,32 @@
   text-shadow: 0 0 10px var(--cd-accent-soft);
 }
 
-.animated .secPop {
-  animation: cdSecFlip 340ms cubic-bezier(0.22, 1.25, 0.36, 1) both;
+/* Alternance A/B de 2 keyframes identiques : conserve exactement le pop des secondes
+   à chaque tick sans détruire ni recréer le nœud <span> dans le DOM via key React. */
+.animated .secPopA {
+  animation: cdSecFlipA 340ms cubic-bezier(0.22, 1.25, 0.36, 1) both;
 }
 
-@keyframes cdSecFlip {
+.animated .secPopB {
+  animation: cdSecFlipB 340ms cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+
+@keyframes cdSecFlipA {
+  0% {
+    opacity: 0.42;
+    transform: translateY(-4px) scale(0.88);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(0.5px) scale(1.1);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cdSecFlipB {
   0% {
     opacity: 0.42;
     transform: translateY(-4px) scale(0.88);
@@ -382,7 +404,8 @@
   .animated .glassGlint,
   .animated .clockSvg,
   .animated .pulseHalo,
-  .animated .secPop,
+  .animated .secPopA,
+  .animated .secPopB,
   .animated .colon,
   .animated .trackShimmer {
     animation: none !important;
