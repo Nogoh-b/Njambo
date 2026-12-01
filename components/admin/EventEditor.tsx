@@ -231,14 +231,14 @@ export function EventEditor({ initial, summary, isNew, onClose, onChanged }: {
               <input type="number" min={1} max={10} value={event.allowedLosses} onChange={(e) => patch({ allowedLosses: int(e.target.value) })} />
             </Field>
           </div>
-          <h3>Sauver une vie (rachat en cauris)</h3>
+          <h3>Sauver une vie (rachat en Koris)</h3>
           <Check checked={event.revive.enabled} onChange={(enabled) => patch({ revive: { ...event.revive, enabled } })}>Proposer de racheter une vie après l’élimination</Check>
           {event.revive.enabled && (
             <div className={styles.grid3} style={{ marginTop: 10 }}>
               <Field label="Rachats max par parcours" error={errorFor("revive.maxPerRun")}>
                 <input type="number" min={1} max={10} value={event.revive.maxPerRun} onChange={(e) => patch({ revive: { ...event.revive, maxPerRun: int(e.target.value) } })} />
               </Field>
-              <Field label="Prix successifs (cauris)" error={errorFor("revive.pricesCauris") ?? event.revive.pricesCauris.map((_, i) => errorFor(`revive.pricesCauris.${i}`)).find(Boolean)} hint="Séparés par des virgules ; le dernier s’applique ensuite.">
+              <Field label="Prix successifs (Koris)" error={errorFor("revive.pricesCauris") ?? event.revive.pricesCauris.map((_, i) => errorFor(`revive.pricesCauris.${i}`)).find(Boolean)} hint="Séparés par des virgules ; le dernier s’applique ensuite.">
                 <input value={event.revive.pricesCauris.join(", ")} onChange={(e) => patch({ revive: { ...event.revive, pricesCauris: e.target.value.split(/[,;\s]+/).filter(Boolean).map(int) } })} />
               </Field>
               <Field label="Délai pour décider (min)" error={errorFor("revive.windowMinutes")}>
@@ -566,7 +566,7 @@ function StatsTab({ eventId, stages }: { eventId: string; stages: EventStage[] }
         <div className={styles.kpi}><span>Abandons</span><strong>{stats.abandoned}</strong></div>
         <div className={styles.kpi}><span>Parcours parfaits</span><strong>{stats.perfect ?? 0}</strong></div>
         <div className={styles.kpi}><span>Vies rachetées</span><strong>{stats.revives ?? 0}</strong></div>
-        <div className={styles.kpi}><span>Cauris des rachats</span><strong>{stats.reviveCauris ?? 0}</strong></div>
+        <div className={styles.kpi}><span>Koris des rachats</span><strong>{stats.reviveCauris ?? 0}</strong></div>
         <div className={styles.kpi}><span>Défis (terminés / en cours)</span><strong>{stats.challenges?.finished ?? 0} / {(stats.challenges?.accepted ?? 0) + (stats.challenges?.pending ?? 0)}</strong></div>
       </div>
       <h3>Entonnoir : parcours ayant atteint chaque table</h3>

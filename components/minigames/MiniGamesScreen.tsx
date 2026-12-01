@@ -413,8 +413,8 @@ export function MiniGamesScreen() {
           <h1 className={styles.hudTitle}>{openGame ? openGame.title : "Mini-jeux"}</h1>
         </div>
         <div className={styles.wallet} aria-label="Tes ressources">
-          <WalletLine lineRef={nkapRef} icon="/assets/njambo/economy/nkap-stack-64.webp" value={displayed.nkap} guest={mg.guest} gain={gainFor("nkap")} />
-          <WalletLine lineRef={caurisRef} icon="/assets/njambo/economy/cauris-pouch-64.webp" value={displayed.cauris} guest={mg.guest} gain={gainFor("cauris")} />
+          <WalletLine lineRef={nkapRef} icon="/assets/njambo/economy/nkap-64.webp" value={displayed.nkap} guest={mg.guest} gain={gainFor("nkap")} />
+          <WalletLine lineRef={caurisRef} icon="/assets/njambo/economy/cauri-64.webp" value={displayed.cauris} guest={mg.guest} gain={gainFor("cauris")} />
           <WalletLine lineRef={bronzeRef} icon="/assets/njambo/tickets/ticket-bronze-64.webp" value={displayed.bronze} guest={mg.guest} gain={gainFor("bronze")} />
         </div>
       </header>

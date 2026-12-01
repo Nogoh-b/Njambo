@@ -46,7 +46,7 @@ export const POWER_BORDERS = [
     id: "ndop_energy",
     name: "Talisman Ndop Énergisé",
     badge: "Identité NJAMBO",
-    description: "Frise géométrique Ndop fermée parcourue d'une onde lumineuse et 4 médaillons cauris.",
+    description: "Frise géométrique Ndop fermée parcourue d'une onde lumineuse et 4 médaillons Koris.",
     particleSummary: "Lucioles mystiques et points rituels qui glissent en orbite autour des motifs Ndop.",
     hasParticles: true,
     hasOrbitBeam: false,

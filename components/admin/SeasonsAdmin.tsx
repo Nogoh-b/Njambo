@@ -3,7 +3,17 @@
 /* Section Saisons : passe gratuit + premium (XAF), paliers, statistiques. */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { normalizeSeason, seasonPhase, validateReward, validateSeason, type SeasonDefinition } from "@/domain";
+import {
+  DEFAULT_ECONOMY_PRICING,
+  normalizeSeason,
+  pivotXafToCauris,
+  quoteFiatFromXaf,
+  seasonPhase,
+  validateReward,
+  validateSeason,
+  type EconomyPricingConfig,
+  type SeasonDefinition,
+} from "@/domain";
 import { adminApi, adminErrorText } from "./adminApi";
 import { ImageField } from "./ImageField";
 import { RewardPicker } from "./RewardPicker";
@@ -25,13 +35,21 @@ function blankSeason(): SeasonDefinition {
 
 export function SeasonsAdmin() {
   const [seasons, setSeasons] = useState<SeasonDefinition[] | null>(null);
+  const [economyPricing, setEconomyPricing] = useState<EconomyPricingConfig>(DEFAULT_ECONOMY_PRICING);
   const [editing, setEditing] = useState<{ season: SeasonDefinition; isNew: boolean } | null>(null);
   const [stats, setStats] = useState<Awaited<ReturnType<typeof adminApi.seasonStats>> | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setSeasons((await adminApi.seasons()).seasons); } catch (cause) { setNotice({ kind: "error", text: adminErrorText(cause) }); }
+    try {
+      const [seasonsRes, pricingRes] = await Promise.all([
+        adminApi.seasons(),
+        adminApi.economyPricingAdmin().catch(() => null),
+      ]);
+      setSeasons(seasonsRes.seasons);
+      if (pricingRes?.pricing) setEconomyPricing(pricingRes.pricing);
+    } catch (cause) { setNotice({ kind: "error", text: adminErrorText(cause) }); }
   }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -92,7 +110,24 @@ export function SeasonsAdmin() {
           <div className={styles.row} style={{ marginTop: 12 }}>
             <label className={styles.check}><input type="checkbox" checked={s.published} onChange={(e) => patch({ published: e.target.checked })} />Publiée (visible des joueurs pendant la saison)</label>
           </div>
-          <p className={styles.hint}>⚠️ Le paiement XAF passe par les fournisseurs actuellement <strong>simulés</strong> : MTN MoMo / Orange Money réels restent à brancher.</p>
+          <p className={styles.hint}>
+            {s.premiumPriceXaf > 0 && (
+              <>
+                Équivalence actuelle : ~<strong>{pivotXafToCauris(s.premiumPriceXaf, economyPricing)} Koris</strong> ·{" "}
+                {economyPricing.currencies
+                  .filter((c) => c.enabled)
+                  .map((c) => quoteFiatFromXaf(s.premiumPriceXaf, c.code, economyPricing).formatted)
+                  .join(" · ")}
+                <br />
+              </>
+            )}
+            Passerelle active :{" "}
+            <strong>
+              BisoPay ({economyPricing.payment.mode === "live" ? "LIVE" : "SANDBOX"}
+              {economyPricing.payment.bisopayConfigured ? " · configuré" : " · clés à renseigner dans Économie & Paiements"})
+            </strong>
+            .
+          </p>
         </section>
 
         <section className={styles.panel}>
@@ -126,7 +161,10 @@ export function SeasonsAdmin() {
             <div className={styles.kpis}>
               <div className={styles.kpi}><span>Joueurs</span><strong>{stats.players}</strong></div>
               <div className={styles.kpi}><span>Passes premium</span><strong>{stats.premium}</strong></div>
-              <div className={styles.kpi}><span>Revenus premium (XAF)</span><strong>{stats.premiumRevenueXaf.toLocaleString("fr-FR")}</strong></div>
+              <div className={styles.kpi}><span>Revenus premium LIVE (XAF)</span><strong>{stats.premiumRevenueXaf.toLocaleString("fr-FR")}</strong></div>
+              {(stats.sandboxRevenueXaf ?? 0) > 0 && (
+                <div className={styles.kpi}><span>Volume test Sandbox (XAF)</span><strong>{(stats.sandboxRevenueXaf ?? 0).toLocaleString("fr-FR")}</strong></div>
+              )}
               <div className={styles.kpi}><span>Points moyens</span><strong>{stats.averagePoints}</strong></div>
             </div>
           </section>

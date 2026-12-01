@@ -50,7 +50,7 @@ describe("shop config & multi-currency power card offers", () => {
       rarity: "notable",
     });
 
-    expect(priceLabel({ currency: "cauris", amount: 60 })).toBe("60 cauris");
+    expect(priceLabel({ currency: "cauris", amount: 60 })).toBe("60 Koris");
     expect(priceLabel({ currency: "nkap", amount: 4_500 })).toMatch(/4.500 Nkap/);
     expect(priceLabel({ currency: "xaf", amount: 600 })).toBe("600 XAF");
   });

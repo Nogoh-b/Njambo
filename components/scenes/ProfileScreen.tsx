@@ -173,7 +173,7 @@ export function ProfileScreen() {
             onClick={() => navigateTo("wallet")}
             aria-label={`Ouvrir mon portefeuille : ${shownBalance.toLocaleString("fr-FR")} Nkap`}
           >
-            <Image src={sysAsset("/assets/njambo/economy/nkap-stack-64.webp")} alt="" width={18} height={18} />
+            <Image src={sysAsset("/assets/njambo/economy/nkap-64.webp")} alt="" width={18} height={18} />
             <strong>{shownBalance.toLocaleString("fr-FR")}</strong>
           </button>
         </div>
@@ -467,15 +467,15 @@ export function ProfileScreen() {
                     id: "nkap",
                     label: "Nkap",
                     value: NKAP(shownBalance),
-                    img: sysAsset("/assets/njambo/economy/nkap-stack-64.webp"),
+                    img: sysAsset("/assets/njambo/economy/nkap-64.webp"),
                     tone: styles.stGold,
                     onClick: () => navigateTo("wallet"),
                   },
                   {
                     id: "cauris",
-                    label: "Cauris",
+                    label: "Koris",
                     value: shownCauris.toLocaleString("fr-FR"),
-                    img: sysAsset("/assets/njambo/economy/cauris-pouch-64.webp"),
+                    img: sysAsset("/assets/njambo/economy/cauri-64.webp"),
                     tone: styles.stPink,
                     onClick: () => navigateTo("wallet"),
                   },
@@ -577,7 +577,7 @@ export function ProfileScreen() {
                 <div className={styles.ageRow}>
                   <div className={styles.ageCopy}>
                     <strong>Tranche d&apos;âge</strong>
-                    <small>Requise pour les achats XAF simulés (18+).</small>
+                    <small>Requise pour les achats en argent réel (18+).</small>
                   </div>
                   <div className={styles.ageBtns}>
                     <button

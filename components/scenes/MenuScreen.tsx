@@ -810,7 +810,7 @@ export const MenuScreen = memo(function MenuScreen({
           />
           <ResourcePillButton
             kind="nkap"
-            asset={sysAsset("/assets/njambo/economy/nkap-stack-64.webp")}
+            asset={sysAsset("/assets/njambo/economy/nkap-64.webp")}
             label={t("economy.nkap")}
             value={economyPending || isGuest ? "—" : formatRibbonAmount(displayProfile.balance)}
             numericValue={economyPending || isGuest ? undefined : displayProfile.balance}
@@ -822,7 +822,7 @@ export const MenuScreen = memo(function MenuScreen({
           />
           <ResourcePillButton
             kind="cauris"
-            asset={sysAsset("/assets/njambo/economy/cauris-pouch-64.webp")}
+            asset={sysAsset("/assets/njambo/economy/cauri-64.webp")}
             label={t("economy.cauris")}
             value={economyPending || isGuest ? "—" : formatRibbonAmount(displayProfile.cauris)}
             numericValue={economyPending || isGuest ? undefined : displayProfile.cauris}

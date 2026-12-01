@@ -5,11 +5,14 @@
 
 import Image from "@/components/ui/GameImage";
 import { useState, type CSSProperties } from "react";
-import { canClaimTier, reachedTiers, type SeasonTrack } from "@/domain";
+import { canClaimTier, quoteFiatFromXaf, reachedTiers, type SeasonTrack } from "@/domain";
 import { GameShell } from "@/components/ui/GameShell";
 import { useGame } from "@/contexts/GameContext";
 import { useEconomy } from "@/contexts/EconomyContext";
 import { useSeasons, type SeasonView } from "@/hooks/useSeasons";
+import { useLiveOpsContent } from "@/hooks/useLiveOpsContent";
+import { usePlayerCurrency } from "@/hooks/usePlayerCurrency";
+import { BisoPayCheckoutModal, type BisoPayCheckoutItem } from "@/components/shop/BisoPayCheckoutModal";
 import { rewardVisual } from "@/lib/eventRewards";
 import { eventCountdown } from "@/lib/eventCountdown";
 import styles from "./SeasonScreen.module.css";
@@ -18,9 +21,12 @@ export function SeasonScreen() {
   const { goBack, backLabelFor } = useGame();
   const { command, refresh } = useEconomy();
   const { seasons, error, reload, signedIn } = useSeasons();
+  const { economyPricing } = useLiveOpsContent();
+  const { countryCode, displayCurrency, setCountryCode } = usePlayerCurrency(economyPricing);
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "warn"; text: string } | null>(null);
+  const [checkoutItem, setCheckoutItem] = useState<BisoPayCheckoutItem | null>(null);
   const view: SeasonView | undefined = seasons?.[Math.min(selected, (seasons?.length ?? 1) - 1)];
 
   const claim = async (tierIndex: number, track: SeasonTrack) => {
@@ -39,21 +45,22 @@ export function SeasonScreen() {
     }
   };
 
-  const buyPremium = async () => {
+  const buyPremium = () => {
     if (!view) return;
-    setBusy("premium");
     setMessage(null);
-    try {
-      const intent = await command<{ orderId: string }>("createPaymentIntent", { offerId: `season_premium:${view.season.id}`, provider: "simulated" });
-      await command("verifyStorePurchase", { orderId: intent.orderId, simulationOutcome: "success" });
-      setMessage({ kind: "ok", text: "Passe premium activé : les paliers premium déjà atteints sont à toi !" });
-      await reload();
-    } catch (cause) {
-      const reason = cause instanceof Error ? cause.message : "";
-      setMessage({ kind: "warn", text: /ADULT/.test(reason) ? "Confirme d’abord que tu as 18 ans ou plus dans ton profil pour payer en XAF." : "Le paiement n’a pas abouti." });
-    } finally {
-      setBusy(null);
-    }
+    setCheckoutItem({
+      offerId: `season_premium:${view.season.id}`,
+      title: `Passe premium · ${view.season.title}`,
+      subtitle: "Débloque toute la colonne dorée de cette saison",
+      pivotXafAmount: view.season.premiumPriceXaf,
+    });
+  };
+
+  const handlePremiumPaid = async () => {
+    setCheckoutItem(null);
+    setMessage({ kind: "ok", text: "Passe premium activé : les paliers premium déjà atteints sont à toi !" });
+    void refresh();
+    await reload();
   };
 
   const header = (
@@ -75,22 +82,45 @@ export function SeasonScreen() {
     );
   }
 
+  const premiumPriceLabel =
+    view && view.season.premiumPriceXaf > 0
+      ? quoteFiatFromXaf(view.season.premiumPriceXaf, displayCurrency, economyPricing).formatted
+      : undefined;
+
   return (
     <GameShell active="events" dock={false} scroll={false} contentClassName={styles.shell}>
       {header}
       {seasons.length > 1 && (
         <div className={styles.switcher}>{seasons.map((item, index) => <button key={item.season.id} data-nj-skin="none" type="button" aria-pressed={index === selected} onClick={() => setSelected(index)}>{item.season.title}</button>)}</div>
       )}
-      <SeasonPassBody view={view} busy={busy} message={message} onClaim={(tierIndex, track) => void claim(tierIndex, track)} onBuy={() => void buyPremium()} />
+      <SeasonPassBody
+        view={view}
+        busy={busy}
+        message={message}
+        premiumPriceLabel={premiumPriceLabel}
+        onClaim={(tierIndex, track) => void claim(tierIndex, track)}
+        onBuy={buyPremium}
+      />
+      <BisoPayCheckoutModal
+        open={checkoutItem !== null}
+        item={checkoutItem}
+        pricing={economyPricing}
+        countryCode={countryCode}
+        displayCurrency={displayCurrency}
+        onCountryChange={setCountryCode}
+        onClose={() => setCheckoutItem(null)}
+        onPaid={() => void handlePremiumPaid()}
+      />
     </GameShell>
   );
 }
 
 /** Affichage de la saison (séparé des données pour pouvoir le prévisualiser). */
-export function SeasonPassBody({ view, busy, message, onClaim, onBuy }: {
+export function SeasonPassBody({ view, busy, message, premiumPriceLabel, onClaim, onBuy }: {
   view: SeasonView;
   busy: string | null;
   message: { kind: "ok" | "warn"; text: string } | null;
+  premiumPriceLabel?: string;
   onClaim: (tierIndex: number, track: SeasonTrack) => void;
   onBuy: () => void;
 }) {
@@ -126,7 +156,7 @@ export function SeasonPassBody({ view, busy, message, onClaim, onBuy }: {
             </div>
             {!progress.premium && phase === "live" && (
               <button data-nj-skin="none" type="button" className={styles.buy} disabled={busy === "premium"} onClick={onBuy}>
-                {busy === "premium" ? "Paiement…" : `${season.premiumPriceXaf.toLocaleString("fr-FR")} XAF`}
+                {busy === "premium" ? "Paiement…" : (premiumPriceLabel ?? `${season.premiumPriceXaf.toLocaleString("fr-FR")} XAF`)}
               </button>
             )}
           </div>

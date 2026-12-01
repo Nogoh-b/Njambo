@@ -1,5 +1,5 @@
 import { setGlobalOptions } from "firebase-functions/v2";
-import { onCall } from "firebase-functions/v2/https";
+import { onCall, onRequest } from "firebase-functions/v2/https";
 import { saveGameplayConfigHandler } from "./gameplayCommands";
 import { saveTableExperienceConfigHandler } from "./tableExperienceCommands";
 import {
@@ -8,6 +8,17 @@ import {
   saveShopConfigHandler,
   saveShopOfferHandler,
 } from "./shopAdminCommands";
+import {
+  checkPaymentOrderHandler,
+  getEconomyPricingAdminHandler,
+  getPaymentMethodsHandler,
+  handleBisoPayWebhook,
+  listPaymentOrdersAdminHandler,
+  reconcilePaymentOrderAdminHandler,
+  saveBisoPayConfigHandler,
+  saveEconomyPricingHandler,
+  testBisoPayConnectionHandler,
+} from "./paymentCommands";
 import { claimAcademyRewardHandler, saveAcademyRewardsHandler } from "./academyCommands";
 import { saveAudioConfigHandler } from "./audioCommands";
 import { deletePowerPackHandler, savePowerPackHandler } from "./powerPackCommands";
@@ -274,3 +285,31 @@ export const sendMessage = onCall(callable, sendMessageHandler);
 export const markConversationRead = onCall(callable, markConversationReadHandler);
 export const sendReaction = onCall(callable, sendReactionHandler);
 export const sendTableChat = onCall(callable, sendTableChatHandler);
+
+export const getEconomyPricingAdmin = onCall(callable, getEconomyPricingAdminHandler);
+export const saveEconomyPricing = onCall(callable, saveEconomyPricingHandler);
+export const saveBisoPayConfig = onCall(callable, saveBisoPayConfigHandler);
+export const testBisoPayConnection = onCall(callable, testBisoPayConnectionHandler);
+export const listPaymentOrdersAdmin = onCall(callable, listPaymentOrdersAdminHandler);
+export const reconcilePaymentOrderAdmin = onCall(callable, reconcilePaymentOrderAdminHandler);
+export const getPaymentMethods = onCall(callable, getPaymentMethodsHandler);
+export const checkPaymentOrder = onCall(callable, checkPaymentOrderHandler);
+
+export const bisopayWebhook = onRequest(async (req, res) => {
+  if (req.method !== "POST") {
+    res.status(405).json({ ok: false, error: "METHOD_NOT_ALLOWED" });
+    return;
+  }
+  try {
+    const rawBody = req.rawBody ?? Buffer.from(typeof req.body === "string" ? req.body : JSON.stringify(req.body ?? {}), "utf8");
+    const result = await handleBisoPayWebhook(rawBody, {
+      signature: req.header("x-bisopay-signature") ?? undefined,
+      event: req.header("x-bisopay-event") ?? undefined,
+      environment: req.header("x-bisopay-environment") ?? undefined,
+    });
+    res.status(result.status).json(result.body);
+  } catch (error) {
+    console.error("bisopayWebhook error", error);
+    res.status(500).json({ ok: false, error: "WEBHOOK_INTERNAL_ERROR" });
+  }
+});

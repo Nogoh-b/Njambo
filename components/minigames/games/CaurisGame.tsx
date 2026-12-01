@@ -106,8 +106,8 @@ export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePr
     <GameStage
       game={game}
       onOdds={onOdds}
-      hint={phase === "shaking" ? "Les cauris s’agitent dans la calebasse…" : landed && tier ? `${open} cauri${open > 1 ? "s" : ""} ouvert${open > 1 ? "s" : ""} · ${tier.label}` : "Bouche ouverte vers le ciel = cauri ouvert"}
-      footer={<PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} busy={phase === "shaking"} disabled={phase === "thrown" && !paid} label={phase === "idle" ? "LANCER LES CAURIS" : "RELANCER"} onClick={() => void start()} />}
+      hint={phase === "shaking" ? "Les Koris s’agitent dans la calebasse…" : landed && tier ? `${open} Koris ouvert${open > 1 ? "s" : ""} · ${tier.label}` : "Bouche ouverte vers le ciel = Koris ouvert"}
+      footer={<PlayButton game={game} free={free} guest={mg.guest} blocked={blocked} busy={phase === "shaking"} disabled={phase === "thrown" && !paid} label={phase === "idle" ? "LANCER LES KORIS" : "RELANCER"} onClick={() => void start()} />}
     >
       <div className={styles.caurisMat}>
         <div ref={bowlRef} className={`${styles.calabash}${phase === "thrown" ? ` ${styles.calabashEmpty}` : ""}`} aria-hidden="true">
@@ -124,7 +124,7 @@ export function CaurisGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePr
             ref={(el) => { shellRefs.current[i] = el; }}
             className={`${styles.thrownShell}${landed ? (faces[i] ? ` ${styles.shellOpen}` : ` ${styles.shellClosed}`) : ""}`}
             style={{ left: `${spot.x}%`, top: `${spot.y}%`, "--k": faces.slice(0, i).filter(Boolean).length } as CSSProperties}
-            aria-label={faces[i] ? "Cauri ouvert" : "Cauri fermé"}
+            aria-label={faces[i] ? "Koris ouvert" : "Koris fermé"}
           >
             {faces[i]
               ? <Image src={sysAsset("/assets/njambo/economy/cauri-128.webp")} alt="" width={54} height={54} />

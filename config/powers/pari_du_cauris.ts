@@ -3,14 +3,14 @@ import type { PowerModule } from "../../engine/power/types";
 export const pariDuCauris: PowerModule = {
   def: {
     id: "pari_du_cauris",
-    name: "Pari du Cauris",
+    name: "Pari des Koris",
     category: "economy",
     icon: "coin",
     tone: "gold",
     rarity: "common",
     targetMode: "self",
     art: "/assets/power-cards/v2/pari_du_cauris.webp",
-    activationTitle: "PARI DU CAURIS",
+    activationTitle: "PARI DES KORIS",
     activationText: "+80 Nkap si tu gagnes, 25 % remboursés si tu perds",
     activationTextOthers: "{activator} engage son pari",
     description: "Se joue avant le dernier pli. Si tu gagnes la manche, le pot gagne 80 Nkap. Si tu perds, tu récupères 25 % de ta mise.",

@@ -120,11 +120,14 @@ export async function getSeasonStatsHandler(request: CallableRequest<unknown>) {
   const season = normalizeSeason({ ...seasonSnap.data(), id: seasonId });
   const progress = progressSnap.docs.map((doc) => normalizeSeasonProgress(doc.data(), seasonId, String(doc.get("uid"))));
   const paid = ordersSnap.docs.filter((doc) => doc.get("status") === "paid");
+  const paidLive = paid.filter((doc) => doc.get("environment") !== "sandbox" && doc.get("provider") !== "simulated");
+  const paidSandbox = paid.filter((doc) => doc.get("environment") === "sandbox" || doc.get("provider") === "simulated");
   return {
     seasonId,
     players: progress.length,
     premium: progress.filter((item) => item.premium).length,
-    premiumRevenueXaf: paid.reduce((sum, doc) => sum + Number(doc.get("amountXaf") ?? 0), 0),
+    premiumRevenueXaf: paidLive.reduce((sum, doc) => sum + Number(doc.get("amountXaf") ?? 0), 0),
+    sandboxRevenueXaf: paidSandbox.reduce((sum, doc) => sum + Number(doc.get("amountXaf") ?? 0), 0),
     averagePoints: progress.length ? Math.round(progress.reduce((sum, item) => sum + item.points, 0) / progress.length) : 0,
     tiers: season.tiers.map((tier, index) => ({
       points: tier.points,

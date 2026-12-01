@@ -7,14 +7,20 @@ import {
   DEFAULT_ECONOMY,
   DEFAULT_EVENTS,
   DEFAULT_OFFERS,
+  ECONOMY_PRICING_DOC,
   WHEEL_REWARDS,
   aggregateRewards,
   doualaDayKey,
   enforceMinimumRarity,
   extendUnlimitedEnergy,
+  findPlayerCountry,
   isStoredPackOffer,
+  normalizeEconomyPricing,
   pickWeighted,
+  quoteFiatFromXaf,
+  quoteOfferFiat,
   reservedTicketIsRefundable,
+  resolveOfferPrices,
   type BoosterDefinition,
   type CardRarity,
   normalizeEventVersion,
@@ -43,7 +49,21 @@ import {
   runIdempotent,
   stableId,
 } from "./core";
-import { paymentProvider } from "./payments/providers";
+import { isBisoPayProvider, paymentProvider } from "./payments/providers";
+import {
+  BisoPayApiError,
+  createBisoPayDeposit,
+  mapBisoPayStatus,
+  toNumericAmount,
+} from "./payments/bisopay";
+import { fulfillPaidOrderInTransaction } from "./payments/orderFulfillment";
+import {
+  BISOPAY_SECRETS_DOC,
+  decryptSecret,
+  isAllowedInSandbox,
+  normalizeBisoPayServerConfig,
+} from "./payments/secrets";
+import { isValidBisoPayChannel, resolveActorEmail } from "./paymentCommands";
 import { boosterTierOf, getPowerModule, isInBoosters, listPowerModules } from "../../config/powers/registry";
 import { ensurePowerCatalogFresh } from "./powerCatalog";
 import { SEASON_PREMIUM_PREFIX } from "./seasonCommands";
@@ -210,15 +230,21 @@ export async function purchaseOfferHandler(request: CallableRequest<unknown>) {
   }
   return runIdempotent(uid, "purchaseOffer", data.idempotencyKey, async (transaction, now) => {
     const offerRef = db.doc(`offers/${offerId}`);
-    const [state, offerSnap] = await Promise.all([economyAndInventory(transaction, uid, now), transaction.get(offerRef)]);
+    const [state, offerSnap, pricingSnap] = await Promise.all([
+      economyAndInventory(transaction, uid, now),
+      transaction.get(offerRef),
+      transaction.get(db.doc(`runtime_config/${ECONOMY_PRICING_DOC}`)),
+    ]);
     const offer = (offerSnap.exists ? offerSnap.data() : offerFallback(offerId)) as OfferDefinition | undefined;
     if (!offer?.published || (offer.startsAt && offer.startsAt > now) || (offer.endsAt && offer.endsAt <= now)) {
       throw new HttpsError("not-found", "OFFER_UNAVAILABLE");
     }
+    const pricing = normalizeEconomyPricing(pricingSnap.exists ? pricingSnap.data() : undefined);
+    const effectivePrices = resolveOfferPrices(offer, pricing);
     const price = requestedCurrency
-      ? offer.prices.find((candidate) => candidate.currency === requestedCurrency)
-      : offer.prices.find((candidate) => candidate.currency === "cauris") ??
-        offer.prices.find((candidate) => candidate.currency === "nkap");
+      ? effectivePrices.find((candidate) => candidate.currency === requestedCurrency)
+      : effectivePrices.find((candidate) => candidate.currency === "cauris") ??
+        effectivePrices.find((candidate) => candidate.currency === "nkap");
     if (!price) {
       throw new HttpsError("failed-precondition", requestedCurrency ? "PRICE_CURRENCY_UNAVAILABLE" : "XAF_REQUIRES_CHECKOUT");
     }
@@ -877,14 +903,396 @@ export async function leaveEventHandler(request: CallableRequest<unknown>) {
   });
 }
 
+const MOBILE_MONEY_CHANNELS = new Set([
+  "MTN_MOMO",
+  "ORANGE_MONEY",
+  "MOOV_MONEY",
+  "AIRTEL_MONEY",
+  "WAVE",
+]);
+
+function normalizeMsisdnInput(raw: string, dialCode?: string): string {
+  const digits = raw.replace(/\D+/g, "");
+  if (!digits) return "";
+  if (dialCode && !digits.startsWith(dialCode) && digits.length <= 10) {
+    return `${dialCode}${digits}`;
+  }
+  return digits;
+}
+
 export async function createPaymentIntentHandler(request: CallableRequest<unknown>) {
   const uid = requireUid(request);
   const data = asObject(request.data);
   const offerId = requiredString(data, "offerId", 96);
   const provider = requiredString(data, "provider", 32);
+
+  /* ─── Flux réel BisoPay (Sandbox ou Live, piloté par server_secrets/bisopay) ─── */
+  if (isBisoPayProvider(provider)) {
+    const channelRaw = requiredString(data, "channel", 32).toUpperCase();
+    if (!isValidBisoPayChannel(channelRaw)) {
+      throw new HttpsError("invalid-argument", "INVALID_BISOPAY_CHANNEL");
+    }
+    const rawKey = requiredString(data, "idempotencyKey", 160);
+    const requestedCountry = (optionalString(data, "country", 8) ?? "CM").toUpperCase();
+    const playerCountry = findPlayerCountry(requestedCountry);
+    const requestedDisplayCurrency = (optionalString(data, "displayCurrency", 8) ?? playerCountry.displayCurrency).toUpperCase();
+    const rawMsisdn = optionalString(data, "msisdn", 32) ?? "";
+    const msisdn = rawMsisdn ? normalizeMsisdnInput(rawMsisdn, playerCountry.dialCode) : "";
+    if (MOBILE_MONEY_CHANNELS.has(channelRaw) && (msisdn.length < 9 || msisdn.length > 15)) {
+      throw new HttpsError("invalid-argument", "INVALID_MSISDN");
+    }
+    const returnUrl = optionalString(data, "returnUrl", 512);
+    const customerNameInput = optionalString(data, "customerName", 96);
+    const customerEmailInput = optionalString(data, "customerEmail", 160);
+    const accountEmail = (await resolveActorEmail(request)) ?? undefined;
+    const receiptEmail = customerEmailInput ?? accountEmail;
+    const isAdmin = request.auth?.token.admin === true;
+
+    const orderId = stableId(uid, offerId, rawKey).slice(0, 40);
+
+    // Phase 1 : transaction rapide pour valider, calculer le prix serveur et créer la commande en `pending`.
+    const prepared = await db.runTransaction(async (transaction) => {
+      const now = Date.now();
+      const orderRef = db.doc(`orders/${orderId}`);
+      const intentRef = db.doc(`payment_intents/${orderId}`);
+      const [existingOrder, existingIntent, userSnap, pricingSnap, secretsSnap] = await Promise.all([
+        transaction.get(orderRef),
+        transaction.get(intentRef),
+        transaction.get(db.doc(`users/${uid}`)),
+        transaction.get(db.doc(`runtime_config/${ECONOMY_PRICING_DOC}`)),
+        transaction.get(db.doc(BISOPAY_SECRETS_DOC)),
+      ]);
+
+      // Replay idempotent si déjà initialisé côté BisoPay.
+      if (existingOrder.exists && existingOrder.get("uid") === uid) {
+        return {
+          replayed: true as const,
+          order: existingOrder.data() ?? {},
+          intent: existingIntent.data() ?? {},
+        };
+      }
+
+      if (userSnap.get("ageBand") !== "18_plus") {
+        throw new HttpsError("permission-denied", "CHECKOUT_REQUIRES_ADULT_CONFIRMATION");
+      }
+
+      const serverConfig = normalizeBisoPayServerConfig(secretsSnap.exists ? secretsSnap.data() : undefined);
+      const env = serverConfig.mode;
+      const secretKey = decryptSecret((env === "live" ? serverConfig.live : serverConfig.sandbox).secretKey);
+      if (!secretKey) {
+        throw new HttpsError("failed-precondition", "BISOPAY_NOT_CONFIGURED");
+      }
+      if (env === "sandbox" && !isAllowedInSandbox(serverConfig, { admin: isAdmin, email: accountEmail })) {
+        throw new HttpsError("permission-denied", "SANDBOX_RESTRICTED");
+      }
+
+      const pricing = normalizeEconomyPricing(pricingSnap.exists ? pricingSnap.data() : undefined);
+      const customerName = customerNameInput ?? (typeof userSnap.get("name") === "string" ? String(userSnap.get("name")) : "Joueur Njambo");
+
+      if (offerId.startsWith(SEASON_PREMIUM_PREFIX)) {
+        const seasonId = offerId.slice(SEASON_PREMIUM_PREFIX.length);
+        const [seasonSnap, progressSnap] = await Promise.all([
+          transaction.get(db.doc(`seasons/${seasonId}`)),
+          transaction.get(db.doc(`season_progress/${seasonId}_${uid}`)),
+        ]);
+        const season = normalizeSeason({ ...(seasonSnap.data() ?? {}), id: seasonId });
+        if (!seasonSnap.exists || !season.published || seasonPhase(season, now) !== "live" || season.premiumPriceXaf <= 0) {
+          throw new HttpsError("not-found", "SEASON_PREMIUM_UNAVAILABLE");
+        }
+        if (progressSnap.get("premium") === true) {
+          throw new HttpsError("already-exists", "SEASON_PREMIUM_OWNED");
+        }
+        const quote = quoteFiatFromXaf(season.premiumPriceXaf, requestedDisplayCurrency, pricing, {
+          settlementCurrencyOverride: playerCountry.settlementCurrency,
+        });
+        transaction.create(orderRef, {
+          uid,
+          offerId,
+          offerTitle: `Passe premium · ${season.title}`,
+          kind: "season_premium",
+          seasonId,
+          environment: env,
+          provider: "bisopay",
+          channel: channelRaw,
+          country: playerCountry.code,
+          settlementCountry: playerCountry.settlementCountry,
+          currency: quote.settlementCurrency,
+          amount: quote.settlementAmount,
+          amountXaf: quote.pivotXafAmount,
+          displayAmount: quote.displayAmount,
+          displayCurrency: quote.displayCurrency,
+          fxRateToXaf: quote.xafPerDisplayUnit,
+          feeBearer: serverConfig.feeBearer,
+          status: "pending",
+          rewards: [],
+          createdAt: now,
+          updatedAt: now,
+        });
+        transaction.create(intentRef, {
+          uid,
+          orderId,
+          environment: env,
+          provider: "bisopay",
+          channel: channelRaw,
+          externalRef: null,
+          status: "pending",
+          simulation: false,
+          createdAt: now,
+          updatedAt: now,
+        });
+        return {
+          replayed: false as const,
+          env,
+          baseUrl: serverConfig.baseUrl,
+          secretKey,
+          feeBearer: serverConfig.feeBearer,
+          quote,
+          description: `Njambo — Passe premium ${season.title}`.slice(0, 120),
+          customerName,
+        };
+      }
+
+      const [offerSnap, inventorySnap] = await Promise.all([
+        transaction.get(db.doc(`offers/${offerId}`)),
+        transaction.get(db.doc(`inventories/${uid}`)),
+      ]);
+      const offer = (offerSnap.exists ? offerSnap.data() : offerFallback(offerId)) as OfferDefinition | undefined;
+      if (!offer?.published || (offer.startsAt && offer.startsAt > now) || (offer.endsAt && offer.endsAt <= now)) {
+        throw new HttpsError("not-found", "XAF_OFFER_UNAVAILABLE");
+      }
+      const quote = quoteOfferFiat(offer, requestedDisplayCurrency, pricing, playerCountry.settlementCurrency);
+      if (!quote) throw new HttpsError("not-found", "XAF_OFFER_UNAVAILABLE");
+
+      if (offer.type === "power_card") {
+        const cardReward = offer.rewards.find((r): r is Extract<Reward, { type: "card" }> => r.type === "card");
+        const ownedCards = (inventorySnap.get("cards") ?? {}) as Record<string, unknown>;
+        if (cardReward && ownedCards[cardReward.cardId]) throw new HttpsError("already-exists", "CARD_ALREADY_OWNED");
+      }
+      if (offer.type === "cosmetic") {
+        const cosReward = offer.rewards.find((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic");
+        const ownedCosmetics = Array.isArray(inventorySnap.get("cosmetics")) ? (inventorySnap.get("cosmetics") as string[]) : [];
+        if (cosReward && ownedCosmetics.includes(cosReward.cosmeticId)) throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
+      }
+
+      const rewards = resolveOfferRewards(offer);
+      const storeAsPack = isStoredPackOffer(offer);
+      transaction.create(orderRef, {
+        uid,
+        offerId,
+        offerRevision: offer.revision,
+        offerTitle: offer.title,
+        offerDescription: offer.description,
+        guaranteedRewards: offer.rewards,
+        hasRandomRewards: Boolean(offer.randomRewards?.length || offer.rewardGroups?.length),
+        storeAsPack,
+        environment: env,
+        provider: "bisopay",
+        channel: channelRaw,
+        country: playerCountry.code,
+        settlementCountry: playerCountry.settlementCountry,
+        currency: quote.settlementCurrency,
+        amount: quote.settlementAmount,
+        amountXaf: quote.pivotXafAmount,
+        displayAmount: quote.displayAmount,
+        displayCurrency: quote.displayCurrency,
+        fxRateToXaf: quote.xafPerDisplayUnit,
+        feeBearer: serverConfig.feeBearer,
+        status: "pending",
+        rewards,
+        createdAt: now,
+        updatedAt: now,
+      });
+      transaction.create(intentRef, {
+        uid,
+        orderId,
+        environment: env,
+        provider: "bisopay",
+        channel: channelRaw,
+        externalRef: null,
+        status: "pending",
+        simulation: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return {
+        replayed: false as const,
+        env,
+        baseUrl: serverConfig.baseUrl,
+        secretKey,
+        feeBearer: serverConfig.feeBearer,
+        quote,
+        description: `Njambo — ${offer.title}`.slice(0, 120),
+        customerName,
+      };
+    });
+
+    if (prepared.replayed) {
+      const o = prepared.order;
+      return {
+        orderId,
+        transactionId: o.externalTransactionId ?? null,
+        status: String(o.status ?? "pending"),
+        environment: String(o.environment ?? "sandbox"),
+        amount: Number(o.amount ?? o.amountXaf ?? 0),
+        currency: String(o.currency ?? "XAF"),
+        amountXaf: Number(o.amountXaf ?? 0),
+        displayAmount: o.displayAmount !== undefined ? Number(o.displayAmount) : null,
+        displayCurrency: o.displayCurrency ? String(o.displayCurrency) : null,
+        totalCharged: o.totalCharged !== undefined ? Number(o.totalCharged) : Number(o.amount ?? 0),
+        checkoutUrl: o.checkoutUrl ?? null,
+        bankTransferRef: o.bankTransferRef ?? null,
+        provider: "bisopay",
+        channel: o.channel ?? channelRaw,
+        simulated: false,
+      };
+    }
+
+    // Phase 2 : appel HTTP vers BisoPay HORS transaction DB (jamais de verrou SQL pendant un appel réseau).
+    let deposit;
+    try {
+      deposit = await createBisoPayDeposit({
+        baseUrl: prepared.baseUrl,
+        secretKey: prepared.secretKey,
+        payload: {
+          channel: channelRaw,
+          amount: prepared.quote.settlementAmount,
+          ...(msisdn ? { msisdn } : {}),
+          country: playerCountry.settlementCountry,
+          currency: prepared.quote.settlementCurrency,
+          external_order_id: orderId,
+          customer_name: prepared.customerName,
+          ...(receiptEmail ? { customer_email: receiptEmail } : {}),
+          description: prepared.description,
+          ...(returnUrl ? { return_url: returnUrl } : {}),
+          ...(prepared.feeBearer !== "APP_DEFAULT" ? { fee_bearer: prepared.feeBearer } : {}),
+        },
+      });
+    } catch (cause) {
+      const message = cause instanceof BisoPayApiError
+        ? cause.message
+        : cause instanceof Error
+          ? cause.message
+          : "BISOPAY_REQUEST_FAILED";
+      const now = Date.now();
+      await db.doc(`orders/${orderId}`).set({ status: "refused", failureReason: message, updatedAt: now }, { merge: true });
+      await db.doc(`payment_intents/${orderId}`).set({ status: "refused", failureReason: message, updatedAt: now }, { merge: true });
+      throw new HttpsError("failed-precondition", `BISOPAY_ERROR:${message}`);
+    }
+
+    const mappedStatus = mapBisoPayStatus(deposit.status);
+    const now = Date.now();
+    const feeAmount = toNumericAmount(deposit.fee);
+    const customerFeeAmount = toNumericAmount(deposit.customerFee);
+    const merchantFeeAmount = toNumericAmount(deposit.merchantFee);
+    const totalCharged = toNumericAmount(deposit.totalCharged) || prepared.quote.settlementAmount;
+    const netAmount = toNumericAmount(deposit.netCredited);
+
+    await db.doc(`orders/${orderId}`).set(
+      {
+        externalTransactionId: deposit.transactionId,
+        status: mappedStatus === "paid" ? "processing" : mappedStatus,
+        feeAmount,
+        customerFeeAmount,
+        merchantFeeAmount,
+        ...(deposit.merchantFeeMode ? { merchantFeeMode: deposit.merchantFeeMode } : {}),
+        totalCharged,
+        netAmount,
+        checkoutUrl: deposit.checkoutUrl ?? null,
+        bankTransferRef: deposit.bankTransferRef ?? null,
+        ...(deposit.failureReason ? { failureReason: deposit.failureReason } : {}),
+        updatedAt: now,
+      },
+      { merge: true },
+    );
+    await db.doc(`payment_intents/${orderId}`).set(
+      {
+        externalRef: deposit.transactionId,
+        status: mappedStatus === "paid" ? "processing" : mappedStatus,
+        updatedAt: now,
+      },
+      { merge: true },
+    );
+
+    // Succès immédiat (ex. scénario Sandbox ...01 ou paiement synchrone) : livraison atomique dans la foulée.
+    if (mappedStatus === "paid") {
+      const fulfilled = await db.runTransaction(async (transaction) =>
+        fulfillPaidOrderInTransaction(transaction, orderId, Date.now(), {
+          source: "bisopay_instant",
+          externalTransactionId: deposit.transactionId,
+          feeAmount,
+          customerFeeAmount,
+          merchantFeeAmount,
+          merchantFeeMode: deposit.merchantFeeMode,
+          netAmount,
+          totalCharged,
+        }),
+      );
+      return {
+        orderId,
+        transactionId: deposit.transactionId,
+        status: "paid",
+        environment: prepared.env,
+        amount: prepared.quote.settlementAmount,
+        currency: prepared.quote.settlementCurrency,
+        amountXaf: prepared.quote.pivotXafAmount,
+        displayAmount: prepared.quote.displayAmount,
+        displayCurrency: prepared.quote.displayCurrency,
+        totalCharged,
+        checkoutUrl: deposit.checkoutUrl ?? null,
+        bankTransferRef: deposit.bankTransferRef ?? null,
+        provider: "bisopay",
+        channel: channelRaw,
+        simulated: false,
+        rewards: fulfilled.rewards,
+        storedPack: fulfilled.storedPack,
+        economy: fulfilled.economy,
+        inventory: fulfilled.inventory,
+      };
+    }
+
+    return {
+      orderId,
+      transactionId: deposit.transactionId,
+      status: mappedStatus,
+      environment: prepared.env,
+      amount: prepared.quote.settlementAmount,
+      currency: prepared.quote.settlementCurrency,
+      amountXaf: prepared.quote.pivotXafAmount,
+      displayAmount: prepared.quote.displayAmount,
+      displayCurrency: prepared.quote.displayCurrency,
+      totalCharged,
+      checkoutUrl: deposit.checkoutUrl ?? null,
+      bankTransferRef: deposit.bankTransferRef ?? null,
+      provider: "bisopay",
+      channel: channelRaw,
+      simulated: false,
+    };
+  }
+
+  /* ─── Flux simulé local (uniquement si autorisé explicitement ou hors prod sans BisoPay) ─── */
   const adapter = paymentProvider(provider);
   if (!adapter) throw new HttpsError("invalid-argument", "INVALID_PROVIDER");
+  const isAdmin = request.auth?.token.admin === true;
+  const actorEmail = await resolveActorEmail(request);
+
   return runIdempotent(uid, "createPaymentIntent", data.idempotencyKey, async (transaction, now) => {
+    const [secretsSnap, pricingSnap] = await Promise.all([
+      transaction.get(db.doc(BISOPAY_SECRETS_DOC)),
+      transaction.get(db.doc(`runtime_config/${ECONOMY_PRICING_DOC}`)),
+    ]);
+    const serverConfig = normalizeBisoPayServerConfig(secretsSnap.exists ? secretsSnap.data() : undefined);
+    const activeConfigured = serverConfig.mode === "live"
+      ? Boolean(serverConfig.live.secretKey?.ct)
+      : Boolean(serverConfig.sandbox.secretKey?.ct);
+    const devFallbackAllowed = process.env.NODE_ENV !== "production" && !activeConfigured;
+    if (!serverConfig.allowSimulatedFallback && !devFallbackAllowed) {
+      throw new HttpsError("failed-precondition", "SIMULATED_PAYMENTS_DISABLED");
+    }
+    if (!isAllowedInSandbox(serverConfig, { admin: isAdmin, email: actorEmail }) && process.env.NODE_ENV === "production") {
+      throw new HttpsError("permission-denied", "SANDBOX_RESTRICTED");
+    }
+    const pricing = normalizeEconomyPricing(pricingSnap.exists ? pricingSnap.data() : undefined);
+
     /* Passe premium de saison (phase 6) : commande spéciale, prix lu sur la saison. */
     if (offerId.startsWith(SEASON_PREMIUM_PREFIX)) {
       const seasonId = offerId.slice(SEASON_PREMIUM_PREFIX.length);
@@ -897,8 +1305,12 @@ export async function createPaymentIntentHandler(request: CallableRequest<unknow
       if (progressSnap.get("premium") === true) throw new HttpsError("already-exists", "SEASON_PREMIUM_OWNED");
       const orderId = stableId(uid, offerId, String(data.idempotencyKey)).slice(0, 40);
       const external = await adapter.createIntent({ orderId, amountXaf: season.premiumPriceXaf, uid });
-      transaction.create(db.doc(`orders/${orderId}`), { uid, offerId, kind: "season_premium", seasonId, amountXaf: season.premiumPriceXaf, provider, status: external.status, rewards: [], createdAt: now, updatedAt: now });
-      transaction.create(db.doc(`payment_intents/${orderId}`), { uid, orderId, provider, externalRef: external.externalRef, status: external.status, simulation: adapter.simulated, createdAt: now, updatedAt: now });
+      transaction.create(db.doc(`orders/${orderId}`), {
+        uid, offerId, offerTitle: `Passe premium · ${season.title}`, kind: "season_premium", seasonId,
+        environment: "sandbox", currency: "XAF", amount: season.premiumPriceXaf, amountXaf: season.premiumPriceXaf,
+        provider, status: external.status, rewards: [], createdAt: now, updatedAt: now,
+      });
+      transaction.create(db.doc(`payment_intents/${orderId}`), { uid, orderId, environment: "sandbox", provider, externalRef: external.externalRef, status: external.status, simulation: adapter.simulated, createdAt: now, updatedAt: now });
       return { orderId, status: external.status, amountXaf: season.premiumPriceXaf, provider, simulated: adapter.simulated };
     }
     const [userSnap, offerSnap, inventorySnap] = await Promise.all([
@@ -908,7 +1320,8 @@ export async function createPaymentIntentHandler(request: CallableRequest<unknow
     ]);
     if (userSnap.get("ageBand") !== "18_plus") throw new HttpsError("permission-denied", "CHECKOUT_REQUIRES_ADULT_CONFIRMATION");
     const offer = (offerSnap.exists ? offerSnap.data() : offerFallback(offerId)) as OfferDefinition | undefined;
-    const price = offer?.prices.find((candidate) => candidate.currency === "xaf");
+    const effectivePrices = offer ? resolveOfferPrices(offer, pricing) : [];
+    const price = effectivePrices.find((candidate) => candidate.currency === "xaf");
     if (!offer?.published || !price) throw new HttpsError("not-found", "XAF_OFFER_UNAVAILABLE");
     if (offer.type === "power_card") {
       const cardReward = offer.rewards.find((r): r is Extract<Reward, { type: "card" }> => r.type === "card");
@@ -934,6 +1347,9 @@ export async function createPaymentIntentHandler(request: CallableRequest<unknow
       guaranteedRewards: offer.rewards,
       hasRandomRewards: Boolean(offer.randomRewards?.length || offer.rewardGroups?.length),
       storeAsPack,
+      environment: "sandbox",
+      currency: "XAF",
+      amount: price.amount,
       amountXaf: price.amount,
       provider,
       status,
@@ -941,7 +1357,7 @@ export async function createPaymentIntentHandler(request: CallableRequest<unknow
       createdAt: now,
       updatedAt: now,
     });
-    transaction.create(db.doc(`payment_intents/${orderId}`), { uid, orderId, provider, externalRef: external.externalRef, status, simulation: adapter.simulated, createdAt: now, updatedAt: now });
+    transaction.create(db.doc(`payment_intents/${orderId}`), { uid, orderId, environment: "sandbox", provider, externalRef: external.externalRef, status, simulation: adapter.simulated, createdAt: now, updatedAt: now });
     return { orderId, status, amountXaf: price.amount, provider, simulated: adapter.simulated };
   });
 }
@@ -957,6 +1373,10 @@ export async function verifyStorePurchaseHandler(request: CallableRequest<unknow
     const intentRef = db.doc(`payment_intents/${orderId}`);
     const [state, orderSnap, intentSnap] = await Promise.all([economyAndInventory(transaction, uid, now), transaction.get(orderRef), transaction.get(intentRef)]);
     if (!orderSnap.exists || orderSnap.get("uid") !== uid || !intentSnap.exists) throw new HttpsError("not-found", "ORDER_NOT_FOUND");
+    // Sécurité critique : un paiement BisoPay réel ne peut JAMAIS être validé par le client.
+    if (intentSnap.get("simulation") !== true) {
+      throw new HttpsError("permission-denied", "BISOPAY_REQUIRES_SERVER_VERIFICATION");
+    }
     /* Passe premium de saison & éventuel pack scellé : lus ici (toutes les lectures avant les écritures). */
     const seasonId = orderSnap.get("kind") === "season_premium" ? String(orderSnap.get("seasonId")) : null;
     const seasonProgressRef = seasonId ? db.doc(`season_progress/${seasonId}_${uid}`) : null;
@@ -1002,77 +1422,13 @@ export async function verifyStorePurchaseHandler(request: CallableRequest<unknow
       transaction.update(intentRef, { status: outcome, updatedAt: now });
       return { orderId, status: outcome };
     }
-    let nextEconomy = state.economy;
-    let nextInventory = state.inventory;
-    const rewards = (orderSnap.get("rewards") ?? []) as Reward[];
-    const offerId = String(orderSnap.get("offerId") ?? "");
-    const fallbackOffer = offerFallback(offerId);
-    const shouldStoreAsPack = orderSnap.get("storeAsPack") === true
-      || (orderSnap.get("storeAsPack") === undefined && Boolean(fallbackOffer && isStoredPackOffer(fallbackOffer)));
-    let storedPack: StoredPack | null = null;
-    if (shouldStoreAsPack) {
-      const packInstanceId = stableId(uid, "pack", orderId).slice(0, 32);
-      const title = typeof orderSnap.get("offerTitle") === "string"
-        ? String(orderSnap.get("offerTitle"))
-        : (fallbackOffer?.title ?? offerId);
-      const description = typeof orderSnap.get("offerDescription") === "string"
-        ? String(orderSnap.get("offerDescription"))
-        : fallbackOffer?.description;
-      const guaranteedRewards = Array.isArray(orderSnap.get("guaranteedRewards"))
-        ? (orderSnap.get("guaranteedRewards") as Reward[])
-        : (fallbackOffer?.rewards ?? []);
-      const hasRandomRewards = orderSnap.get("hasRandomRewards") === true
-        || Boolean(fallbackOffer?.randomRewards?.length || fallbackOffer?.rewardGroups?.length);
-      storedPack = {
-        packInstanceId,
-        offerId,
-        title,
-        description,
-        acquiredAt: now,
-        orderId,
-        guaranteedRewards,
-        hasRandomRewards,
-      };
-      const existingPacks = Array.isArray(nextInventory.packs) ? [...nextInventory.packs] : [];
-      nextInventory = { ...nextInventory, packs: [...existingPacks, storedPack] };
-      transaction.create(db.doc(`sealed_packs/${packInstanceId}`), {
-        uid,
-        packInstanceId,
-        offerId,
-        orderId,
-        title,
-        description,
-        rewards,
-        status: "sealed",
-        createdAt: now,
-        updatedAt: now,
-      });
-    } else {
-      for (const reward of rewards) ({ economy: nextEconomy, inventory: nextInventory } = applyReward(nextEconomy, nextInventory, reward, now));
-    }
-    transaction.set(state.economyRef, nextEconomy, { merge: false });
-    transaction.set(state.inventoryRef, { ...nextInventory, updatedAt: now }, { merge: false });
-    transaction.update(orderRef, {
-      status: "paid",
-      paidAt: now,
-      ...(storedPack ? { sealedPackId: storedPack.packInstanceId } : {}),
-      updatedAt: now,
-    });
-    transaction.update(intentRef, { status: "paid", verifiedAt: now, updatedAt: now });
-    if (seasonProgressRef && seasonId) {
-      transaction.set(seasonProgressRef, { seasonId, uid, premium: true, premiumOrderId: orderId, premiumAt: now, updatedAt: now }, { merge: true });
-    }
-    ledger(
+    return fulfillPaidOrderInTransaction(
       transaction,
-      uid,
-      stableId(uid, "payment", orderId),
-      "verifyStorePurchase",
-      { nkap: nextEconomy.nkap - state.economy.nkap, cauris: nextEconomy.cauris - state.economy.cauris },
-      nextEconomy,
+      orderId,
       now,
-      { orderId, ...(storedPack ? { storedPackId: storedPack.packInstanceId } : {}) },
+      { source: "simulated" },
+      { orderSnap, intentSnap },
     );
-    return { orderId, status: "paid", rewards: storedPack ? [] : rewards, storedPack, economy: publicEconomy(nextEconomy, now), inventory: nextInventory };
   });
 }
 

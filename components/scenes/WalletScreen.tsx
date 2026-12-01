@@ -167,7 +167,7 @@ export function WalletScreen() {
       {/* ═══ COFFRE ROYAL : 4 DEVISES EN 1 BANDEAU UNIFIÉ ═══ */}
       <section className={styles.vaultStrip} aria-label="Soldes du coffre">
         <article className={`${styles.vaultCell} ${styles.cellGold}`}>
-          <Image src={sysAsset("/assets/njambo/economy/nkap-stack-64.webp")} alt="" width={34} height={34} />
+          <Image src={sysAsset("/assets/njambo/economy/nkap-64.webp")} alt="" width={34} height={34} />
           <div className={styles.cellMeta}>
             <small>Nkap</small>
             <strong>{isGuest ? "—" : (economy?.nkap ?? 0).toLocaleString("fr-FR")}</strong>
@@ -176,9 +176,9 @@ export function WalletScreen() {
         </article>
 
         <article className={`${styles.vaultCell} ${styles.cellPink}`}>
-          <Image src={sysAsset("/assets/njambo/economy/cauris-pouch-64.webp")} alt="" width={34} height={34} />
+          <Image src={sysAsset("/assets/njambo/economy/cauri-64.webp")} alt="" width={34} height={34} />
           <div className={styles.cellMeta}>
-            <small>Cauris</small>
+            <small>Koris</small>
             <strong>{isGuest ? "—" : (economy?.cauris ?? 0).toLocaleString("fr-FR")}</strong>
             <span>Boutique & livres</span>
           </div>
@@ -245,7 +245,7 @@ export function WalletScreen() {
               <strong>{isGuest ? "Historique réservé au compte permanent" : "Ton coffre est encore calme"}</strong>
               <p>
                 {isGuest
-                  ? "Crée un compte pour sauvegarder tes Nkap, Cauris et chaque gain de table."
+                  ? "Crée un compte pour sauvegarder tes Nkap, Koris et chaque gain de table."
                   : "Tes gains de manche, cadeaux quotidiens et achats apparaîtront ici."}
               </p>
               {isGuest && (
@@ -281,7 +281,7 @@ export function WalletScreen() {
                             ) : null}
                             {entry.delta?.cauris ? (
                               <span className={entry.delta.cauris > 0 ? styles.deltaPlus : styles.deltaMinus}>
-                                {entry.delta.cauris > 0 ? "+" : ""}{entry.delta.cauris.toLocaleString("fr-FR")} cauris
+                                {entry.delta.cauris > 0 ? "+" : ""}{entry.delta.cauris.toLocaleString("fr-FR")} Koris
                               </span>
                             ) : null}
                           </div>

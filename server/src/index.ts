@@ -17,6 +17,7 @@ import { mountUploads } from "./uploads";
 import { mountAudioUploads } from "./audioUploads";
 import { mountPowerPackUploads } from "./powerPackUploads";
 import { mountSystemPackUploads } from "./systemPackUploads";
+import { handleBisoPayWebhook } from "../../functions/src/paymentCommands";
 
 /* Charge server/.env s'il existe (DATABASE_URL, PORT, GOOGLE_APPLICATION_
    CREDENTIALS…). Les variables déjà présentes dans l'environnement priment —
@@ -42,6 +43,28 @@ if (getApps().length === 0) initializeApp();
 
 const app = express();
 app.use(cors());
+
+/* Webhook BisoPay : monté AVANT express.json() pour vérifier la signature HMAC-SHA256
+   sur le corps brut (`Buffer`) exactement tel que reçu sur le réseau. */
+app.post(
+  "/webhooks/bisopay",
+  express.raw({ type: "*/*", limit: "1mb" }),
+  async (req, res) => {
+    try {
+      const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(String(req.body ?? ""), "utf8");
+      const result = await handleBisoPayWebhook(rawBody, {
+        signature: req.header("x-bisopay-signature") ?? undefined,
+        event: req.header("x-bisopay-event") ?? undefined,
+        environment: req.header("x-bisopay-environment") ?? undefined,
+      });
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      console.error("bisopay webhook error", error);
+      res.status(500).json({ ok: false, error: "WEBHOOK_INTERNAL_ERROR" });
+    }
+  },
+);
+
 app.use(express.json({ limit: "1mb" }));
 mountAuthRoutes(app);
 mountUploads(app);

@@ -224,7 +224,7 @@ export const TABLE_FEATURE_META: Record<TableFeatureId, TableFeatureMeta> = {
     iteration: 8,
     group: "ambiance",
     label: "Chorégraphies signatures",
-    description: "Ondes de tam-tam, pluie de cauris rebondissants et sacre de couronne.",
+    description: "Ondes de tam-tam, pluie de Koris rebondissants et sacre de couronne.",
     defaultModes: ALL_MODES,
     defaultMinMotion: "balanced",
     social: true,
@@ -495,7 +495,7 @@ export const TABLE_EXPERIENCE_PRESETS: readonly TableExperiencePreset[] = [
     iteration: 8,
     name: "Nuit des Griots & Tambours",
     tag: "Légende · Culture",
-    summary: "Chorégraphies signatures (tam-tam, pluie de cauris, sacre), jetons Nkap et humeurs.",
+    summary: "Chorégraphies signatures (tam-tam, pluie de Koris, sacre), jetons Nkap et humeurs.",
     enabledFeatures: [
       "skinTextures",
       "emoteThrow",

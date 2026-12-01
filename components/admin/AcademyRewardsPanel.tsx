@@ -52,7 +52,7 @@ export function AcademyRewardsPanel() {
       <h2>Récompenses de l’Académie</h2>
       <p>
         Données une seule fois par compte, à la fin de chaque chapitre. Nkap (jusqu’à {ACADEMY_REWARD_LIMITS.nkap}),
-        Cauris (jusqu’à {ACADEMY_REWARD_LIMITS.cauris}) ou carte Pouvoir, {ACADEMY_REWARD_LIMITS.perChapter} au plus par chapitre.
+        Koris (jusqu’à {ACADEMY_REWARD_LIMITS.cauris}) ou carte Pouvoir, {ACADEMY_REWARD_LIMITS.perChapter} au plus par chapitre.
         Un invité reçoit les siennes en créant son compte.
       </p>
       {ACADEMY_REWARD_CHAPTERS.map((chapter) => (

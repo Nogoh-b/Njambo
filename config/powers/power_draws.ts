@@ -31,7 +31,7 @@ function drawModule(def: DrawCard, tier: PowerDrawTier, rarityText: string): Pow
 }
 
 export const sacCauris = drawModule({
-  id: "sac_cauris", name: "Sac des Cauris", rarity: "rare", tone: "teal", costCauris: 45, costNkap: 750,
+  id: "sac_cauris", name: "Sac des Koris", rarity: "rare", tone: "teal", costCauris: 45, costNkap: 750,
 }, "common", "3 communs");
 
 export const coffreNotable = drawModule({

@@ -640,7 +640,7 @@ export const EventDetailScreen = memo(function EventDetailScreen({
   const reviveRun = async () => {
     if (!run || !reviveCheck?.ok) return;
     if (caurisBalance < reviveCheck.price) {
-      setMessage({ severity: "warning", text: `Il te faut ${reviveCheck.price} cauris pour sauver une vie.` });
+      setMessage({ severity: "warning", text: `Il te faut ${reviveCheck.price} Koris pour sauver une vie.` });
       navigateTo("shop");
       return;
     }
@@ -651,7 +651,7 @@ export const EventDetailScreen = memo(function EventDetailScreen({
       setOutcome(null);
       setRevivedGemIndex(Math.max(0, event.allowedLosses - run.losses));
       window.setTimeout(() => setRevivedGemIndex(null), 1_800);
-      setMessage({ severity: "success", text: `Une vie sauvée pour ${reviveCheck.price} cauris — ton parcours continue !` });
+      setMessage({ severity: "success", text: `Une vie sauvée pour ${reviveCheck.price} Koris — ton parcours continue !` });
       void refreshEconomy();
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : "";
@@ -659,7 +659,7 @@ export const EventDetailScreen = memo(function EventDetailScreen({
         severity: "error",
         text: /WINDOW/.test(reason) ? "Trop tard : le délai pour sauver une vie est passé."
           : /LIMIT/.test(reason) ? "Tu as déjà utilisé tous les rachats de ce parcours."
-          : /CAURIS/.test(reason) ? "Pas assez de cauris."
+          : /CAURIS/.test(reason) ? "Pas assez de Koris."
           : "Le rachat a échoué. Réessaie dans un instant.",
       });
     } finally {
@@ -678,7 +678,7 @@ export const EventDetailScreen = memo(function EventDetailScreen({
     if (isGuest) return { title: "SE CONNECTER", sub: "Sauvegarde ton parcours et utilise tes tickets" };
     if (reviveOk && reviveCheck) {
       return {
-        title: `SAUVER UNE VIE · ${reviveCheck.price} CAURIS`,
+        title: `SAUVER UNE VIE · ${reviveCheck.price} KORIS`,
         sub: `Encore ${reviveClock} · ${reviveCheck.remaining} rachat${reviveCheck.remaining > 1 ? "s" : ""} possible${reviveCheck.remaining > 1 ? "s" : ""}`,
       };
     }

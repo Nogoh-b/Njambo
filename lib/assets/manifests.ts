@@ -189,8 +189,6 @@ const MENU_CRITICAL = [
   "/assets/njambo/ui/icons/friends-64.webp",
   "/assets/njambo/ui/icons/profile-64.webp",
   "/assets/njambo/economy/energy-flask-64.webp",
-  "/assets/njambo/economy/nkap-stack-64.webp",
-  "/assets/njambo/economy/cauris-pouch-64.webp",
   "/assets/njambo/economy/loyalty-wheel-128.webp",
   "/assets/njambo/economy/cauri-64.webp",
   "/assets/njambo/economy/nkap-64.webp",
@@ -243,8 +241,7 @@ const SHOP_STATIC_PATHS = [
   "/assets/njambo/books/book-rare-256.webp",
   "/assets/njambo/books/book-exceptionnel-256.webp",
   "/assets/njambo/books/card-back-256.webp",
-  "/assets/njambo/economy/nkap-stack-64.webp",
-  "/assets/njambo/economy/cauris-pouch-64.webp",
+  "/assets/njambo/economy/nkap-64.webp",
   "/assets/njambo/economy/cauri-64.webp",
   "/assets/njambo/economy/energy-flask-64.webp",
   "/assets/njambo/tickets/ticket-bronze-64.webp",
@@ -260,8 +257,8 @@ const EVENTS_STATIC_PATHS = [
   "/assets/njambo/tickets/ticket-bronze-64.webp",
   "/assets/njambo/tickets/ticket-argent-64.webp",
   "/assets/njambo/tickets/ticket-or-64.webp",
-  "/assets/njambo/economy/nkap-stack-64.webp",
-  "/assets/njambo/economy/cauris-pouch-64.webp",
+  "/assets/njambo/economy/nkap-64.webp",
+  "/assets/njambo/economy/cauri-64.webp",
   "/assets/njambo/economy/energy-flask-64.webp",
   "/assets/njambo/events/defi-du-mboa-480.webp",
   "/assets/njambo/events/tournoi-du-ter-480.webp",
@@ -291,10 +288,10 @@ const MINIGAMES_STATIC = [
   "/assets/njambo/economy/cauri-128.webp",
   "/assets/njambo/books/card-back-128.webp",
   "/assets/njambo/economy/cauris-pouch-128.webp",
-  "/assets/njambo/economy/cauris-pouch-64.webp",
+  "/assets/njambo/economy/cauri-64.webp",
   "/assets/njambo/economy/energy-flask-128.webp",
   "/assets/njambo/economy/nkap-128.webp",
-  "/assets/njambo/economy/nkap-stack-64.webp",
+  "/assets/njambo/economy/nkap-64.webp",
   "/assets/njambo/economy/loyalty-wheel-128.webp",
 ] as const;
 
@@ -302,6 +299,7 @@ const MINIGAMES_STATIC = [
    de carte…) : préchargées en tâche de fond pour que le premier appui ne les attende pas. */
 const MINIGAMES_IN_GAME = [
   "/assets/njambo/economy/nkap-64.webp",
+  "/assets/njambo/economy/nkap-stack-64.webp",
   "/assets/njambo/economy/nkap-stack-128.webp",
   "/assets/njambo/economy/cauri-64.webp",
   "/assets/njambo/books/card-back-256.webp",
@@ -312,16 +310,16 @@ const MINIGAMES_IN_GAME = [
 ] as const;
 
 const WALLET_STATIC = [
-  "/assets/njambo/economy/nkap-stack-64.webp",
-  "/assets/njambo/economy/cauris-pouch-64.webp",
+  "/assets/njambo/economy/nkap-64.webp",
+  "/assets/njambo/economy/cauri-64.webp",
   "/assets/njambo/economy/energy-flask-64.webp",
   "/assets/njambo/ui/icons/coin-64.webp",
   ...RANK_BADGES_64,
 ] as const;
 
 const PROFILE_STATIC = [
-  "/assets/njambo/economy/nkap-stack-64.webp",
-  "/assets/njambo/economy/cauris-pouch-64.webp",
+  "/assets/njambo/economy/nkap-64.webp",
+  "/assets/njambo/economy/cauri-64.webp",
   "/assets/njambo/economy/energy-flask-64.webp",
   "/assets/njambo/ui/icons/history-64.webp",
   "/assets/njambo/ui/icons/trophy-64.webp",

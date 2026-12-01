@@ -1,5 +1,25 @@
-export type PaymentProviderId = "mtn_momo" | "orange_money" | "apple" | "google" | "simulated";
-export type PaymentStatus = "pending" | "paid" | "refused" | "refunded";
+/* ═══════════════ Routeur multi-fournisseurs de paiement ═══════════════
+   Phase 1 : BisoPay (CEMAC XAF + UEMOA XOF + International Carte/PayPal).
+   L'interface reste prête pour brancher Stripe / Apple IAP / Google Play
+   sans toucher au catalogue, au ledger ni aux récompenses. */
+
+export type PaymentProviderId =
+  | "bisopay"
+  | "stripe"
+  | "mtn_momo"
+  | "orange_money"
+  | "apple"
+  | "google"
+  | "simulated";
+
+export type PaymentStatus =
+  | "pending"
+  | "processing"
+  | "awaiting_validation"
+  | "paid"
+  | "refused"
+  | "expired"
+  | "refunded";
 
 export interface CreatePaymentInput {
   orderId: string;
@@ -25,13 +45,15 @@ class SimulationAdapter implements PaymentProvider {
   }
 }
 
-// V1 : chaque canal utilise le même simulateur tout en conservant un contrat
-// stable. Les adaptateurs réels remplaceront une entrée sans toucher au ledger.
-const providers = new Map<PaymentProviderId, PaymentProvider>(
+const simulatedProviders = new Map<PaymentProviderId, PaymentProvider>(
   (["mtn_momo", "orange_money", "apple", "google", "simulated"] as const)
     .map((id) => [id, new SimulationAdapter(id)]),
 );
 
 export function paymentProvider(id: string): PaymentProvider | null {
-  return providers.get(id as PaymentProviderId) ?? null;
+  return simulatedProviders.get(id as PaymentProviderId) ?? null;
+}
+
+export function isBisoPayProvider(id: string): boolean {
+  return id === "bisopay";
 }

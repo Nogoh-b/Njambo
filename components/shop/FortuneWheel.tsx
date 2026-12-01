@@ -60,7 +60,7 @@ const SEGMENT_LABEL: Array<[string, string]> = [
   ["Ticket", "Bronze"],
   ["250", "Nkap"],
   ["1 h", "Énergie"],
-  ["5", "cauris"],
+  ["5", "Koris"],
   ["Livre", "Normal"],
 ];
 
@@ -277,7 +277,7 @@ export const FortuneWheel = forwardRef<FortuneWheelHandle, FortuneWheelProps>(fu
 
       {/* ── Disque : la SEULE partie qui tourne (son calque entier tourne, sans être redessiné) ── */}
       <div ref={discRef} className={styles.discLayer}>
-      <svg className={styles.discSvg} viewBox="-110 -110 220 220" role="img" aria-label="Roue des retrouvailles : 100 Nkap, ticket bronze, 250 Nkap, énergie 1 h, 5 cauris, livre normal">
+      <svg className={styles.discSvg} viewBox="-110 -110 220 220" role="img" aria-label="Roue des retrouvailles : 100 Nkap, ticket bronze, 250 Nkap, énergie 1 h, 5 Koris, livre normal">
         <defs>
           <radialGradient id="fw-shade" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#000" stopOpacity="0" />

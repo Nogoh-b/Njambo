@@ -4,14 +4,18 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { collection, doc, getDoc, onSnapshot, query, where } from "@/lib/firestoreClient";
 import {
   DEFAULT_BOOSTERS,
+  DEFAULT_ECONOMY_PRICING,
   DEFAULT_EVENTS,
   DEFAULT_OFFERS,
   DEFAULT_SHOP_CONFIG,
+  ECONOMY_PRICING_DOC,
   SHOP_CONFIG_DOC,
   doualaDayKey,
+  normalizeEconomyPricing,
   normalizeEventVersion,
   normalizeShopConfig,
   type BoosterDefinition,
+  type EconomyPricingConfig,
   type EventVersion,
   type OfferDefinition,
   type Reward,
@@ -24,6 +28,7 @@ export interface LiveOpsContent {
   boosters: BoosterDefinition[];
   events: EventVersion[];
   shopConfig: ShopConfig;
+  economyPricing: EconomyPricingConfig;
   loading: boolean;
   eventsLoaded: boolean;
   error: string | null;
@@ -70,6 +75,7 @@ interface LiveOpsInternal {
   boosters: BoosterDefinition[];
   events: EventVersion[];
   shopConfig: ShopConfig;
+  economyPricing: EconomyPricingConfig;
   loaded: { offers: boolean; boosters: boolean; events: boolean };
   error: string | null;
 }
@@ -79,6 +85,7 @@ const initialInternal: LiveOpsInternal = {
   boosters: DEFAULT_BOOSTERS,
   events: DEFAULT_EVENTS,
   shopConfig: DEFAULT_SHOP_CONFIG,
+  economyPricing: DEFAULT_ECONOMY_PRICING,
   loaded: { offers: false, boosters: false, events: false },
   error: null,
 };
@@ -89,6 +96,7 @@ function toPublicSnapshot(state: LiveOpsInternal): LiveOpsContent {
     boosters: state.boosters,
     events: state.events,
     shopConfig: state.shopConfig,
+    economyPricing: state.economyPricing,
     loading: !state.loaded.offers || !state.loaded.boosters || !state.loaded.events,
     eventsLoaded: state.loaded.events,
     error: state.error,
@@ -236,6 +244,20 @@ function startLiveOpsSockets() {
     },
   );
 
+  const stopEconomyPricing = onSnapshot(
+    doc(db, "runtime_config", ECONOMY_PRICING_DOC),
+    (snapshot) => {
+      if (!active) return;
+      updateLiveOps((current) => ({
+        ...current,
+        economyPricing: normalizeEconomyPricing(snapshot.exists() ? snapshot.data() : undefined),
+      }));
+    },
+    () => {
+      /* garde DEFAULT_ECONOMY_PRICING si non configuré */
+    },
+  );
+
   stopLiveOpsSockets = () => {
     active = false;
     window.clearTimeout(fallbackTimer);
@@ -243,6 +265,7 @@ function startLiveOpsSockets() {
     stopBoosters();
     stopEvents();
     stopShopConfig();
+    stopEconomyPricing();
     stopLiveOpsSockets = null;
   };
 }

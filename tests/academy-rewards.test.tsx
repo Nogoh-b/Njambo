@@ -49,7 +49,7 @@ describe("récompenses de l'Académie", () => {
 
   it("a un libellé court pour chaque récompense", () => {
     expect(academyRewardLabel({ type: "nkap", amount: 100 })).toBe("100 Nkap");
-    expect(academyRewardLabel({ type: "cauris", amount: 20 })).toBe("20 Cauris");
+    expect(academyRewardLabel({ type: "cauris", amount: 20 })).toBe("20 Koris");
     expect(academyRewardLabel({ type: "card", cardId: "tambour_appel", rarity: "village" })).toBe(`Carte ${POWER_CARDS_BY_ID.tambour_appel.name}`);
   });
 });
@@ -76,7 +76,7 @@ describe("progression copiée sur le compte", () => {
     const html = (claims: Record<string, number>) => renderToStaticMarkup(
       <AcademyChapters chapters={ACADEMY_CHAPTERS} rewards={DEFAULT_ACADEMY_REWARDS} claims={claims} signedIn />,
     );
-    expect(html({})).toContain("À gagner : 20 Cauris");
+    expect(html({})).toContain("À gagner : 20 Koris");
     expect(html({ ch1: 5, ch2: 6 })).toContain("Reçu : 100 Nkap");
     expect(html({ ch1: 5, ch2: 6 })).toContain("2 / 5 validés");
   });

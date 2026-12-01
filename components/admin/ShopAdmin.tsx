@@ -8,16 +8,25 @@
      Cauris, Nkap et/ou Argent réel (XAF). */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   COSMETIC_TYPE_LABELS,
+  DEFAULT_ECONOMY_PRICING,
   DEFAULT_SHOP_CONFIG,
+  ECONOMY_PRICING_DOC,
   SHOP_OFFER_TYPES,
+  caurisToNkap,
+  caurisToPivotXaf,
+  normalizeEconomyPricing,
   primaryCosmeticReward,
   primaryPowerCardReward,
+  quoteFiatFromXaf,
+  resolveOfferPrices,
   validateShopConfig,
   validateShopOffer,
   type CardRarity,
   type CosmeticDefinition,
+  type EconomyPricingConfig,
   type OfferDefinition,
   type OfferType,
   type Price,
@@ -26,14 +35,18 @@ import {
   type ShopCurrency,
   type TicketTier,
 } from "@/domain";
+import { db } from "@/lib/firebase";
+import { doc, onSnapshot } from "@/lib/firestoreClient";
+import { sysAsset } from "@/lib/assetPack";
 import { POWER_CARDS, POWER_CARDS_BY_ID } from "@/config/powerCards";
 import { usePowerCatalogLoader, usePowerCatalogRevision } from "@/hooks/usePowerCatalog";
 import { PlayCard } from "@/components/cards/PlayCard";
 import { PowerCardView } from "@/components/power/PowerCardView";
 import { cosmeticIdentitySummary, cosmeticPreviewUrl, suggestedCosmeticPrices } from "@/lib/cosmeticVisuals";
-import { BOOSTER_RARITY_LABELS, OFFER_KIND_LABELS, offerArt, priceLabel, rewardLabel } from "@/lib/shopVisuals";
+import { BOOSTER_RARITY_LABELS, OFFER_KIND_LABELS, formatShopPrice, offerArt, rewardLabel } from "@/lib/shopVisuals";
 import type { PowerCardDef, PowerCardId } from "@/types/game";
 import { adminApi, adminErrorText } from "./adminApi";
+import { adminHref } from "./adminRoutes";
 import styles from "./AdminConsole.module.css";
 
 type FilterType = "all" | OfferType;
@@ -93,18 +106,19 @@ function pricesFromDraft(draft: PriceDraft): Price[] {
   return out;
 }
 
-function buildNewPowerCardOffer(card: PowerCardDef): EditingOffer {
+function buildNewPowerCardOffer(card: PowerCardDef, pricing: EconomyPricingConfig): EditingOffer {
   const rarity = cardRarityOf(card);
   const suggested = DEFAULT_RARITY_PRICES[rarity];
   const caurisAmount = card.costCauris && card.costCauris > 0 ? card.costCauris : suggested.cauris;
-  const nkapAmount = card.costNkap && card.costNkap > 0 ? card.costNkap : suggested.nkap;
+  const nkapAmount = caurisToNkap(caurisAmount, pricing);
+  const xafAmount = caurisToPivotXaf(caurisAmount, pricing);
   const prices: PriceDraft = {
     caurisOn: true,
     caurisAmount,
     nkapOn: true,
     nkapAmount,
     xafOn: false,
-    xafAmount: suggested.xaf,
+    xafAmount,
   };
   return {
     isNew: true,
@@ -116,6 +130,8 @@ function buildNewPowerCardOffer(card: PowerCardDef): EditingOffer {
       title: card.name,
       description: card.description,
       badge: BOOSTER_RARITY_LABELS[rarity] ?? "Carte",
+      pricingMode: "auto",
+      caurisReference: caurisAmount,
       prices: pricesFromDraft(prices),
       rewards: [{ type: "card", cardId: card.id, rarity }],
       published: true,
@@ -126,9 +142,16 @@ function buildNewPowerCardOffer(card: PowerCardDef): EditingOffer {
 
 const SAMPLE_FACE_CARD = { id: "shop-admin-10H", rank: "10", value: 10, suit: "♥", color: "#c1292e" } as const;
 
-function buildNewCosmeticOffer(cosmetic: CosmeticDefinition): EditingOffer {
+function buildNewCosmeticOffer(cosmetic: CosmeticDefinition, pricing: EconomyPricingConfig): EditingOffer {
   const suggested = suggestedCosmeticPrices(cosmetic.rarity);
-  const prices = priceDraftFrom(suggested);
+  const baseCauris = suggested.find((p) => p.currency === "cauris")?.amount ?? 45;
+  const draft = priceDraftFrom(suggested);
+  const prices: PriceDraft = {
+    ...draft,
+    caurisAmount: baseCauris,
+    nkapAmount: caurisToNkap(baseCauris, pricing),
+    xafAmount: caurisToPivotXaf(baseCauris, pricing),
+  };
   const preview = cosmeticPreviewUrl(cosmetic);
   return {
     isNew: true,
@@ -140,6 +163,8 @@ function buildNewCosmeticOffer(cosmetic: CosmeticDefinition): EditingOffer {
       title: cosmetic.name,
       description: (cosmetic.description || `${COSMETIC_TYPE_LABELS[cosmetic.type]} — active-le comme ton identité personnelle.`).slice(0, 220),
       badge: COSMETIC_TYPE_LABELS[cosmetic.type].slice(0, 24),
+      pricingMode: "auto",
+      caurisReference: baseCauris,
       prices: pricesFromDraft(prices),
       rewards: [
         {
@@ -156,14 +181,15 @@ function buildNewCosmeticOffer(cosmetic: CosmeticDefinition): EditingOffer {
   };
 }
 
-function buildBlankOffer(): EditingOffer {
+function buildBlankOffer(pricing: EconomyPricingConfig): EditingOffer {
+  const baseCauris = 50;
   const prices: PriceDraft = {
     caurisOn: true,
-    caurisAmount: 50,
+    caurisAmount: baseCauris,
     nkapOn: false,
-    nkapAmount: 3_000,
+    nkapAmount: caurisToNkap(baseCauris, pricing),
     xafOn: false,
-    xafAmount: 500,
+    xafAmount: caurisToPivotXaf(baseCauris, pricing),
   };
   return {
     isNew: true,
@@ -174,8 +200,10 @@ function buildBlankOffer(): EditingOffer {
       type: "element_pack",
       title: "Nouveau Pack",
       description: "Récompenses exclusives de la boutique du quartier.",
+      pricingMode: "auto",
+      caurisReference: baseCauris,
       prices: pricesFromDraft(prices),
-      rewards: [{ type: "nkap", amount: 2_000 }],
+      rewards: [{ type: "nkap", amount: caurisToNkap(baseCauris, pricing) }],
       published: true,
       revision: 1,
     },
@@ -212,6 +240,8 @@ export function ShopAdmin() {
   const [offers, setOffers] = useState<OfferDefinition[] | null>(null);
   const [cosmetics, setCosmetics] = useState<CosmeticDefinition[]>([]);
   const [shopConfig, setShopConfig] = useState<ShopConfig>(DEFAULT_SHOP_CONFIG);
+  const [economyPricing, setEconomyPricing] = useState<EconomyPricingConfig>(DEFAULT_ECONOMY_PRICING);
+  const [previewCurrency, setPreviewCurrency] = useState<string>("XAF");
   const [configDraft, setConfigDraft] = useState<ShopConfig | null>(null);
   const [filter, setFilter] = useState<FilterType>("all");
   const [addFeaturedId, setAddFeaturedId] = useState<string>("");
@@ -232,13 +262,15 @@ export function ShopAdmin() {
 
   const reload = useCallback(async () => {
     try {
-      const [res, cosRes] = await Promise.all([
+      const [res, cosRes, pricingRes] = await Promise.all([
         adminApi.shopAdmin(),
         adminApi.cosmetics().catch(() => ({ cosmetics: [] as CosmeticDefinition[] })),
+        adminApi.economyPricingAdmin().catch(() => null),
       ]);
       setOffers(res.offers);
       setShopConfig(res.shopConfig);
       setCosmetics(cosRes.cosmetics);
+      if (pricingRes?.pricing) setEconomyPricing(pricingRes.pricing);
       setConfigDraft(null);
     } catch (cause) {
       setNotice({ kind: "error", text: adminErrorText(cause) });
@@ -248,6 +280,63 @@ export function ShopAdmin() {
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  // Synchronisation temps réel avec les taux modifiés dans « Économie & Paiements ».
+  useEffect(() => {
+    return onSnapshot(
+      doc(db, "runtime_config", ECONOMY_PRICING_DOC),
+      (snap) => {
+        if (snap.exists()) setEconomyPricing(normalizeEconomyPricing(snap.data()));
+      },
+      () => {
+        /* ignore */
+      },
+    );
+  }, []);
+
+  const enabledCurrencies = useMemo(
+    () => economyPricing.currencies.filter((c) => c.enabled),
+    [economyPricing.currencies],
+  );
+  const activePreviewCurrency = enabledCurrencies.some((c) => c.code === previewCurrency)
+    ? previewCurrency
+    : (enabledCurrencies[0]?.code ?? "XAF");
+
+  const renderAdminPriceBadge = (p: Price, offer?: OfferDefinition) => {
+    if (p.currency === "cauris") {
+      return (
+        <span
+          key={p.currency}
+          className={`${styles.status} ${styles.status_draft}`}
+          style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+          title={`${p.amount.toLocaleString("fr-FR")} Koris`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={sysAsset("/assets/njambo/economy/cauri-64.webp")} alt="Koris" width={14} height={14} />
+          {p.amount.toLocaleString("fr-FR")}
+        </span>
+      );
+    }
+    if (p.currency === "nkap") {
+      return (
+        <span
+          key={p.currency}
+          className={`${styles.status} ${styles.status_live}`}
+          style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+          title={`${p.amount.toLocaleString("fr-FR")} Nkap`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={sysAsset("/assets/njambo/economy/nkap-64.webp")} alt="Nkap" width={14} height={14} />
+          {p.amount.toLocaleString("fr-FR")}
+        </span>
+      );
+    }
+    return (
+      <span key={p.currency} className={`${styles.status} ${styles.status_scheduled}`}>
+        {formatShopPrice(p, economyPricing, activePreviewCurrency, offer?.fiatOverrides)}
+      </span>
+    );
+  };
 
   const activeConfig = configDraft ?? shopConfig;
   const offersById = useMemo(() => {
@@ -373,7 +462,7 @@ export function ShopAdmin() {
       setNotice({ kind: "error", text: "Aucune Carte Pouvoir disponible dans le catalogue." });
       return;
     }
-    setEditing(buildNewPowerCardOffer(candidate));
+    setEditing(buildNewPowerCardOffer(candidate, economyPricing));
     setNotice(null);
   };
 
@@ -393,18 +482,19 @@ export function ShopAdmin() {
         .filter((id): id is string => Boolean(id)),
     );
     const candidate = pool.find((c) => !alreadyExposedIds.has(c.id)) ?? pool[0];
-    setEditing(buildNewCosmeticOffer(candidate));
+    setEditing(buildNewCosmeticOffer(candidate, economyPricing));
     setNotice(null);
   };
 
   const openEditor = (offer: OfferDefinition) => {
+    const effective = resolveOfferPrices(offer, economyPricing);
     setEditing({
       isNew: false,
       offer: {
         ...offer,
         rewards: offer.rewards.map((r) => ({ ...r })),
       },
-      prices: priceDraftFrom(offer.prices),
+      prices: priceDraftFrom(effective),
       featured: featuredSet.has(offer.id),
     });
     setNotice(null);
@@ -423,6 +513,7 @@ export function ShopAdmin() {
     if (!card || !editing) return;
     const rarity = cardRarityOf(card);
     const suggested = DEFAULT_RARITY_PRICES[rarity];
+    const baseCauris = card.costCauris && card.costCauris > 0 ? card.costCauris : suggested.cauris;
     const nextRewards: Reward[] = [
       { type: "card", cardId: card.id, rarity },
       ...editing.offer.rewards.filter((r) => r.type !== "card"),
@@ -437,14 +528,15 @@ export function ShopAdmin() {
           title: cur.isNew ? card.name : cur.offer.title,
           description: cur.isNew ? card.description : cur.offer.description,
           badge: cur.isNew ? BOOSTER_RARITY_LABELS[rarity] ?? "Carte" : cur.offer.badge,
+          ...(cur.isNew ? { caurisReference: baseCauris } : {}),
           rewards: nextRewards,
         },
         prices: cur.isNew
           ? {
               ...cur.prices,
-              caurisAmount: card.costCauris && card.costCauris > 0 ? card.costCauris : suggested.cauris,
-              nkapAmount: card.costNkap && card.costNkap > 0 ? card.costNkap : suggested.nkap,
-              xafAmount: suggested.xaf,
+              caurisAmount: baseCauris,
+              nkapAmount: caurisToNkap(baseCauris, economyPricing),
+              xafAmount: caurisToPivotXaf(baseCauris, economyPricing),
             }
           : cur.prices,
       };
@@ -455,7 +547,14 @@ export function ShopAdmin() {
     const cosmetic = cosmeticsById.get(cosmeticId);
     if (!cosmetic || !editing) return;
     const preview = cosmeticPreviewUrl(cosmetic);
-    const suggested = priceDraftFrom(suggestedCosmeticPrices(cosmetic.rarity));
+    const suggestedList = suggestedCosmeticPrices(cosmetic.rarity);
+    const baseCauris = suggestedList.find((p) => p.currency === "cauris")?.amount ?? 45;
+    const suggested: PriceDraft = {
+      ...priceDraftFrom(suggestedList),
+      caurisAmount: baseCauris,
+      nkapAmount: caurisToNkap(baseCauris, economyPricing),
+      xafAmount: caurisToPivotXaf(baseCauris, economyPricing),
+    };
     const nextRewards: Reward[] = [
       {
         type: "cosmetic",
@@ -478,6 +577,7 @@ export function ShopAdmin() {
             ? (cosmetic.description || `${COSMETIC_TYPE_LABELS[cosmetic.type]} — active-le comme ton identité personnelle.`).slice(0, 220)
             : cur.offer.description,
           badge: cur.isNew ? COSMETIC_TYPE_LABELS[cosmetic.type].slice(0, 24) : cur.offer.badge,
+          ...(cur.isNew ? { caurisReference: baseCauris } : {}),
           rewards: nextRewards,
         },
         prices: cur.isNew ? suggested : cur.prices,
@@ -542,7 +642,7 @@ export function ShopAdmin() {
         <div>
           <h1>Boutique &amp; Sélection</h1>
           <p>
-            Configure les offres, Cartes Pouvoir et Cosmétiques d’identité (faces, dos, plateaux, arches, bordures, packs…) exposés dans la Sélection et leurs prix en Cauris, Nkap ou Argent (XAF).
+            Configure les offres, Cartes Pouvoir et Cosmétiques d’identité (faces, dos, plateaux, arches, bordures, packs…) exposés dans la Sélection et leurs prix en Koris, Nkap ou Argent réel.
           </p>
         </div>
         <div className={styles.row} style={{ flexWrap: "wrap", gap: 8 }}>
@@ -552,7 +652,7 @@ export function ShopAdmin() {
           <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={startExposeCosmetic} disabled={busy}>
             + Exposer un Cosmétique
           </button>
-          <button type="button" className={styles.btn} onClick={() => setEditing(buildBlankOffer())} disabled={busy}>
+          <button type="button" className={styles.btn} onClick={() => setEditing(buildBlankOffer(economyPricing))} disabled={busy}>
             + Nouvelle offre
           </button>
           <button type="button" className={styles.btn} onClick={() => void reload()} disabled={busy}>
@@ -560,6 +660,46 @@ export function ShopAdmin() {
           </button>
         </div>
       </div>
+
+      {/* Bandeau synchronisé avec Économie & Paiements */}
+      <section className={styles.panel} style={{ marginBottom: 14, padding: "12px 16px" }}>
+        <div className={styles.row} style={{ justifyContent: "space-between", gap: 12 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+            <span className={styles.hint}>Étalon actif (Économie &amp; Paiements) :</span>
+            <strong style={{ color: "var(--gold)" }}>
+              {economyPricing.caurisBasis.toLocaleString("fr-FR")} Koris ={" "}
+              {economyPricing.nkapPerBasis.toLocaleString("fr-FR")} Nkap ={" "}
+              {economyPricing.pivotXafPerBasis.toLocaleString("fr-FR")} XAF
+            </strong>
+            <span
+              className={`${styles.status} ${
+                economyPricing.payment.mode === "live" ? styles.status_live : styles.status_scheduled
+              }`}
+            >
+              BisoPay : {economyPricing.payment.mode.toUpperCase()}
+            </span>
+          </div>
+          <div className={styles.row} style={{ gap: 8 }}>
+            <label className={styles.row} style={{ gap: 6, fontSize: 12, color: "var(--muted)" }}>
+              <span>Aperçu devise :</span>
+              <select
+                className={styles.inlineSelect}
+                value={activePreviewCurrency}
+                onChange={(e) => setPreviewCurrency(e.target.value)}
+              >
+                {enabledCurrencies.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} ({c.symbol})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Link href={adminHref("payments")} className={`${styles.btn} ${styles.small}`}>
+              Configurer les taux →
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {notice && (
         <div className={`${styles.notice} ${notice.kind === "ok" ? styles.ok : styles.error}`} role="status">
@@ -732,8 +872,66 @@ export function ShopAdmin() {
             </label>
           </div>
 
-          {/* ── Prix multi-devises (Cauris · Nkap · Argent XAF) ── */}
-          <h3>Prix de vente (active 1, 2 ou les 3 devises — le joueur choisit)</h3>
+          {/* ── Prix multi-devises (Cauris · Nkap · Argent XAF & Devises mondiales) ── */}
+          <div className={styles.row} style={{ justifyContent: "space-between", marginTop: 14, marginBottom: 8 }}>
+            <h3 style={{ margin: 0 }}>Prix de vente (active 1, 2 ou les 3 devises — le joueur choisit)</h3>
+            <div className={styles.row}>
+              <label className={styles.check} style={{ fontSize: 12 }}>
+                <input
+                  type="checkbox"
+                  checked={editing.offer.pricingMode === "auto"}
+                  onChange={(e) => {
+                    const auto = e.target.checked;
+                    const refCauris = Math.max(
+                      1,
+                      Math.round(editing.offer.caurisReference ?? editing.prices.caurisAmount ?? 50),
+                    );
+                    patchEditingOffer({
+                      pricingMode: auto ? "auto" : "manual",
+                      ...(auto ? { caurisReference: refCauris } : {}),
+                    });
+                    if (auto) {
+                      patchEditingPrices({
+                        nkapAmount: caurisToNkap(refCauris, economyPricing),
+                        xafAmount: caurisToPivotXaf(refCauris, economyPricing),
+                      });
+                    }
+                  }}
+                />
+                <span>Suivre automatiquement les taux Koris</span>
+              </label>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.small}`}
+                onClick={() => {
+                  const baseCauris = Math.max(
+                    1,
+                    Math.round(
+                      editing.prices.caurisOn
+                        ? editing.prices.caurisAmount
+                        : editing.offer.caurisReference ??
+                            editing.offer.rewards.find((r) => r.type === "cauris")?.amount ??
+                            50,
+                    ),
+                  );
+                  patchEditingOffer({ caurisReference: baseCauris });
+                  patchEditingPrices({
+                    nkapAmount: caurisToNkap(baseCauris, economyPricing),
+                    xafAmount: caurisToPivotXaf(baseCauris, economyPricing),
+                  });
+                }}
+              >
+                Calculer depuis {economyPricing.caurisBasis} Koris = {economyPricing.nkapPerBasis} Nkap = {economyPricing.pivotXafPerBasis} XAF
+              </button>
+            </div>
+          </div>
+          {editing.offer.pricingMode === "auto" && (
+            <p className={styles.hint} style={{ marginTop: 0, marginBottom: 8 }}>
+              Mode automatique actif : si tu modifies les équivalences dans <strong>Économie &amp; Paiements</strong>,
+              les prix Nkap et fiat de cette offre se recalculent automatiquement à partir de{" "}
+              <strong>{editing.offer.caurisReference ?? editing.prices.caurisAmount} Koris</strong>.
+            </p>
+          )}
           <div className={styles.grid3}>
             <div className={styles.stageCard} style={{ marginTop: 0 }}>
               <label className={styles.check} style={{ marginBottom: 8 }}>
@@ -742,17 +940,31 @@ export function ShopAdmin() {
                   checked={editing.prices.caurisOn}
                   onChange={(e) => patchEditingPrices({ caurisOn: e.target.checked })}
                 />
-                <span>Prix en Cauris</span>
+                <span>Prix en Koris</span>
               </label>
               <label className={styles.field}>
-                <span>Montant (cauris)</span>
+                <span>Montant (Koris)</span>
                 <input
                   type="number"
                   min={1}
                   max={10_000_000}
                   disabled={!editing.prices.caurisOn}
                   value={editing.prices.caurisAmount}
-                  onChange={(e) => patchEditingPrices({ caurisAmount: Number(e.target.value) })}
+                  onChange={(e) => {
+                    const nextCauris = Number(e.target.value);
+                    patchEditingPrices({
+                      caurisAmount: nextCauris,
+                      ...(editing.offer.pricingMode === "auto" && nextCauris > 0
+                        ? {
+                            nkapAmount: caurisToNkap(nextCauris, economyPricing),
+                            xafAmount: caurisToPivotXaf(nextCauris, economyPricing),
+                          }
+                        : {}),
+                    });
+                    if (editing.offer.pricingMode === "auto" && nextCauris > 0) {
+                      patchEditingOffer({ caurisReference: Math.round(nextCauris) });
+                    }
+                  }}
                 />
               </label>
             </div>
@@ -787,10 +999,10 @@ export function ShopAdmin() {
                   checked={editing.prices.xafOn}
                   onChange={(e) => patchEditingPrices({ xafOn: e.target.checked })}
                 />
-                <span>Prix en Argent réel (XAF)</span>
+                <span>Prix en Argent réel (pivot XAF)</span>
               </label>
               <label className={styles.field}>
-                <span>Montant (FCFA / XAF)</span>
+                <span>Montant pivot (FCFA / XAF)</span>
                 <input
                   type="number"
                   min={1}
@@ -801,6 +1013,15 @@ export function ShopAdmin() {
                   onChange={(e) => patchEditingPrices({ xafAmount: Number(e.target.value) })}
                 />
               </label>
+              {editing.prices.xafOn && editing.prices.xafAmount > 0 && (
+                <div className={styles.hint} style={{ marginTop: 6 }}>
+                  Aperçu international :{" "}
+                  {economyPricing.currencies
+                    .filter((c) => c.enabled)
+                    .map((c) => quoteFiatFromXaf(editing.prices.xafAmount, c.code, economyPricing).formatted)
+                    .join(" · ")}
+                </div>
+              )}
             </div>
           </div>
 
@@ -838,7 +1059,7 @@ export function ShopAdmin() {
                       }}
                     >
                       <option value="nkap">Nkap</option>
-                      <option value="cauris">Cauris</option>
+                      <option value="cauris">Koris</option>
                       <option value="energy_pass">Pass Énergie</option>
                       <option value="ticket">Ticket Ter</option>
                       <option value="booster_book">Livre de Pouvoirs</option>
@@ -1097,7 +1318,10 @@ export function ShopAdmin() {
                 <option value="">Choisir une offre ou une Carte Pouvoir…</option>
                 {addableToFeatured.map((offer) => (
                   <option key={offer.id} value={offer.id}>
-                    [{OFFER_KIND_LABELS[offer.type]}] {offer.title} — {offer.prices.map(priceLabel).join(" / ")}
+                    [{OFFER_KIND_LABELS[offer.type]}] {offer.title} —{" "}
+                    {resolveOfferPrices(offer, economyPricing)
+                      .map((p) => formatShopPrice(p, economyPricing, activePreviewCurrency, offer.fiatOverrides))
+                      .join(" / ")}
                   </option>
                 ))}
               </select>
@@ -1162,7 +1386,14 @@ export function ShopAdmin() {
                         </div>
                       </td>
                       <td>{offer ? OFFER_KIND_LABELS[offer.type] : "Inconnue"}</td>
-                      <td>{offer ? offer.prices.map(priceLabel).join(" · ") : "—"}</td>
+                      <td>
+                        {offer ? (
+                          <div className={styles.row} style={{ gap: 5 }}>
+                            {resolveOfferPrices(offer, economyPricing).map((p) => renderAdminPriceBadge(p, offer))}
+                            {offer.pricingMode === "auto" && <span className={styles.hint}>Auto</span>}
+                          </div>
+                        ) : "—"}
+                      </td>
                       <td>
                         <div className={styles.row} style={{ gap: 4 }}>
                           <button
@@ -1240,7 +1471,7 @@ export function ShopAdmin() {
                 <tr>
                   <th>Offre / Carte</th>
                   <th>Catégorie</th>
-                  <th>Prix (Cauris · Nkap · XAF)</th>
+                  <th>Prix (Koris · Nkap · {activePreviewCurrency})</th>
                   <th>Sélection</th>
                   <th>Statut</th>
                   <th>Action</th>
@@ -1251,6 +1482,7 @@ export function ShopAdmin() {
                   const inSelection = featuredSet.has(offer.id);
                   const cardReward = offer.type === "power_card" ? primaryPowerCardReward(offer) : null;
                   const cardDef = cardReward ? POWER_CARDS_BY_ID[cardReward.cardId as PowerCardId] : undefined;
+                  const effectivePrices = resolveOfferPrices(offer, economyPricing);
                   return (
                     <tr key={offer.id}>
                       <td>
@@ -1275,20 +1507,12 @@ export function ShopAdmin() {
                       <td>{OFFER_KIND_LABELS[offer.type]}</td>
                       <td>
                         <div className={styles.row} style={{ gap: 5 }}>
-                          {offer.prices.map((p) => (
-                            <span
-                              key={p.currency}
-                              className={`${styles.status} ${
-                                p.currency === "xaf"
-                                  ? styles.status_scheduled
-                                  : p.currency === "nkap"
-                                    ? styles.status_live
-                                    : styles.status_draft
-                              }`}
-                            >
-                              {priceLabel(p)}
+                          {effectivePrices.map((p) => renderAdminPriceBadge(p, offer))}
+                          {offer.pricingMode === "auto" && (
+                            <span className={styles.hint} title="Recalculé automatiquement depuis Économie & Paiements">
+                              Auto
                             </span>
-                          ))}
+                          )}
                         </div>
                       </td>
                       <td>

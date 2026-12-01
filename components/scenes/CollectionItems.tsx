@@ -1475,7 +1475,7 @@ export function CollectionItems({ compact = false, onNavigateAway }: CollectionI
             <span className={styles.btnSheen} aria-hidden="true" />
             <span>
               {cardReveal?.duplicateCompensation
-                ? `Récupérer +${cardReveal.duplicateCompensation} cauris`
+                ? `Récupérer +${cardReveal.duplicateCompensation} Koris`
                 : "Super, merci !"}
             </span>
           </button>
@@ -1683,7 +1683,7 @@ export function CollectionItems({ compact = false, onNavigateAway }: CollectionI
                         className={`${styles.batchCardTile}${entry.isNew ? ` ${styles.batchCardTileNew}` : ""}`}
                       >
                         <span className={entry.isNew ? styles.batchNewTag : styles.batchDupTag}>
-                          {entry.isNew ? "NOUVEAU" : `+${entry.duplicateCompensation} cauris`}
+                          {entry.isNew ? "NOUVEAU" : `+${entry.duplicateCompensation} Koris`}
                         </span>
                         {cardDef ? (
                           <PowerCardView card={cardDef} showMeta className={styles.batchPowerCard} />

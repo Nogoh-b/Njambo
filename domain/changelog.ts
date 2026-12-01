@@ -13,6 +13,7 @@ export type ChangelogAdminSection =
   | "gameplay"
   | "tableExperience"
   | "shop"
+  | "payments"
   | "seasons"
   | "cosmetics"
   | "powers"
@@ -39,17 +40,32 @@ export interface ChangelogEntry {
 export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
   /* ─── NOUVEAUTÉS CÔTÉ ADMIN (RÉGIE DU TER) ─── */
   {
+    id: "admin-economy-bisopay",
+    side: "admin",
+    date: "2026-12-01",
+    title: "Équivalences Koris / Nkap / Multi-devises & passerelle BisoPay (Sandbox / Live)",
+    category: "Boutique & Économie",
+    status: "new",
+    summary: "Configure l’étalon central (X Koris = Y Nkap = Z XAF), les devises mondiales et les clés BisoPay Sandbox/Live chiffrées directement depuis la console admin.",
+    highlights: [
+      "Nouvelle section « Économie & Paiements » avec simulateur instantané Koris → Nkap / XAF / XOF / EUR / USD / CAD / GBP, règles d’arrondi et coefficients régionaux.",
+      "Switch Sandbox ↔ Live sécurisé, clés sk_test_ / sk_live_ et secrets webhook chiffrés AES-256-GCM côté serveur, test de connexion live et restriction Sandbox aux admins/testeurs.",
+      "Webhook BisoPay signé HMAC-SHA256 + réconciliation automatique et journal des paiements séparant strictement les revenus LIVE des tests SANDBOX.",
+    ],
+    adminSection: "payments",
+  },
+  {
     id: "admin-shop-selection",
     side: "admin",
     date: "2026-11-30",
     title: "Boutique & Sélection administrables (Cartes Pouvoir + multi-devises)",
     category: "Boutique & Économie",
     status: "new",
-    summary: "Expose des Cartes Pouvoir et n'importe quelle offre dans la Sélection de la boutique avec prix configurables en Cauris, Nkap et Argent (XAF).",
+    summary: "Expose des Cartes Pouvoir et n'importe quelle offre dans la Sélection de la boutique avec prix configurables en Koris, Nkap et Argent (XAF).",
     highlights: [
       "Nouvelle section « Boutique & Sélection » pour choisir, ordonner et mettre en vedette les offres de l'onglet Sélection en temps réel.",
       "Exposition directe des Cartes Pouvoir (avec aperçu visuel réel en boutique et protection anti-doublon si déjà possédée).",
-      "Prix multi-devises configurables par offre : Cauris, Nkap et/ou Argent (XAF), avec paiement au choix côté joueur.",
+      "Prix multi-devises configurables par offre : Koris, Nkap et/ou Argent (XAF), avec paiement au choix côté joueur.",
     ],
     adminSection: "shop",
   },
@@ -171,7 +187,7 @@ export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
     summary: "Administration des récompenses cosmétiques exclusives (dos de carte, cadres d’avatar, badges et titres).",
     highlights: [
       "Upload d’images optimisées en WebP stockées sur le VPS et réutilisables dans le sélecteur de récompenses.",
-      "Gestion de la rareté (Commun à Légendaire) avec compensation automatique en cauris en cas de doublon.",
+      "Gestion de la rareté (Commun à Légendaire) avec compensation automatique en Koris en cas de doublon.",
       "Publication instantanée vers l’inventaire et la collection des joueurs.",
     ],
     adminSection: "cosmetics",
@@ -333,7 +349,7 @@ export const CHANGELOG_ENTRIES: readonly ChangelogEntry[] = [
     summary: "Parcours d’événements plus riches avec classement en direct, modificateurs de table, boss et alertes push.",
     highlights: [
       "Comptes à rebours en direct, panneau de classement avec barème de points et distribution automatique par rang.",
-      "Introduction visuelle des boss, règles spéciales de table, rachat de vie en cauris et bonus parcours parfait.",
+      "Introduction visuelle des boss, règles spéciales de table, rachat de vie en Koris et bonus parcours parfait.",
       "Retour animé sur le parcours après chaque manche et liens profonds depuis les notifications push.",
     ],
   },

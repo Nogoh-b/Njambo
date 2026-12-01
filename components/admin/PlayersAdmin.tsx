@@ -70,7 +70,7 @@ export function PlayersAdmin() {
             <div className={styles.row}><h2 style={{ margin: 0 }}>{player.emoji} {player.name}</h2><code className={styles.hint}>{player.uid}</code>{player.email && <span className={styles.hint}>{player.email}</span>}<span className={styles.spacer} /><button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => void load(player.uid)}>Actualiser</button></div>
             <div className={styles.kpis} style={{ marginTop: 12 }}>
               <div className={styles.kpi}><span>Nkap</span><strong>{player.nkap.toLocaleString("fr-FR")}</strong></div>
-              <div className={styles.kpi}><span>Cauris</span><strong>{player.cauris}</strong></div>
+              <div className={styles.kpi}><span>Koris</span><strong>{player.cauris}</strong></div>
               <div className={styles.kpi}><span>Couronnes</span><strong>{player.crowns}</strong></div>
               <div className={styles.kpi}><span>Tickets bronze / argent / or</span><strong>{player.tickets.bronze} / {player.tickets.argent} / {player.tickets.or}</strong></div>
             </div>

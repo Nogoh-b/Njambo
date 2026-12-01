@@ -35,7 +35,7 @@ export const POWER_SOUND_PRESETS: Record<string, PowerSoundPreset> = {
   vent: preset("vent", "Vent & cartes", 1450),
   givre: preset("givre", "Éclat cristallin", 1350),
   gong: preset("gong", "Gong de bronze", 1700),
-  pieces: preset("pieces", "Pluie de pièces & cauris", 1350),
+  pieces: preset("pieces", "Pluie de pièces & Koris", 1350),
   magie: preset("magie", "Sortilège mystique", 1450),
   alarme: preset("alarme", "Corne d'alerte", 1400),
   sceau: preset("sceau", "Sceau & verrou", 1250),

@@ -3,7 +3,7 @@ export const SYSTEM_PACK_LIMITS = { packs: 30, name: 40, description: 160 } as c
 
 export const SYSTEM_ASSET_GROUPS = {
   economy: { label: "Économie", items: {
-    nkap: "Nkap", "nkap-stack": "Pile de nkap", cauri: "Cauri", "cauris-pouch": "Bourse de cauris",
+    nkap: "Nkap", "nkap-stack": "Pile de Nkap", cauri: "Koris", "cauris-pouch": "Bourse de Koris",
     "energy-flask": "Fiole d’énergie", "loyalty-wheel": "Roue de fidélité",
     "pack-quartier": "Pack Quartier", "pack-mboa": "Pack Mboa", "pack-chefferie": "Pack Chefferie",
   } },

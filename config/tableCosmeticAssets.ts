@@ -26,8 +26,8 @@ export const BUILTIN_CARD_BACKS: readonly BuiltinTableCosmeticAsset[] = [
   {
     id: "dos_cauri_soleil",
     type: "card_back",
-    name: "Cauri Soleil",
-    description: "Velours cobalt tissé ndop, cadre en laiton serti de cabochons, bandeaux cérémoniels et médaillon solaire au cauri.",
+    name: "Koris Soleil",
+    description: "Velours cobalt tissé ndop, cadre en laiton serti de cabochons, bandeaux cérémoniels et médaillon solaire au Koris.",
     rarity: "commun",
     mood: "lumineux",
     imageUrl: DEFAULT_CARD_BACK_ASSET,

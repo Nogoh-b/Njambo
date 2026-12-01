@@ -8,6 +8,7 @@ export const ADMIN_SECTIONS = {
   gameplay: { slug: "regles", label: "Règles des parties" },
   tableExperience: { slug: "experience-table", label: "Expérience de table" },
   shop: { slug: "boutique", label: "Boutique & Sélection" },
+  payments: { slug: "paiements", label: "Économie & Paiements" },
   seasons: { slug: "saisons", label: "Saisons" },
   cosmetics: { slug: "cosmetiques", label: "Cosmétiques" },
   systemPacks: { slug: "packs-systeme", label: "Packs d’assets système" },

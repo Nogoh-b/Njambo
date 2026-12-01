@@ -10,7 +10,7 @@ import styles from "./AdminConsole.module.css";
 
 const TYPE_LABELS: Record<Reward["type"], string> = {
   nkap: "Nkap",
-  cauris: "Cauris",
+  cauris: "Koris",
   ticket: "Ticket",
   energy_pass: "Énergie illimitée",
   booster_book: "Livre (booster)",

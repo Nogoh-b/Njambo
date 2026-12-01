@@ -401,7 +401,7 @@ export function PlayArenaScreen({ initialMode = "bot", onBotStart }: PlayArenaSc
             onClick={() => navigateTo("wallet")}
             aria-label={`Nkap : ${nkapText}`}
           >
-            <Image src={sysAsset("/assets/njambo/economy/nkap-stack-64.webp")} alt="" width={18} height={18} />
+            <Image src={sysAsset("/assets/njambo/economy/nkap-64.webp")} alt="" width={18} height={18} />
             <strong>{nkapText}</strong>
           </button>
         </div>

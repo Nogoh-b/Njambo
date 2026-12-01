@@ -201,7 +201,19 @@ export const adminApi = {
     call<{ offerId: string; shopConfig: import("@/domain").ShopConfig }>("deleteShopOffer", { offerId }),
   saveShopConfig: (config: import("@/domain").ShopConfig) =>
     call<{ shopConfig: import("@/domain").ShopConfig }>("saveShopConfig", { config }),
-  seasonStats: (seasonId: string) => call<{ players: number; premium: number; premiumRevenueXaf: number; averagePoints: number; tiers: Array<{ points: number; reached: number; claimedFree: number; claimedPremium: number }> }>("getSeasonStats", { seasonId }),
+  economyPricingAdmin: () =>
+    call<AdminEconomyPricingResponse>("getEconomyPricingAdmin"),
+  saveEconomyPricing: (pricing: import("@/domain").EconomyPricingConfig) =>
+    call<{ pricing: import("@/domain").EconomyPricingConfig }>("saveEconomyPricing", { pricing }),
+  saveBisoPayConfig: (config: SaveBisoPayConfigPayload) =>
+    call<{ bisopay: AdminBisoPayView; pricing: import("@/domain").EconomyPricingConfig }>("saveBisoPayConfig", { config }),
+  testBisoPayConnection: (environment: "sandbox" | "live", country = "CM") =>
+    call<BisoPayConnectionTestResult>("testBisoPayConnection", { environment, country }),
+  listPaymentOrders: (filters: { environment?: string; status?: string; limit?: number } = {}) =>
+    call<AdminPaymentOrdersResponse>("listPaymentOrdersAdmin", filters),
+  reconcilePaymentOrder: (orderId: string) =>
+    call<{ orderId: string; status: string; changed: boolean; failureReason?: string | null }>("reconcilePaymentOrderAdmin", { orderId }),
+  seasonStats: (seasonId: string) => call<{ players: number; premium: number; premiumRevenueXaf: number; sandboxRevenueXaf?: number; averagePoints: number; tiers: Array<{ points: number; reached: number; claimedFree: number; claimedPremium: number }> }>("getSeasonStats", { seasonId }),
   powerCards: () => call<{ cards: AdminPowerCardRow[]; seeded: boolean }>("listAdminPowerCards"),
   powerCard: (cardId: string) => call<AdminPowerCardDetail>("getAdminPowerCard", { cardId }),
   savePowerCardDraft: (card: Pick<import("@/engine/power/types").PowerModule, "def" | "script" | "dev">) => call<{ cardId: string; issues: Array<{ path: string; message: string }> }>("savePowerCardDraft", { card }),
@@ -459,7 +471,112 @@ const ERROR_LABELS: Record<string, string> = {
   INVALID_REASON: "Indique un motif (200 caractères max).",
   EVENT_RUN_NOT_FOUND: "Parcours introuvable.",
   INVALID_NEWEVENTID: "Nouvel identifiant invalide (a-z, 0-9, _ ; 3 à 64 caractères).",
+  BISOPAY_LIVE_KEY_REQUIRED: "Renseigne d’abord la clé secrète Live (sk_live_…) avant d’activer le mode Live.",
+  BISOPAY_LIVE_WEBHOOK_REQUIRED: "Renseigne d’abord le secret de signature Webhook Live avant d’activer le mode Live.",
+  BISOPAY_SANDBOX_KEY_REQUIRED: "Aucune clé secrète Sandbox (sk_test_…) n’est enregistrée.",
+  BISOPAY_NOT_CONFIGURED: "BisoPay n’est pas encore configuré pour le mode actif.",
+  SANDBOX_RESTRICTED: "Le mode Sandbox est réservé aux comptes admin et testeurs autorisés.",
+  SIMULATED_PAYMENTS_DISABLED: "Les paiements simulés locaux sont désactivés.",
+  BISOPAY_REQUIRES_SERVER_VERIFICATION: "Ce paiement BisoPay ne peut être confirmé que par le serveur.",
 };
+
+export interface AdminBisoPayEnvView {
+  secretKeyConfigured: boolean;
+  secretKeyMasked: string | null;
+  secretKeyUpdatedAt: number | null;
+  webhookSecretConfigured: boolean;
+  webhookSecretMasked: string | null;
+  webhookSecretUpdatedAt: number | null;
+}
+
+export interface AdminBisoPayView {
+  mode: "sandbox" | "live";
+  baseUrl: string;
+  feeBearer: "MERCHANT" | "CUSTOMER" | "APP_DEFAULT";
+  restrictSandboxToAdmins: boolean;
+  sandboxTesterEmails: string[];
+  allowSimulatedFallback: boolean;
+  defaultCountry: string;
+  dedicatedSecretsKeyConfigured: boolean;
+  sandbox: AdminBisoPayEnvView;
+  live: AdminBisoPayEnvView;
+  updatedAt: number | null;
+}
+
+export interface SaveBisoPayConfigPayload {
+  mode: "sandbox" | "live";
+  baseUrl: string;
+  feeBearer: "MERCHANT" | "CUSTOMER" | "APP_DEFAULT";
+  restrictSandboxToAdmins: boolean;
+  sandboxTesterEmails: string[];
+  allowSimulatedFallback: boolean;
+  defaultCountry: string;
+  sandbox: {
+    secretKey?: string;
+    webhookSecret?: string;
+    clearSecretKey?: boolean;
+    clearWebhookSecret?: boolean;
+  };
+  live: {
+    secretKey?: string;
+    webhookSecret?: string;
+    clearSecretKey?: boolean;
+    clearWebhookSecret?: boolean;
+  };
+}
+
+export interface AdminEconomyPricingResponse {
+  pricing: import("@/domain").EconomyPricingConfig;
+  bisopay: AdminBisoPayView;
+  webhookUrl: string;
+  countries: readonly import("@/domain").BisoPayCountryInfo[];
+  sandboxScenarios: readonly { suffix: string; scenario: string; outcome: string; label: string }[];
+}
+
+export interface BisoPayConnectionTestResult {
+  ok: boolean;
+  requestedEnvironment: "sandbox" | "live";
+  reportedEnvironment: "SANDBOX" | "LIVE" | null;
+  latencyMs: number;
+  country?: string;
+  currency?: string;
+  methodsCount?: number;
+  channels?: string[];
+  error?: string;
+}
+
+export interface AdminPaymentOrderRow {
+  orderId: string;
+  uid: string;
+  offerId: string;
+  offerTitle: string;
+  kind: string;
+  environment: "sandbox" | "live";
+  provider: string;
+  channel: string | null;
+  country: string | null;
+  currency: string;
+  amount: number;
+  amountXaf: number;
+  displayAmount: number | null;
+  displayCurrency: string | null;
+  feeAmount: number;
+  customerFeeAmount: number;
+  netAmount: number;
+  status: string;
+  externalTransactionId: string | null;
+  failureReason: string | null;
+  createdAt: number;
+  paidAt: number | null;
+}
+
+export interface AdminPaymentOrdersResponse {
+  orders: AdminPaymentOrderRow[];
+  kpis: {
+    live: { count: number; paidCount: number; volumeXaf: number; feesXaf: number; netXaf: number };
+    sandbox: { count: number; paidCount: number; volumeXaf: number; feesXaf: number; netXaf: number };
+  };
+}
 
 export function adminErrorText(error: unknown): string {
   if (error instanceof BackendError) return ERROR_LABELS[error.message] ?? `${error.message} (${error.code})`;

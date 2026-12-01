@@ -35,8 +35,8 @@ export function costLabel(cost: MiniGameCost): string {
 }
 
 export function costIcon(cost: MiniGameCost): string | null {
-  if (cost.type === "nkap") return sysAsset("/assets/njambo/economy/nkap-stack-64.webp");
-  if (cost.type === "cauris") return sysAsset("/assets/njambo/economy/cauris-pouch-64.webp");
+  if (cost.type === "nkap") return sysAsset("/assets/njambo/economy/nkap-64.webp");
+  if (cost.type === "cauris") return sysAsset("/assets/njambo/economy/cauri-64.webp");
   if (cost.type === "ticket") return sysAsset("/assets/njambo/tickets/ticket-bronze-64.webp");
   return null;
 }
@@ -45,12 +45,12 @@ export function costIcon(cost: MiniGameCost): string | null {
 export function miniGameError(cause: unknown): string {
   const reason = cause instanceof Error ? cause.message : String(cause ?? "");
   if (/INSUFFICIENT_TICKETS/.test(reason)) return "Il te faut un ticket Bronze pour gratter.";
-  if (/INSUFFICIENT_CAURIS/.test(reason)) return "Pas assez de cauris pour cette partie.";
+  if (/INSUFFICIENT_CAURIS/.test(reason)) return "Pas assez de Koris pour cette partie.";
   if (/INSUFFICIENT_NKAP/.test(reason)) return "Pas assez de Nkap pour cette partie.";
   if (/MINIGAME_DAILY_LIMIT/.test(reason)) return "Tu as joué toutes tes parties du jour. Reviens demain !";
   if (/SPENDING_BLOCKED/.test(reason)) return "Les dépenses sont bloquées sur ton compte.";
   if (/SESSION_IN_PROGRESS/.test(reason)) return "Termine d’abord ta partie de Plus haut ou plus bas.";
-  if (/NO_SPIN_AVAILABLE/.test(reason)) return "Plus de lancer offert : tourne avec tes cauris.";
+  if (/NO_SPIN_AVAILABLE/.test(reason)) return "Plus de lancer offert : tourne avec tes Koris.";
   if (/NO_ACTIVE_SESSION/.test(reason)) return "Cette partie est déjà terminée. Relance-en une nouvelle.";
   if (/AUTH_REQUIRED/.test(reason)) return "Connecte-toi pour jouer.";
   if (/Failed to fetch|NetworkError|Load failed|network/i.test(reason)) return "Pas de connexion au serveur. Vérifie ton réseau et réessaie.";

@@ -16,3 +16,4 @@ export * from "./cardFaces";
 export * from "./audioCatalog";
 export * from "./tableExperience";
 export * from "./shopConfig";
+export * from "./economyPricing";

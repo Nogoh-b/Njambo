@@ -420,7 +420,7 @@ export function PowerCardEditor({ initial, isNew, published, revision, onClose, 
           {tab === "economy" && (
             <section className={styles.panel}>
               <div className={styles.grid2}>
-                {numberField("Prix en cauris", "costCauris")}
+                {numberField("Prix en Koris", "costCauris")}
                 {numberField("Prix en Nkap", "costNkap")}
                 <label className={styles.field}><span>Palier de livre</span><select value={def.boosterTier ?? ""} onChange={(e) => patchDef({ boosterTier: (e.target.value || undefined) as PowerCardDef["boosterTier"] })}><option value="">Selon la rareté</option>{POWER_BOOSTER_TIERS.map((key) => <option key={key} value={key}>{BOOSTER_TIER_LABELS[key]}</option>)}</select></label>
               </div>

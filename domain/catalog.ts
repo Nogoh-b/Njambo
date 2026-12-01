@@ -43,6 +43,12 @@ export interface OfferDefinition {
   ageRestrictedXaf?: boolean;
   /** Ruban court affiché sur la carte en boutique (ex. « Vedette », « Promo », « Nouveau »). */
   badge?: string;
+  /** Mode de calcul des prix : `manual` (défaut) ou `auto` (dérivé de `caurisReference` via les taux admin). */
+  pricingMode?: "manual" | "auto";
+  /** Référence en Cauris utilisée quand `pricingMode === "auto"` (ex. pack de cauris sans prix cauris). */
+  caurisReference?: number;
+  /** Surcharges manuelles par code devise fiat (ex. `{ EUR: 1.99, USD: 2.49 }`). */
+  fiatOverrides?: Record<string, number>;
 }
 
 export interface StoredPack {
@@ -248,13 +254,15 @@ export interface BoosterDefinition {
 const fixed = (type: Reward["type"], amount: number): Reward => ({ type, amount } as Reward);
 
 export const DEFAULT_OFFERS: OfferDefinition[] = [
-  ...[[500, 50], [1_000, 110], [2_500, 300], [5_000, 650]].map(([xaf, cauris]) => ({
+  ...[[500, 50, 50], [1_000, 110, 100], [2_500, 300, 250], [5_000, 650, 500]].map(([xaf, cauris, refCauris]) => ({
     id: `cauris_${cauris}`,
     type: "cauris_pack" as const,
-    title: `${cauris} cauris`,
-    description: "Recharge premium simulée",
+    title: `${cauris} Koris`,
+    description: "Recharge premium de Koris",
     prices: [{ currency: "xaf" as const, amount: xaf }],
     rewards: [fixed("cauris", cauris)],
+    pricingMode: "auto" as const,
+    caurisReference: refCauris,
     published: true,
     revision: 1,
     ageRestrictedXaf: true,
@@ -263,7 +271,7 @@ export const DEFAULT_OFFERS: OfferDefinition[] = [
     id: `nkap_${nkap}`,
     type: "nkap_conversion" as const,
     title: `${nkap.toLocaleString("fr-FR")} Nkap`,
-    description: "Conversion définitive de cauris en Nkap",
+    description: "Conversion définitive de Koris en Nkap",
     prices: [{ currency: "cauris" as const, amount: cauris }],
     rewards: [fixed("nkap", nkap)],
     published: true,
@@ -289,30 +297,36 @@ export const DEFAULT_OFFERS: OfferDefinition[] = [
     published: true,
     revision: 1,
   })),
-  ...[["normal", 200], ["rare", 600], ["exceptionnel", 1_500]].map(([boosterId, xaf]) => ({
+  ...[["normal", 200, 20], ["rare", 600, 60], ["exceptionnel", 1_500, 150]].map(([boosterId, xaf, refCauris]) => ({
     id: `booster_${boosterId}_xaf`, type: "element_pack" as const,
     title: `Livre ${boosterId === "exceptionnel" ? "Exceptionnel" : boosterId === "rare" ? "Rare" : "Normal"}`,
-    description: "Livre à neuf cartes cachées — paiement simulé",
+    description: "Livre à neuf cartes cachées",
     prices: [{ currency: "xaf" as const, amount: Number(xaf) }],
     rewards: [{ type: "booster_book" as const, boosterId: String(boosterId), amount: 1 }],
+    pricingMode: "auto" as const,
+    caurisReference: Number(refCauris),
     published: true, revision: 1, ageRestrictedXaf: true,
   })),
   {
     id: "daily_grid_slot_xaf", type: "element_pack", title: "Case de la grille quotidienne",
-    description: "Une case, résultat privé déterministe — paiement simulé",
-    prices: [{ currency: "xaf", amount: 150 }], rewards: [], published: true, revision: 1, ageRestrictedXaf: true,
+    description: "Une case, résultat privé déterministe",
+    prices: [{ currency: "xaf", amount: 150 }], rewards: [],
+    pricingMode: "auto", caurisReference: 15,
+    published: true, revision: 1, ageRestrictedXaf: true,
   },
   {
     id: "pack_quartier", type: "element_pack", title: "Pack Quartier", description: "Les probabilités sont figées dans la commande.",
     prices: [{ currency: "xaf", amount: 500 }], rewards: [{ type: "booster_book", boosterId: "normal", amount: 1 }],
+    pricingMode: "auto", caurisReference: 50,
     rewardGroups: [
       [{ value: { type: "cauris", amount: 10 }, weight: 50 }, { value: { type: "cauris", amount: 20 }, weight: 50 }],
       [{ value: { type: "nkap", amount: 500 }, weight: 50 }, { value: { type: "nkap", amount: 1_000 }, weight: 50 }],
     ], published: true, revision: 1, ageRestrictedXaf: true,
   },
   {
-    id: "pack_mboa", type: "element_pack", title: "Pack Mboa", description: "Livre Rare, cauris, Nkap et énergie 1 h.",
+    id: "pack_mboa", type: "element_pack", title: "Pack Mboa", description: "Livre Rare, Koris, Nkap et énergie 1 h.",
     prices: [{ currency: "xaf", amount: 1_500 }], rewards: [{ type: "booster_book", boosterId: "rare", amount: 1 }, { type: "energy_pass", durationMinutes: 60 }],
+    pricingMode: "auto", caurisReference: 150,
     rewardGroups: [
       [{ value: { type: "cauris", amount: 40 }, weight: 34 }, { value: { type: "cauris", amount: 60 }, weight: 33 }, { value: { type: "cauris", amount: 80 }, weight: 33 }],
       [{ value: { type: "nkap", amount: 1_500 }, weight: 34 }, { value: { type: "nkap", amount: 2_500 }, weight: 33 }, { value: { type: "nkap", amount: 4_000 }, weight: 33 }],
@@ -321,6 +335,7 @@ export const DEFAULT_OFFERS: OfferDefinition[] = [
   {
     id: "pack_chefferie", type: "element_pack", title: "Pack Chefferie", description: "Livre Exceptionnel, ressources, énergie 2 h et ticket Or.",
     prices: [{ currency: "xaf", amount: 5_000 }],
+    pricingMode: "auto", caurisReference: 500,
     rewards: [{ type: "booster_book", boosterId: "exceptionnel", amount: 1 }, { type: "energy_pass", durationMinutes: 120 }, { type: "ticket", tier: "or", amount: 1 }],
     rewardGroups: [
       [{ value: { type: "cauris", amount: 180 }, weight: 34 }, { value: { type: "cauris", amount: 220 }, weight: 33 }, { value: { type: "cauris", amount: 260 }, weight: 33 }],

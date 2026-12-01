@@ -319,6 +319,8 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /server_secrets/{secretId} { allow read, write: if false; }
+    match /bisopay_webhook_events/{eventId} { allow read, write: if false; }
     match /command_receipts/{receiptId} { allow read, write: if false; }
     match /{document=**} { allow read, write: if false; }
   }

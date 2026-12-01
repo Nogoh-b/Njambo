@@ -202,7 +202,7 @@ export function validateEventVersion(event: EventVersion): EventValidationIssue[
   if (event.revive.enabled) {
     if (!isInt(event.revive.maxPerRun, 1, 10)) push("revive.maxPerRun", "Rachats : entre 1 et 10.");
     if (event.revive.pricesCauris.length === 0) push("revive.pricesCauris", "Au moins un prix.");
-    event.revive.pricesCauris.forEach((price, index) => { if (!isInt(price, 1, 10_000)) push(`revive.pricesCauris.${index}`, "Prix entier en cauris (1 à 10 000)."); });
+    event.revive.pricesCauris.forEach((price, index) => { if (!isInt(price, 1, 10_000)) push(`revive.pricesCauris.${index}`, "Prix entier en Koris (1 à 10 000)."); });
     if (!isInt(event.revive.windowMinutes, 1, 1_440)) push("revive.windowMinutes", "Délai : 1 à 1 440 minutes.");
   }
 

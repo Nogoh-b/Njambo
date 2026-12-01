@@ -13,14 +13,14 @@ export const TICKET_ART: Record<"bronze" | "argent" | "or", string> = {
 export function rewardVisual(reward: Reward): { src: string; label: string } {
   if (reward.type === "nkap") {
     return {
-      src: sysAsset("/assets/njambo/economy/nkap-stack-64.webp"),
+      src: sysAsset("/assets/njambo/economy/nkap-64.webp"),
       label: `${reward.amount.toLocaleString("fr-FR")} Nkap`,
     };
   }
   if (reward.type === "cauris") {
     return {
-      src: sysAsset("/assets/njambo/economy/cauris-pouch-64.webp"),
-      label: `${reward.amount} cauris`,
+      src: sysAsset("/assets/njambo/economy/cauri-64.webp"),
+      label: `${reward.amount} Koris`,
     };
   }
   if (reward.type === "booster_book") {

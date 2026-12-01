@@ -68,8 +68,8 @@ export function WheelGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePro
     : last
       ? `La roue s’arrête sur ${rewardLabel(last)} !`
       : spins > 0
-        ? `Tu as ${spins} lancer${spins > 1 ? "s" : ""} offert${spins > 1 ? "s" : ""} · sinon ${WHEEL_SPIN_CAURIS} cauris le tour`
-        : `${WHEEL_SPIN_CAURIS} cauris le tour · 1 lancer offert tous les 7 jours de connexion`;
+        ? `Tu as ${spins} lancer${spins > 1 ? "s" : ""} offert${spins > 1 ? "s" : ""} · sinon ${WHEEL_SPIN_CAURIS} Koris le tour`
+        : `${WHEEL_SPIN_CAURIS} Koris le tour · 1 lancer offert tous les 7 jours de connexion`;
 
   return (
     <GameStage
@@ -80,7 +80,7 @@ export function WheelGame({ mg, onReward, onError, onAuth, onOdds }: MiniGamePro
         <div className={styles.wheelActions}>
           <PlayButton game={game} free={spins} guest={mg.guest} busy={busy} label="LANCER OFFERT" onClick={() => void spin("loyalty")} />
           <button data-nj-skin="none" type="button" className={styles.wheelPaid} disabled={busy || Boolean(blocked)} onClick={() => void spin("paid")}>
-            <strong>ou {WHEEL_SPIN_CAURIS} cauris</strong>
+            <strong>ou {WHEEL_SPIN_CAURIS} Koris</strong>
             <small>{blocked ?? "le tour"}</small>
           </button>
         </div>

@@ -3,7 +3,9 @@ import type { PowerCardId } from "@/types/game";
 import {
   formatEnergyDuration,
   isStoredPackOffer,
+  quoteFiatFromXaf,
   type BoosterDefinition,
+  type EconomyPricingConfig,
   type OfferDefinition,
   type Reward,
   type TicketTier,
@@ -20,7 +22,7 @@ export const BOOSTER_RARITY_LABELS: Record<string, string> = {
 export const OFFER_KIND_LABELS: Record<OfferDefinition["type"], string> = {
   power_card: "Carte Pouvoir",
   cosmetic: "Cosmétique",
-  cauris_pack: "Cauris",
+  cauris_pack: "Koris",
   nkap_conversion: "Nkap",
   energy_pass: "Énergie",
   ticket: "Ticket Ter",
@@ -93,7 +95,7 @@ export function offerArt(offer: Pick<OfferDefinition, "id" | "type">, size: 64 |
 
 export function rewardLabel(reward: Reward): string {
   if (reward.type === "nkap") return `${reward.amount.toLocaleString("fr-FR")} Nkap`;
-  if (reward.type === "cauris") return `${reward.amount.toLocaleString("fr-FR")} cauris`;
+  if (reward.type === "cauris") return `${reward.amount.toLocaleString("fr-FR")} Koris`;
   if (reward.type === "ticket") {
     const tierLabel = TICKET_TIERS_META[reward.tier]?.shortLabel ?? reward.tier;
     return `${reward.amount} ticket${reward.amount > 1 ? "s" : ""} ${tierLabel}`;
@@ -109,8 +111,8 @@ export function rewardLabel(reward: Reward): string {
 }
 
 export function rewardIconSrc(reward: Reward): string {
-  if (reward.type === "nkap") return sysAsset("/assets/njambo/economy/nkap-stack-64.webp");
-  if (reward.type === "cauris") return sysAsset("/assets/njambo/economy/cauris-pouch-64.webp");
+  if (reward.type === "nkap") return sysAsset("/assets/njambo/economy/nkap-64.webp");
+  if (reward.type === "cauris") return sysAsset("/assets/njambo/economy/cauri-64.webp");
   if (reward.type === "ticket") return TICKET_TIERS_META[reward.tier]?.art64 ?? TICKET_TIERS_META.bronze.art64;
   if (reward.type === "energy_pass") return sysAsset("/assets/njambo/economy/energy-flask-64.webp");
   if (reward.type === "booster_book") return boosterBookArt(reward.boosterId, 128);
@@ -174,6 +176,21 @@ export function offerDeliverySummary(offer: OfferDefinition): {
 }
 
 export function priceLabel(price: OfferDefinition["prices"][number]): string {
-  const unit = price.currency === "xaf" ? "XAF" : price.currency === "nkap" ? "Nkap" : "cauris";
+  const unit = price.currency === "xaf" ? "XAF" : price.currency === "nkap" ? "Nkap" : "Koris";
   return `${price.amount.toLocaleString("fr-FR")} ${unit}`;
+}
+
+/** Formate un prix boutique dans la devise choisie par le joueur (avec conversion multi-devises pour le fiat). */
+export function formatShopPrice(
+  price: OfferDefinition["prices"][number],
+  economyPricing: EconomyPricingConfig,
+  displayCurrency: string,
+  fiatOverrides?: Record<string, number>,
+): string {
+  if (price.currency !== "xaf") return priceLabel(price);
+  const code = displayCurrency.trim().toUpperCase();
+  const quote = quoteFiatFromXaf(price.amount, code, economyPricing, {
+    overrideAmount: fiatOverrides?.[code],
+  });
+  return quote.formatted;
 }

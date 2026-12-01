@@ -193,8 +193,8 @@ export function EventOutcomeOverlay({ outcome, event, tone, onClose, onContinue,
             <button type="button" data-nj-skin="none" className={styles.reviveBtn} disabled={revive.busy} onClick={revive.onRevive}>
               <span className={styles.reviveGem} aria-hidden="true">♦</span>
               <span>
-                <strong>{revive.busy ? "Rachat…" : `Continuer · ${revive.price} cauris`}</strong>
-                <small>{revive.affordable ? `Une vie rendue · encore ${revive.clock}` : `Pas assez de cauris · encore ${revive.clock}`}</small>
+                <strong>{revive.busy ? "Rachat…" : `Continuer · ${revive.price} Koris`}</strong>
+                <small>{revive.affordable ? `Une vie rendue · encore ${revive.clock}` : `Pas assez de Koris · encore ${revive.clock}`}</small>
               </span>
             </button>
             <span className={styles.reviveNote}>{revive.remaining} rachat{revive.remaining > 1 ? "s" : ""} possible{revive.remaining > 1 ? "s" : ""} sur ce parcours</span>

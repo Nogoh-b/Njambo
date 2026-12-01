@@ -7,6 +7,7 @@ import { settleEventRankingsImpl } from "../../functions/src/eventLeaderboardCom
 import { sendDueCampaignsImpl } from "../../functions/src/campaignCommands";
 import { settleEventChallengesImpl } from "../../functions/src/challengeCommands";
 import { autoPlayExpiredMatchesImpl } from "../../functions/src/matchTimeouts";
+import { reconcilePendingBisoPayOrdersImpl } from "../../functions/src/paymentCommands";
 
 function watchCancelledMatches() {
   db.collection("matches")
@@ -63,5 +64,14 @@ export function startJobs() {
   });
   cron.schedule("*/15 * * * *", () => {
     notifyFullEnergyImpl().catch((error) => console.error("notifyFullEnergyImpl failed", error));
+  });
+  // Réconciliation BisoPay : rattrape les paiements en cours dont le webhook aurait été manqué.
+  let bisopayReconciling = false;
+  cron.schedule("*/2 * * * *", () => {
+    if (bisopayReconciling) return;
+    bisopayReconciling = true;
+    reconcilePendingBisoPayOrdersImpl()
+      .catch((error) => console.error("reconcilePendingBisoPayOrdersImpl failed", error))
+      .finally(() => { bisopayReconciling = false; });
   });
 }

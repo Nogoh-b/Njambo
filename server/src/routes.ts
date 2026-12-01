@@ -7,6 +7,16 @@ import {
   saveShopConfigHandler,
   saveShopOfferHandler,
 } from "../../functions/src/shopAdminCommands";
+import {
+  checkPaymentOrderHandler,
+  getEconomyPricingAdminHandler,
+  getPaymentMethodsHandler,
+  listPaymentOrdersAdminHandler,
+  reconcilePaymentOrderAdminHandler,
+  saveBisoPayConfigHandler,
+  saveEconomyPricingHandler,
+  testBisoPayConnectionHandler,
+} from "../../functions/src/paymentCommands";
 import { claimAcademyRewardHandler, saveAcademyRewardsHandler } from "../../functions/src/academyCommands";
 import { saveAudioConfigHandler } from "../../functions/src/audioCommands";
 import { deletePowerPackHandler, savePowerPackHandler } from "../../functions/src/powerPackCommands";
@@ -153,6 +163,14 @@ export const commands: Record<string, Handler> = {
   saveShopOffer: saveShopOfferHandler,
   deleteShopOffer: deleteShopOfferHandler,
   saveShopConfig: saveShopConfigHandler,
+  getEconomyPricingAdmin: getEconomyPricingAdminHandler,
+  saveEconomyPricing: saveEconomyPricingHandler,
+  saveBisoPayConfig: saveBisoPayConfigHandler,
+  testBisoPayConnection: testBisoPayConnectionHandler,
+  listPaymentOrdersAdmin: listPaymentOrdersAdminHandler,
+  reconcilePaymentOrderAdmin: reconcilePaymentOrderAdminHandler,
+  getPaymentMethods: getPaymentMethodsHandler,
+  checkPaymentOrder: checkPaymentOrderHandler,
   saveAcademyRewards: saveAcademyRewardsHandler,
   saveAudioConfig: saveAudioConfigHandler,
   // Assistant IA de la console admin (serveur seulement : clés des fournisseurs dans server/.env)

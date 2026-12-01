@@ -66,7 +66,7 @@ export function validateAcademyRewards(raw: unknown): string | null {
     if (!Array.isArray(list)) return `Chapitre ${chapter} : liste absente.`;
     if (list.length > ACADEMY_REWARD_LIMITS.perChapter) return `Chapitre ${chapter} : ${ACADEMY_REWARD_LIMITS.perChapter} récompenses au plus.`;
     if (list.some((reward) => readReward(reward) === null)) {
-      return `Chapitre ${chapter} : Nkap (1 à ${ACADEMY_REWARD_LIMITS.nkap}), Cauris (1 à ${ACADEMY_REWARD_LIMITS.cauris}) ou carte Pouvoir seulement.`;
+      return `Chapitre ${chapter} : Nkap (1 à ${ACADEMY_REWARD_LIMITS.nkap}), Koris (1 à ${ACADEMY_REWARD_LIMITS.cauris}) ou carte Pouvoir seulement.`;
     }
   }
   return null;

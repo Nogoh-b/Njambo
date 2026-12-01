@@ -157,13 +157,13 @@ export function validateShopOffer(raw: unknown): string | null {
     }
   }
   if (!Array.isArray(source.prices) || source.prices.length === 0 || source.prices.length > SHOP_LIMITS.maxPricesPerOffer) {
-    return "Définis au moins 1 prix (Cauris, Nkap ou XAF).";
+    return "Définis au moins 1 prix (Koris, Nkap ou XAF).";
   }
   const seenCurrencies = new Set<string>();
   for (const p of source.prices) {
     if (!p || typeof p !== "object" || Array.isArray(p)) return "Prix invalide.";
     const price = p as Record<string, unknown>;
-    if (!isShopCurrency(price.currency)) return "Devise inconnue (cauris, nkap ou xaf).";
+    if (!isShopCurrency(price.currency)) return "Devise inconnue (Koris, Nkap ou XAF).";
     if (seenCurrencies.has(price.currency)) return `Devise « ${price.currency} » en double.`;
     seenCurrencies.add(price.currency);
     if (!isIntIn(price.amount, SHOP_LIMITS.minAmount, SHOP_LIMITS.maxAmount)) {
@@ -193,6 +193,25 @@ export function validateShopOffer(raw: unknown): string | null {
     const cosmeticReward = source.rewards.find((r) => r && typeof r === "object" && (r as Record<string, unknown>).type === "cosmetic");
     if (!cosmeticReward) return "Une offre Cosmétique doit inclure un Cosmétique en récompense.";
   }
+  if (source.pricingMode !== undefined && source.pricingMode !== "manual" && source.pricingMode !== "auto") {
+    return "Mode de tarification invalide (manual ou auto).";
+  }
+  if (source.caurisReference !== undefined && source.caurisReference !== null) {
+    if (!isIntIn(source.caurisReference, 1, SHOP_LIMITS.maxAmount)) {
+      return "La référence en Koris doit être un entier positif.";
+    }
+  }
+  if (source.fiatOverrides !== undefined && source.fiatOverrides !== null) {
+    if (typeof source.fiatOverrides !== "object" || Array.isArray(source.fiatOverrides)) {
+      return "Surcharges de devises invalides.";
+    }
+    for (const [code, val] of Object.entries(source.fiatOverrides as Record<string, unknown>)) {
+      if (!/^[A-Z]{3,5}$/.test(code)) return `Code devise invalide dans les surcharges : « ${code} ».`;
+      if (typeof val !== "number" || !Number.isFinite(val) || val <= 0 || val > SHOP_LIMITS.maxAmount) {
+        return `Montant de surcharge invalide pour ${code}.`;
+      }
+    }
+  }
   return null;
 }
 
@@ -217,6 +236,24 @@ export function normalizeShopOffer(raw: OfferDefinition, prevRevision = 0): Offe
     ...(hasXaf ? { ageRestrictedXaf: raw.ageRestrictedXaf !== false } : {}),
   };
   if (raw.badge && raw.badge.trim()) normalized.badge = raw.badge.trim();
+  if (raw.pricingMode === "auto") {
+    normalized.pricingMode = "auto";
+    if (typeof raw.caurisReference === "number" && Number.isFinite(raw.caurisReference) && raw.caurisReference > 0) {
+      normalized.caurisReference = Math.max(1, Math.round(raw.caurisReference));
+    }
+  } else if (raw.pricingMode === "manual") {
+    normalized.pricingMode = "manual";
+  }
+  if (raw.fiatOverrides && typeof raw.fiatOverrides === "object") {
+    const cleanOverrides: Record<string, number> = {};
+    for (const [code, val] of Object.entries(raw.fiatOverrides)) {
+      const upper = code.trim().toUpperCase();
+      if (/^[A-Z]{3,5}$/.test(upper) && typeof val === "number" && Number.isFinite(val) && val > 0) {
+        cleanOverrides[upper] = Math.round(val * 100) / 100;
+      }
+    }
+    if (Object.keys(cleanOverrides).length > 0) normalized.fiatOverrides = cleanOverrides;
+  }
   if (raw.randomRewards?.length) normalized.randomRewards = raw.randomRewards;
   if (raw.rewardGroups?.length) normalized.rewardGroups = raw.rewardGroups;
   if (typeof raw.startsAt === "number" && Number.isFinite(raw.startsAt)) normalized.startsAt = raw.startsAt;

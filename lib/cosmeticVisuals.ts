@@ -167,7 +167,7 @@ export function buildAllImportableCosmetics(): CosmeticDefinition[] {
       id: slugToId("pack_sys", pack.id),
       type: "system_pack",
       name: `Système · ${pack.name}`.slice(0, 40),
-      description: (pack.description || "Style visuel de tes pièces, cauris, livres et rangs.").slice(0, 160),
+      description: (pack.description || "Style visuel de tes pièces, Koris, livres et rangs.").slice(0, 160),
       imageUrl: assetPackUrl("/assets/njambo/economy/pack-chefferie-256.webp", pack.id, "system"),
       rarity: "rare",
       published: true,

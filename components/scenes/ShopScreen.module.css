@@ -80,6 +80,37 @@
   box-shadow: 0 3px 0 #055748;
 }
 
+.currencySelect {
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(255, 207, 64, 0.45);
+  background: rgba(12, 18, 16, 0.9);
+  color: #ffe394;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.currencySelect:focus {
+  outline: 2px solid rgba(255, 207, 64, 0.5);
+  border-color: #ffcf40;
+}
+
+.currencyInline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  line-height: 1;
+}
+
+.currencyInline img {
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+
 .walletPill {
   height: 34px;
   padding: 0 10px 0 7px;

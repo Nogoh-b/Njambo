@@ -157,7 +157,7 @@ export function tamtamMaxLevelFor(elapsedMs: number): number {
 export const MINI_GAMES: MiniGameDef[] = [
   { id: "wheel", title: "Roue des retrouvailles", tagline: "Tourne la roue : jusqu'au Livre Normal", kind: "instant", tone: "pink", cost: { type: "cauris", amount: WHEEL_SPIN_CAURIS }, freePerDay: 0, maxPerDay: 15, rewards: WHEEL_REWARDS },
   { id: "scratch", title: "Ticket à gratter", tagline: "Gratte 6 cases : 3 pareilles, c'est gagné", kind: "instant", tone: "gold", cost: { type: "ticket", tier: "bronze", amount: 1 }, freePerDay: 1, maxPerDay: 30, rewards: SCRATCH_REWARDS },
-  { id: "cauris", title: "Lancer de cauris", tagline: "Lance 6 cauris et lis ta chance", kind: "instant", tone: "teal", cost: { type: "cauris", amount: 3 }, freePerDay: 1, maxPerDay: 30 },
+  { id: "cauris", title: "Lancer de Koris", tagline: "Lance 6 Koris et lis ta chance", kind: "instant", tone: "teal", cost: { type: "cauris", amount: 3 }, freePerDay: 1, maxPerDay: 30 },
   { id: "dice", title: "Les dés du quartier", tagline: "Deux dés, un double paie double", kind: "instant", tone: "pink", cost: { type: "nkap", amount: 100 }, freePerDay: 1, maxPerDay: 40 },
   { id: "hilo", title: "Plus haut ou plus bas", tagline: "Devine la carte suivante, jusqu'à ×5", kind: "hilo", tone: "cobalt", cost: { type: "nkap", amount: HILO_STAKE }, freePerDay: 0, maxPerDay: 40 },
   { id: "pick", title: "Tire ta carte", tagline: "3 cartes cachées, une seule pour toi", kind: "instant", tone: "gold", cost: { type: "cauris", amount: 10 }, freePerDay: 0, maxPerDay: 20, rewards: PICK_REWARDS },
@@ -412,7 +412,7 @@ export function pliRound(roll: Roll = Math.random): PliRound {
 export function miniGameOdds(id: MiniGameId): Array<{ label: string; weight: number }> {
   const label = (reward: Reward) =>
     reward.type === "nkap" ? `${reward.amount} Nkap`
-      : reward.type === "cauris" ? `${reward.amount} cauris`
+      : reward.type === "cauris" ? `${reward.amount} Koris`
       : reward.type === "ticket" ? "Ticket Bronze"
       : reward.type === "energy_pass" ? "Pass Énergie 1 h"
       : reward.type === "booster_book" ? "Livre Normal"

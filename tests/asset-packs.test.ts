@@ -90,13 +90,13 @@ describe("packs d'assets système", () => {
     const url = "https://example.com/uploads/system-packs/123456789abcdef123456789/abcdef123456789abcdef123";
     const id = "system-personnalise";
     setSystemPacks(readImportedSystemPacks({ packs: [{ id, name: "Personnalisé", assets: {
-      "economy/nkap-stack": url, "books/book-normal": "javascript:alert(1)",
+      "economy/nkap": url, "books/book-normal": "javascript:alert(1)",
     } }] }));
     expect(readAssetPacks({ pack: id, uiPack: id, powerPack: id })).toEqual({ system: id, interface: "classique", powers: "classique" });
-    expect(assetPackUrl("/assets/njambo/economy/nkap-stack.webp", id)).toBe(`${url}.webp`);
+    expect(assetPackUrl("/assets/njambo/economy/nkap.webp", id)).toBe(`${url}.webp`);
     expect(assetPackUrl("/assets/njambo/books/book-normal-64.webp", id)).toBe("/assets/njambo/books/book-normal-64.webp");
     setAssetPacks({ system: id, interface: "wax" });
-    expect(sysAsset("/assets/njambo/economy/nkap-stack-64.webp")).toBe(`${url}-128.webp`);
+    expect(sysAsset("/assets/njambo/economy/nkap-64.webp")).toBe(`${url}-128.webp`);
     expect(sceneManifest("wallet").critical.map((item) => item.url)).toContain(`${url}-128.webp`);
     expect(sysAsset("/assets/njambo/ui/icons/home-64.webp")).toContain("/packs/wax/");
   });

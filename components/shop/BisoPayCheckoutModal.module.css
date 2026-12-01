@@ -1,0 +1,348 @@
+.wrap {
+  display: grid;
+  gap: 11px;
+  color: #fff6df;
+}
+
+.bannerSandbox {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(122, 184, 255, 0.14);
+  border: 1px solid rgba(122, 184, 255, 0.4);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #cfe4ff;
+}
+
+.bannerWarn {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(255, 123, 107, 0.16);
+  border: 1px solid rgba(255, 123, 107, 0.5);
+  font-size: 12px;
+  line-height: 1.45;
+  color: #ffd8d2;
+}
+
+.summaryCard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(242, 187, 69, 0.28);
+}
+
+.summaryTitle {
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.summarySub {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #c9b48f;
+}
+
+.summaryAmount {
+  text-align: right;
+}
+
+.summaryAmount strong {
+  display: block;
+  font-size: 20px;
+  color: #f2bb45;
+  font-variant-numeric: tabular-nums;
+}
+
+.summaryAmount small {
+  display: block;
+  font-size: 11.5px;
+  color: #c9b48f;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+}
+
+.field > span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #d7c3a1;
+}
+
+.input,
+.select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(242, 187, 69, 0.28);
+  background: rgba(12, 9, 6, 0.85);
+  color: #fff6df;
+  font: inherit;
+  font-size: 14px;
+}
+
+.input:focus,
+.select:focus {
+  outline: 2px solid rgba(242, 187, 69, 0.45);
+  border-color: #f2bb45;
+}
+
+.phoneRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.dialPill {
+  flex: none;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(242, 187, 69, 0.24);
+  background: rgba(242, 187, 69, 0.12);
+  color: #f2bb45;
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.methodsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.methodBtn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff6df;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.methodBtn:hover:not(:disabled) {
+  border-color: rgba(242, 187, 69, 0.65);
+}
+
+.methodBtnActive {
+  border-color: #f2bb45;
+  background: rgba(242, 187, 69, 0.16);
+}
+
+.methodBtn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.methodIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  object-fit: contain;
+  flex: none;
+}
+
+.methodIconFallback {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(242, 187, 69, 0.2);
+  color: #f2bb45;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.methodLabel {
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.methodMeta {
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: #c9b48f;
+}
+
+.sandboxPicker {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.sandboxPickerTitle {
+  font-size: 12px;
+  font-weight: 700;
+  color: #9ec8ff;
+}
+
+.testGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (max-width: 420px) {
+  .testGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.testCard {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(122, 184, 255, 0.26);
+  background: rgba(122, 184, 255, 0.07);
+  color: #e9f2ff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.testCard:hover {
+  border-color: rgba(242, 187, 69, 0.7);
+  background: rgba(242, 187, 69, 0.1);
+}
+
+.testCardActive {
+  border-color: #f2bb45;
+  background: rgba(242, 187, 69, 0.18);
+  box-shadow: 0 0 0 1px rgba(242, 187, 69, 0.35);
+}
+
+.testCardHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.testBadge {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.testTone_ok .testBadge {
+  background: rgba(58, 210, 134, 0.22);
+  color: #6df0aa;
+}
+
+.testTone_wait .testBadge {
+  background: rgba(122, 184, 255, 0.24);
+  color: #9ec8ff;
+}
+
+.testTone_fail .testBadge {
+  background: rgba(255, 118, 102, 0.22);
+  color: #ff9c90;
+}
+
+.testScenario {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fff6df;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.testNumber {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: #d7c3a1;
+  font-variant-numeric: tabular-nums;
+}
+
+.testCardActive .testNumber {
+  color: #f7cb59;
+  font-weight: 700;
+}
+
+.pendingBox {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(242, 187, 69, 0.1);
+  border: 1px solid rgba(242, 187, 69, 0.38);
+  display: grid;
+  gap: 10px;
+}
+
+.refCode {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.35);
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.actionsRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+
+.btnPrimary {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 11px;
+  background: linear-gradient(180deg, #f7cb59, #d9971d);
+  color: #241405;
+  font: inherit;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.btnPrimary:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.btnSecondary {
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff6df;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.feeNote {
+  font-size: 12px;
+  color: #c9b48f;
+  margin: 0;
+}
