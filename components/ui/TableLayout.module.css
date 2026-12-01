@@ -131,7 +131,7 @@
     0 24px 64px rgba(0, 0, 0, 0.68),
     0 0 54px rgba(29, 228, 190, 0.16);
   overflow: visible;
-  transition: border-color 320ms ease, box-shadow 380ms ease;
+  transition: border-color 320ms ease;
 }
 
 .surfaceFinal {
@@ -252,8 +252,12 @@
   pointer-events: none;
 }
 
-/* Mode GPU léger : coupe les filtres coûteux (backdrop-filter / drop-shadow) dans les sous-composants */
-.fastGpu :global(*) {
+/* Mode GPU léger : coupe les filtres coûteux sur les surfaces HUD ciblées (sans sélecteur universel *) */
+.fastGpu .statusBar,
+.fastGpu .menuButton,
+.fastGpu .turnStatus,
+.fastGpu .powerTray,
+.fastGpu :global([data-blur-layer]) {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }

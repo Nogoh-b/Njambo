@@ -65,6 +65,8 @@ interface PowerCardViewProps {
   showClassicOnPortrait?: boolean;
   /** Force l'ouverture du tiroir sur le mode `survol` (ex. aperçu admin). */
   revealHoverDrawer?: boolean;
+  /** Coupe le canvas de particules (idéal pour les micro-vignettes en pleine partie). */
+  disableParticles?: boolean;
 }
 
 export const PowerCardView = memo(function PowerCardView({
@@ -81,6 +83,7 @@ export const PowerCardView = memo(function PowerCardView({
   textLayoutOverride,
   showClassicOnPortrait = false,
   revealHoverDrawer = false,
+  disableParticles = false,
 }: PowerCardViewProps) {
   const pal = CATEGORY_MOTIF_PALETTE[card.category];
   const rar = RARITY_METAL_PALETTE[card.rarity];
@@ -99,7 +102,7 @@ export const PowerCardView = memo(function PowerCardView({
   const allowOnPortrait = onPortraitOverride ?? borderConfig.onPortrait;
   const isCustomBorder = activeBorder !== "classique";
   const showCustomFrame = isCustomBorder && (!portraitArtwork || allowOnPortrait);
-  const showParticles = showCustomFrame && !disabled && activeParticles !== "off";
+  const showParticles = showCustomFrame && !disabled && !disableParticles && activeParticles !== "off";
   const showOrbitBeam = showCustomFrame && powerBorderDefinition(activeBorder).hasOrbitBeam;
   const useCustomTextLayout = activeTextLayout !== "classique";
   const showExternalCaption = activeTextLayout === "externe" && !compact;

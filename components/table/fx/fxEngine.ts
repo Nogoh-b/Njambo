@@ -122,12 +122,23 @@ export interface FxEmber {
   life: number;
 }
 
+export interface FxCardRay {
+  x: number;
+  y: number;
+  angle: number;
+  dist: number;
+  len: number;
+  life: number;
+  color: string;
+}
+
 export class FxEngine {
   projectiles: FxProjectile[] = [];
   particles: FxParticle[] = [];
   shockwaves: FxShockwave[] = [];
   decals: FxDecal[] = [];
   embers: FxEmber[] = [];
+  cardRays: FxCardRay[] = [];
 
   private lite: boolean;
   private maxProjectiles: number;
@@ -178,7 +189,19 @@ export class FxEngine {
       this.particles.length === 0 &&
       this.shockwaves.length === 0 &&
       this.decals.length === 0 &&
-      this.embers.length === 0
+      this.embers.length === 0 &&
+      this.cardRays.length === 0
+    );
+  }
+
+  /** Vrai uniquement si seules les braises d'ambiance tournent (permet de cadencer à 30 fps). */
+  isAmbientOnly(): boolean {
+    return (
+      this.projectiles.length === 0 &&
+      this.particles.length === 0 &&
+      this.shockwaves.length === 0 &&
+      this.decals.length === 0 &&
+      this.cardRays.length === 0
     );
   }
 
@@ -188,6 +211,17 @@ export class FxEngine {
     this.shockwaves.length = 0;
     this.decals.length = 0;
     this.embers.length = 0;
+    this.cardRays.length = 0;
+  }
+
+  /** 4 rayons courts d'impact à l'atterrissage d'une carte sur un dépôt (remplace les <div> DOM). */
+  spawnCardBurst(x: number, y: number, color = "#f2bb45"): void {
+    if (this.lite) return;
+    const angles = [0.21, 1.82, 3.42, 5.03];
+    for (const angle of angles) {
+      if (this.cardRays.length >= 24) this.cardRays.shift();
+      this.cardRays.push({ x, y, angle, dist: 4, len: 18, life: 1, color });
+    }
   }
 
   /** Déclenche 3 ondes de tam-tam concentriques (chorégraphie signature It. 8). */
@@ -427,6 +461,13 @@ export class FxEngine {
       e.y += e.vy * frameFactor;
       e.life -= 0.0075 * frameFactor;
       if (e.life <= 0 || e.y < -8) this.embers.splice(i, 1);
+    }
+
+    for (let i = this.cardRays.length - 1; i >= 0; i -= 1) {
+      const ray = this.cardRays[i];
+      ray.life -= 0.042 * frameFactor;
+      ray.dist += 0.85 * frameFactor;
+      if (ray.life <= 0) this.cardRays.splice(i, 1);
     }
 
     return events;

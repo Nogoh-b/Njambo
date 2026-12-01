@@ -208,9 +208,33 @@ function fireReaction(ctx: ChoreoContext, run: MotifRun, instance: ReactionInsta
     case "glow": {
       const el = zoneElement(ctx, anchor.zone, ui);
       const glow = TONE_COLORS[reaction.tone ?? "teal"];
-      if (el) void el.animate([{ filter: "drop-shadow(0 0 0 transparent)" }, { filter: `drop-shadow(0 0 14px ${glow}) brightness(1.15)`, offset: 0.25 }, { filter: `drop-shadow(0 0 6px ${glow})`, offset: 0.5 }, { filter: `drop-shadow(0 0 14px ${glow}) brightness(1.15)`, offset: 0.75 }, { filter: "drop-shadow(0 0 0 transparent)" }], { duration: durationMs });
-      else overlay(ctx, "glow", { left: `${at.x - 80}px`, top: `${at.y - 40}px`, width: "160px", height: "80px", borderRadius: "50%", background: `radial-gradient(ellipse, ${glow}88, transparent 70%)` },
-        [{ opacity: 0 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], durationMs);
+      const rect = el?.getBoundingClientRect();
+      const cx = rect ? rect.left + rect.width / 2 : at.x;
+      const cy = rect ? rect.top + rect.height / 2 : at.y;
+      const w = rect ? Math.max(88, rect.width * 1.32) : 160;
+      const h = rect ? Math.max(64, rect.height * 1.24) : 80;
+      // Halo GPU dédié (transform + opacity) au lieu de `filter: drop-shadow` sur toute la zone.
+      overlay(
+        ctx,
+        "glow",
+        {
+          left: `${cx - w / 2}px`,
+          top: `${cy - h / 2}px`,
+          width: `${w}px`,
+          height: `${h}px`,
+          borderRadius: "50%",
+          background: `radial-gradient(ellipse, ${glow}88, ${glow}28 48%, transparent 72%)`,
+          willChange: "transform, opacity",
+        },
+        [
+          { opacity: 0, transform: "scale(0.86)" },
+          { opacity: 0.95, transform: "scale(1.06)", offset: 0.3 },
+          { opacity: 0.55, transform: "scale(0.98)", offset: 0.55 },
+          { opacity: 0.9, transform: "scale(1.08)", offset: 0.78 },
+          { opacity: 0, transform: "scale(1.14)" },
+        ],
+        durationMs,
+      );
       break;
     }
     case "crown": {
@@ -222,10 +246,10 @@ function fireReaction(ctx: ChoreoContext, run: MotifRun, instance: ReactionInsta
       const avatarUi = anchor.zone === "avatar" || anchor.zone === "timer" ? ui : motifPlayersUi(ctx, "self")[0] ?? null;
       const timer = avatarUi == null ? null : ctx.registry.timer(avatarUi);
       const rect = timer?.getRect();
-      void timer?.getElement?.()?.animate([{ transform: "scale(1)" }, { transform: "scale(1.16)", filter: `drop-shadow(0 0 12px ${color})` }, { transform: "scale(1)" }], { duration: durationMs, easing: "ease-in-out" });
+      void timer?.getElement?.()?.animate([{ transform: "scale(1)" }, { transform: "scale(1.14)" }, { transform: "scale(1)" }], { duration: durationMs, easing: "ease-in-out" });
       if (rect) {
         const size = Math.max(rect.width, rect.height);
-        overlay(ctx, "avatarPulse", { left: `${rect.left + rect.width / 2 - size / 2}px`, top: `${rect.top + rect.height / 2 - size / 2}px`, width: `${size}px`, height: `${size}px`, borderRadius: "50%", border: `3px solid ${color}` },
+        overlay(ctx, "avatarPulse", { left: `${rect.left + rect.width / 2 - size / 2}px`, top: `${rect.top + rect.height / 2 - size / 2}px`, width: `${size}px`, height: `${size}px`, borderRadius: "50%", border: `3px solid ${color}`, willChange: "transform, opacity" },
           [{ opacity: 0.9, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.9)" }], durationMs);
       }
       break;

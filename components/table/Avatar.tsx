@@ -254,7 +254,7 @@ export const Avatar = memo(function Avatar({
           boxShadow: active
             ? `0 6px 18px rgba(0, 0, 0, 0.56), 0 0 18px ${ringStroke}48`
             : "0 6px 14px rgba(0, 0, 0, 0.44)",
-          transition: "border-color 220ms ease, box-shadow 220ms ease",
+          transition: "border-color 220ms ease",
         }}
       >
         {avatarOrb}

@@ -13,6 +13,16 @@ export type PoseZone = "hand" | "deposit" | "deck" | "avatar" | "timer" | "pot" 
 /** Zone visée : son type, et le siège (index UI) pour les zones d'un joueur. */
 export interface ZoneRef { zone: PoseZone; ui?: number }
 
+/** Centre + échelle à l'écran en UNE seule lecture `getBoundingClientRect()`. */
+export function elementCenterAndScale(el: HTMLElement, angle = 0): { x: number; y: number; scale: number } {
+  const rect = el.getBoundingClientRect();
+  return {
+    x: rect.left + rect.width / 2,
+    y: rect.top + rect.height / 2,
+    scale: scaleFromBox(rect.width, el.offsetWidth, el.offsetHeight, angle),
+  };
+}
+
 /** Échelle à l'écran d'un élément tourné de `angle` (échelles des ancêtres comprises). */
 export function elementScale(el: HTMLElement, angle = 0): number {
   return scaleFromBox(el.getBoundingClientRect().width, el.offsetWidth, el.offsetHeight, angle);

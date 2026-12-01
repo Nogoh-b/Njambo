@@ -6,8 +6,9 @@ import { MotionCard } from "@/components/cards/MotionCard";
 import type { DealOrigin } from "@/components/cards/PlayCard";
 import { useRegisterZone, type HandHighlightStyle, type ZoneKey } from "@/components/table/zones/ZoneRegistry";
 import { angleFromDeckToHand, shortestAngleDelta } from "@/components/table/zones/deckAim";
-import { elementCenter, elementScale } from "@/components/table/zones/zonePose";
+import { elementCenterAndScale } from "@/components/table/zones/zonePose";
 import { fanPose, fanRestLift } from "@/engine/anim/v2/pose";
+import { triggerHaptic } from "@/lib/haptics";
 import type { MotionProps, PanInfo } from "motion/react";
 import type { Card } from "@/types/game";
 import styles from "./Fan.module.css";
@@ -19,7 +20,16 @@ import styles from "./Fan.module.css";
      carte) dans le repère pivoté du siège pour un vol 100% GPU sans lag.
    - Clé React stable (`card.id`) : aucun démontage/remontage de la main
      quand une carte est jouée.
-   - Glisser-déposer ou glisser vers le haut fluide sur mobile & desktop. */
+   - Glisser-déposer + flick par vélocité + redressement dynamique sous le doigt
+     + lancement du vol depuis le point exact de relâchement. */
+
+export interface CardReleasePoint {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface FanProps {
   cards: Card[];
   w: number;
@@ -38,7 +48,9 @@ interface FanProps {
   /** Départ de chaque carte de ce joueur après le mélange (ms, calendrier de la pioche). Prioritaire sur `dealStepMs`. */
   dealLaunchMs?: number[];
   legal: number[] | null;
-  onCardClick: (cardIdx: number) => void;
+  /** Index de carte focalisée au clavier (← / → sur desktop). */
+  focusedCardIdx?: number | null;
+  onCardClick: (cardIdx: number, release?: CardReleasePoint) => void;
   /** Vrai si les animations sont activées (drag + hover). */
   motionOn?: boolean;
   /** Rect de la zone de dépôt cible (viewport) pour le hit-test du drag. */
@@ -80,6 +92,7 @@ interface FanCardProps {
   selectable: boolean;
   playable: boolean;
   draggable: boolean;
+  focused: boolean;
   cardClassName?: string;
   rot: number;
   lift: number;
@@ -92,7 +105,7 @@ interface FanCardProps {
   dealDuration: number;
   dealOrigin: DealOrigin | null;
   onPick?: (cardIdx: number) => void;
-  onCardClick: (cardIdx: number) => void;
+  onCardClick: (cardIdx: number, release?: CardReleasePoint) => void;
   onDragActive?: (active: boolean) => void;
   getDropRect?: () => DOMRect | null;
 }
@@ -105,6 +118,7 @@ const FanCard = memo(function FanCard({
   selectable,
   playable,
   draggable,
+  focused,
   cardClassName,
   rot,
   lift,
@@ -133,9 +147,10 @@ const FanCard = memo(function FanCard({
       visibility: isHidden ? "hidden" : "visible",
       pointerEvents: isCollapsed ? "none" : undefined,
       transition: reflowTransition,
+      zIndex: focused ? 60 : undefined,
       ...(!faceUp ? { "--opp-idx": index } : {}),
     } as CSSProperties),
-    [faceUp, index, isCollapsed, isHidden, reflowTransition, shiftX, w],
+    [faceUp, focused, index, isCollapsed, isHidden, reflowTransition, shiftX, w],
   );
 
   const anim = useMemo<MotionProps | undefined>(() => {
@@ -143,23 +158,33 @@ const FanCard = memo(function FanCard({
       return {
         drag: true,
         dragSnapToOrigin: true,
-        dragElastic: 0.45,
+        dragElastic: 0.42,
         whileHover: { y: -w * 0.16, scale: 1.05 },
         whileTap: { scale: 1.04 },
-        whileDrag: { scale: 1.14, zIndex: 200 },
-        onDragStart: () => onDragActive?.(true),
+        // Redresse la carte vers 0° sous le doigt/curseur pendant le drag.
+        whileDrag: { scale: 1.14, rotate: -rot, zIndex: 200 },
+        onDragStart: () => {
+          onDragActive?.(true);
+          triggerHaptic("cardTap");
+        },
         onDragEnd: (_e: unknown, info: PanInfo) => {
           onDragActive?.(false);
           const r = getDropRect?.();
-          const swipedUp = info.offset.y < -62;
-          if (swipedUp || (r && pointInside(info.point, r))) {
-            onCardClick(index);
+          const swipedUp = info.offset.y < -60;
+          const flickedUp = info.velocity.y < -320 && info.offset.y < -22;
+          if (swipedUp || flickedUp || (r && pointInside(info.point, r))) {
+            onCardClick(index, {
+              x: info.point.x,
+              y: info.point.y,
+              width: w,
+              height: w * 1.45,
+            });
           }
         },
       };
     }
     return playable ? TAP_ONLY_ANIM : undefined;
-  }, [draggable, getDropRect, index, onCardClick, onDragActive, playable, w]);
+  }, [draggable, getDropRect, index, onCardClick, onDragActive, playable, rot, w]);
 
   return (
     <MotionCard
@@ -168,10 +193,10 @@ const FanCard = memo(function FanCard({
       card={card}
       hidden={!faceUp}
       w={w}
-      rot={rot}
-      lift={lift}
+      rot={focused ? 0 : rot}
+      lift={focused ? -w * 0.34 : lift}
       dim={dim}
-      glow={playable}
+      glow={playable || focused}
       onClick={selectable || playable ? handleTap : undefined}
       dealDelay={dealDelay}
       dealDuration={dealDuration}
@@ -207,6 +232,7 @@ export const Fan = memo(function Fan({
   dealOffsetMs = 0,
   dealLaunchMs,
   legal,
+  focusedCardIdx = null,
   onCardClick,
   motionOn = true,
   getDropRect,
@@ -222,7 +248,6 @@ export const Fan = memo(function Fan({
   const [dealOrigins, setDealOrigins] = useState<DealOrigin[] | null>(null);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectionRef = useRef<HandSelection | null>(null);
-  /* Modèles d'animation (phase G) : éventail qui se resserre / s'écarte, cartes assombries ou cachées un instant. */
   const [collapsed, setCollapsed] = useState<{ ids: Set<string>; ms: number }>(() => ({ ids: new Set(), ms: 0 }));
   const [room, setRoom] = useState<{ count: number; ms: number }>({ count: 0, ms: 0 });
   const [dimKeep, setDimKeep] = useState<Set<string> | null>(null);
@@ -235,9 +260,7 @@ export const Fan = memo(function Fan({
   const later = (ms: number, fn: () => void) => { motifTimers.current.push(setTimeout(fn, ms)); };
   const idsOf = (idxs: number[]) => idxs.map((i) => cardsRef.current[i]?.id).filter((id): id is string => !!id);
   useEffect(() => () => motifTimers.current.forEach(clearTimeout), []);
-  // Le nouvel état de la main remplace immédiatement l'écartement / le resserrement /
-  // le masquage provisoire (synchrone avant paint, y compris pour les IDs synthétiques
-  // `hidden-<uid>-0..n` des adversaires qui se réindexent à 0).
+
   const handKey = cards.map((card) => card.id).join(",");
   useLayoutEffect(() => {
     setRoom((current) => (current.count ? { count: 0, ms: 0 } : current));
@@ -249,12 +272,15 @@ export const Fan = memo(function Fan({
     const root = rootRef.current;
     if (!root) return null;
     const n = count ?? cardsRef.current.length;
-    const scale = elementScale(root, seatAngle);
-    // Disposition actuelle : une carte jouable est soulevée ; ailleurs, soulèvement au repos.
+    const { x, y, scale } = elementCenterAndScale(root, seatAngle);
     const current = n === cardsRef.current.length;
     const lift = (index: number, total: number) =>
       (current && faceUp && legal?.includes(index) ? -w * 0.24 : fanRestLift(index, total)) * scale;
-    return fanPose({ center: elementCenter(root), axis: seatAngle, cardWidth: w * scale, step: (w / 2) * scale, rotStep: 8, face: faceUp ? 0 : 180, lift }, cardIdx, n);
+    return fanPose(
+      { center: { x, y }, axis: seatAngle, cardWidth: w * scale, step: (w / 2) * scale, rotStep: 8, face: faceUp ? 0 : 180, lift },
+      cardIdx,
+      n,
+    );
   };
 
   const cardRect = useCallback((cardIdx: number): DOMRect | null => {
@@ -310,7 +336,6 @@ export const Fan = memo(function Fan({
       }
       const box = el.getBoundingClientRect();
       const rootBox = root.getBoundingClientRect();
-      // Échelle des ancêtres (sièges à 0°, 90°, 180° ou 270° : l'aire est conservée).
       const scale = Math.sqrt((rootBox.width * rootBox.height) / Math.max(1, root.offsetWidth * root.offsetHeight));
       const total = root.children.length + roomRef.current.count;
       return { x: box.left + box.width / 2, y: box.top + box.height / 2, width: el.offsetWidth * scale, rotate: seatAngle + (cardIdx - (total - 1) / 2) * 8 };
@@ -319,7 +344,6 @@ export const Fan = memo(function Fan({
       const ids = idsOf(cardIdxs);
       if (ids.length === 0) return;
       setCollapsed((current) => ({ ids: new Set([...current.ids, ...ids]), ms: durationMs }));
-      // Filet de sécurité si l'état de la main n'arrive jamais.
       later(6000, () =>
         setCollapsed((current) => {
           if (!ids.some((id) => current.ids.has(id))) return current;
@@ -367,12 +391,9 @@ export const Fan = memo(function Fan({
         );
       }
     },
-    // Animation V2 : même calcul que le rendu ci-dessous (écart de w/2, rotation de 8° par carte, soulèvement).
     poseOf: computePoseOf,
   });
 
-  /* Mesure exacte (avant le 1er paint de la donne) du vecteur pioche → chaque
-     carte, converti dans le repère local du siège pivoté par `seatAngle`. */
   useLayoutEffect(() => {
     if (!dealing || cards.length === 0) {
       setDealOrigins(null);
@@ -391,8 +412,6 @@ export const Fan = memo(function Fan({
     const sin = Math.sin(rad);
     const scale = Math.max(0.45, Math.min(1.05, deckRect.width / Math.max(24, w)));
     const rootRect = root.getBoundingClientRect();
-    // Orientation de la pioche quand elle vise cette main (repère du siège), ramenée au demi-tour
-    // le plus proche : la carte sort du paquet dans son axe, par le bord avant ou arrière.
     const aim = angleFromDeckToHand(
       { x: deckCx, y: deckCy },
       { x: rootRect.left + rootRect.width / 2, y: rootRect.top + rootRect.height / 2 },
@@ -416,8 +435,6 @@ export const Fan = memo(function Fan({
     setDealOrigins(origins);
   }, [dealing, cards.length, getDeckRect, seatAngle, w]);
 
-  // Aligne immédiatement l'éventail sur les cartes restantes dès qu'une carte
-  // quitte la main (pendant son vol), 100 % GPU via `translate` (zéro reflow `margin-left`).
   const visibleCount = cards.reduce((acc, card) => acc + (collapsed.ids.has(card.id) ? 0 : 1), 0);
   const totalSlots = visibleCount + room.count;
   const isReflowing = collapsed.ids.size > 0 || room.count > 0;
@@ -431,6 +448,7 @@ export const Fan = memo(function Fan({
         : styles.oppFanActive
       : styles.oppFanIdle
     : undefined;
+
   return (
     <div
       ref={rootRef}
@@ -446,6 +464,7 @@ export const Fan = memo(function Fan({
         const selectable = selection ? selection.filter(card, ci) : false;
         const playable = selection ? selectable : Boolean(faceUp && legal?.includes(ci));
         const draggable = !selection && playable && motionOn && !dealing;
+        const focused = faceUp && playable && focusedCardIdx === ci;
         const highlighted =
           highlight != null &&
           (highlight.cardIdx === ci || (highlight.cardIds?.includes(card.id) ?? false));
@@ -477,6 +496,7 @@ export const Fan = memo(function Fan({
             selectable={selectable}
             playable={playable}
             draggable={draggable}
+            focused={focused}
             cardClassName={cardClassName}
             rot={(slotIdx - c) * 8}
             lift={playable ? -w * 0.24 : Math.pow(Math.abs(slotIdx - c), 1.5) * 4}

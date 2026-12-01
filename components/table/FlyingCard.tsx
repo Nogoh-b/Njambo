@@ -1,16 +1,16 @@
 "use client";
 
-import { memo, type CSSProperties } from "react";
-import { motion } from "motion/react";
+import { memo, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { GAME_CONFIG } from "@/config/gameConfig";
 import { T } from "@/config/theme";
 import { PlayCard } from "@/components/cards/PlayCard";
 import type { Flight } from "@/types/game";
 
 /* ═══════════════ FILE: components/table/FlyingCard.tsx ═══════════════
-   Vol main → dépôt 100% composité GPU (transform uniquement, zéro blur/reflow).
-   - Joueur local : la carte quitte son emplacement face visible et glisse en arc
-     fluide vers son dépôt.
+   Vol main → dépôt 100 % Web Animations API sur le thread compositeur GPU
+   (zéro Framer Motion, transform uniquement, zéro blur/reflow).
+   - Joueur local : la carte quitte son emplacement (ou son point de relâchement
+     au drag) face visible et glisse en arc fluide vers son dépôt.
    - Adversaires / bots (Solo & Multijoueur) : la carte quitte l'éventail face
      cachée puis se retourne en 3D (rotateY) en plein vol pour se révéler juste
      avant d'atterrir sur le dépôt. */
@@ -21,7 +21,13 @@ interface FlyingCardProps {
   balanced?: boolean;
 }
 
+const FLIGHT_EASING = "cubic-bezier(0.22, 0.88, 0.28, 1)";
+const FLIP_EASING = "cubic-bezier(0.25, 0.85, 0.35, 1)";
+
 export const FlyingCard = memo(function FlyingCard({ f, effects = true, balanced = false }: FlyingCardProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const flipperRef = useRef<HTMLDivElement | null>(null);
+
   const dur = f.durationMs ?? GAME_CONFIG.anim.dropFlight;
   const w = f.w;
   const h = w * 1.45;
@@ -43,34 +49,71 @@ export const FlyingCard = memo(function FlyingCard({ f, effects = true, balanced
   const flipMidFlight = f.faceUp === undefined && !f.isYou && f.card.rank !== "?";
   const showFaceDirectly = f.faceUp ?? f.isYou;
 
-  const initial: Record<string, number> = effects
-    ? { x: 0, y: 0, rotate: startRot - 8, scale: startScale * 1.05 }
-    : { x: 0, y: 0, rotate: startRot, scale: startScale };
+  const initialTransform = effects
+    ? `translate3d(0px, 0px, 0) rotate(${startRot - 8}deg) scale(${(startScale * 1.04).toFixed(4)})`
+    : `translate3d(0px, 0px, 0) rotate(${startRot}deg) scale(${startScale.toFixed(4)})`;
 
-  const animate = effects
-    ? {
-        x: [0, dx * 0.52, dx],
-        y: [0, dy * 0.44 + arc, dy],
-        rotate: [startRot - 8, (startRot + f.dropRot) * 0.5, f.dropRot],
-        scale: [startScale * 1.04, 1.08, 1],
-      }
-    : {
-        x: [0, dx],
-        y: [0, dy],
-        rotate: [startRot, f.dropRot],
-        scale: [startScale, 1],
-      };
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof root.animate !== "function") return;
+
+    const keyframes: Keyframe[] = effects
+      ? [
+          {
+            offset: 0,
+            transform: `translate3d(0px, 0px, 0) rotate(${startRot - 8}deg) scale(${(startScale * 1.04).toFixed(4)})`,
+            easing: FLIGHT_EASING,
+          },
+          {
+            offset: 0.46,
+            transform: `translate3d(${(dx * 0.52).toFixed(2)}px, ${(dy * 0.44 + arc).toFixed(2)}px, 0) rotate(${((startRot + f.dropRot) * 0.5).toFixed(2)}deg) scale(1.08)`,
+            easing: FLIGHT_EASING,
+          },
+          {
+            offset: 1,
+            transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) rotate(${f.dropRot.toFixed(2)}deg) scale(1)`,
+          },
+        ]
+      : [
+          {
+            offset: 0,
+            transform: `translate3d(0px, 0px, 0) rotate(${startRot}deg) scale(${startScale.toFixed(4)})`,
+            easing: FLIGHT_EASING,
+          },
+          {
+            offset: 1,
+            transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) rotate(${f.dropRot.toFixed(2)}deg) scale(1)`,
+          },
+        ];
+
+    const moveAnim = root.animate(keyframes, {
+      duration: Math.max(40, dur),
+      fill: "forwards",
+    });
+
+    let flipAnim: Animation | null = null;
+    if (flipMidFlight && flipperRef.current && typeof flipperRef.current.animate === "function") {
+      flipAnim = flipperRef.current.animate(
+        [{ transform: "rotateY(0deg)" }, { transform: "rotateY(180deg)" }],
+        {
+          duration: Math.max(40, Math.round(dur * 0.62)),
+          delay: Math.round(dur * 0.14),
+          easing: FLIP_EASING,
+          fill: "forwards",
+        },
+      );
+    }
+
+    return () => {
+      moveAnim.cancel();
+      flipAnim?.cancel();
+    };
+  }, [arc, dur, dx, dy, effects, f.dropRot, flipMidFlight, startRot, startScale]);
 
   return (
-    <motion.div
+    <div
+      ref={rootRef}
       className={f.fxPreset ? `nj-flight-fx-${f.fxPreset}` : undefined}
-      initial={initial}
-      animate={animate}
-      transition={{
-        duration: dur / 1000,
-        ease: [0.22, 0.88, 0.28, 1],
-        times: effects ? [0, 0.46, 1] : [0, 1],
-      }}
       style={{
         position: "fixed",
         left: fromCx - w / 2,
@@ -80,6 +123,7 @@ export const FlyingCard = memo(function FlyingCard({ f, effects = true, balanced
         zIndex: 300,
         pointerEvents: "none",
         willChange: "transform",
+        transform: initialTransform,
         perspective: flipMidFlight ? 600 : undefined,
         "--flight-dur": `${dur}ms`,
         "--flight-fx-color": fxColor,
@@ -102,20 +146,15 @@ export const FlyingCard = memo(function FlyingCard({ f, effects = true, balanced
       )}
 
       {flipMidFlight ? (
-        <motion.div
+        <div
+          ref={flipperRef}
           className={f.fxPreset ? "nj-flying-card-fx" : undefined}
-          initial={{ rotateY: 0 }}
-          animate={{ rotateY: 180 }}
-          transition={{
-            duration: (dur * 0.62) / 1000,
-            delay: (dur * 0.14) / 1000,
-            ease: [0.25, 0.85, 0.35, 1],
-          }}
           style={{
             position: "relative",
             width: w,
             height: h,
             transformStyle: "preserve-3d",
+            willChange: "transform",
             borderRadius: radius,
             boxShadow: effects ? "0 14px 20px rgba(0,0,0,.52)" : undefined,
           }}
@@ -128,7 +167,7 @@ export const FlyingCard = memo(function FlyingCard({ f, effects = true, balanced
           <div style={{ position: "absolute", inset: 0, backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}>
             <PlayCard card={f.card} w={w} hidden={false} />
           </div>
-        </motion.div>
+        </div>
       ) : (
         <div
           className={f.fxPreset ? "nj-flying-card-fx" : undefined}
@@ -137,6 +176,6 @@ export const FlyingCard = memo(function FlyingCard({ f, effects = true, balanced
           <PlayCard card={f.card} w={w} hidden={!showFaceDirectly} />
         </div>
       )}
-    </motion.div>
+    </div>
   );
 });

@@ -157,26 +157,26 @@ function playSpecSample(
 }
 
 const sfxApi = {
-  play(spec: ToneSpec) {
+  play(spec: ToneSpec, overrides?: { pan?: number; volume?: number; rate?: number }) {
     if (audioEngine.isMuted("sfx")) return;
     if (spec.soundId) {
-      playGameSound(spec.soundId);
+      playGameSound(spec.soundId, overrides ?? (spec.pan !== undefined ? { pan: spec.pan } : undefined));
       return;
     }
     if (spec.sampleUrl) {
-      playSpecSample(spec.sampleUrl, spec);
+      playSpecSample(spec.sampleUrl, overrides ? { ...spec, ...overrides } : spec);
       return;
     }
     playFallbackTone(spec, "sfx");
   },
-  playChime(spec: ChimeSpec) {
+  playChime(spec: ChimeSpec, overrides?: { pan?: number; volume?: number; rate?: number }) {
     if (audioEngine.isMuted("sfx")) return;
     if (spec.soundId) {
-      playGameSound(spec.soundId);
+      playGameSound(spec.soundId, overrides ?? (spec.pan !== undefined ? { pan: spec.pan } : undefined));
       return;
     }
     if (spec.sampleUrl) {
-      playSpecSample(spec.sampleUrl, spec);
+      playSpecSample(spec.sampleUrl, overrides ? { ...spec, ...overrides } : spec);
       return;
     }
     for (const note of spec.notes) {

@@ -38,14 +38,14 @@ export const GAME_CONFIG: GameConfig = {
     // Rythme de la donne par défaut ; réglable dans l'admin (Règles des parties), copié dans les règles de chaque partie.
     dealPerCard: DEFAULT_GAMEPLAY_CONFIG.dealPerCardMs,
     dealFlight: DEFAULT_GAMEPLAY_CONFIG.dealFlightMs,
-    dropFlight: 340,
+    dropFlight: 300,
     // Vol d'une carte déplacée par un pouvoir (= POWER_FLIGHT_MS, engine/power/animBudget.ts).
     powerFlight: 700,
     trickPause: 780,
     moment: 950,
     // Annonce d'une carte pouvoir (carte au centre + titre/texte) avant sa mise en scène.
     powerMax: 2200,
-    landSettle: 80,
+    landSettle: 60,
     // Animations coupées : courte pause après un pouvoir. Sinon, la pause suit la durée
     // réelle de l'animation (engine/power/animBudget.ts).
     powerBeat: 420,
@@ -53,9 +53,9 @@ export const GAME_CONFIG: GameConfig = {
     // « réflexion » avant chaque carte adverse, puis une pause après son
     // atterrissage, pour qu'on voie la partie se dérouler.
     // COUPLÉ au budget de deadline serveur (functions/src/matchCommands.ts).
-    replayBotThinkMin: 800,
-    replayBotThinkMax: 1300,
-    botAfterPlay: 450,
+    replayBotThinkMin: 560,
+    replayBotThinkMax: 920,
+    botAfterPlay: 280,
   },
   economy: {
     dailyBonus: 500, // jetons offerts par réclamation

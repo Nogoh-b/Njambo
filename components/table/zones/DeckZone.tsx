@@ -16,7 +16,7 @@ import { rotateVector, stackPose } from "@/engine/anim/v2/pose";
 import type { DeckEdge, Point2D } from "./deckAim";
 import { buildShufflePlan } from "./shuffleChoreo";
 import { useRegisterZone } from "./ZoneRegistry";
-import { elementCenter, elementScale } from "./zonePose";
+import { elementCenterAndScale } from "./zonePose";
 import styles from "./DeckZone.module.css";
 
 /** Inclinaison de repos (0° = droite, tournée vers la main du joueur local). */
@@ -296,11 +296,11 @@ export const DeckZone = memo(function DeckZone({
       const anchor = anchorRef.current;
       if (!anchor) return null;
       const angle = liveAngleRef.current;
-      const scale = elementScale(anchor, 0);
+      const { x, y, scale } = elementCenterAndScale(anchor, 0);
       const depth = rotateVector(DECK_DEPTH.x * scale, DECK_DEPTH.y * scale, angle);
       return stackPose(
         {
-          center: elementCenter(anchor),
+          center: { x, y },
           rotate: angle,
           cardWidth: visualDeckW * scale,
           depth,

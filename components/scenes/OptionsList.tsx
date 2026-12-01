@@ -8,6 +8,7 @@ import { useSfx } from "@gxe/react";
 import { useGame } from "@/contexts/GameContext";
 import { useSettings, type MotionQualityPreference } from "@/contexts/SettingsContext";
 import { setPlayerCardParticlesEnabled, usePlayerCardParticlesEnabled } from "@/lib/powerBorderStore";
+import { setHapticsEnabled, triggerHaptic, useHapticsEnabled } from "@/lib/haptics";
 import { NjamboIcon, type NjamboIconName, type NjamboIconTone } from "@/components/ui/Art";
 import { UI_CLICK_SOUND } from "@/lib/gxeSfx";
 import { CoachLevelPicker } from "@/components/academy/CoachLevelPicker";
@@ -34,6 +35,7 @@ function useOptionsModel() {
   } = useGame();
   const { animationsOn, setAnimationsOn, motionQuality, setMotionQuality, tableSocialOn, setTableSocialOn } = useSettings();
   const cardParticlesOn = usePlayerCardParticlesEnabled();
+  const hapticsOn = useHapticsEnabled();
   const alerts = useEventAlerts();
   const [language, setLanguage] = useState("Français");
   const qualityHint = QUALITY.find((q) => q.id === motionQuality)?.hint ?? "";
@@ -42,6 +44,7 @@ function useOptionsModel() {
     sfxVolume, setSfxVolume, animationsOn, setAnimationsOn,
     tableSocialOn, setTableSocialOn,
     cardParticlesOn, setCardParticlesOn: setPlayerCardParticlesEnabled,
+    hapticsOn, setHapticsOn: setHapticsEnabled,
     motionQuality, setMotionQuality, alerts, language, setLanguage, qualityHint,
   };
 }
@@ -132,6 +135,7 @@ export function OptionsList() {
         <VolumeSlider label="Volume effets" value={m.sfxVolume} disabled={!m.sfxOn} onChange={m.setSfxVolume} onCommit={() => sfx.play(UI_CLICK_SOUND)} />
         <Row icon="notification" tone="gold" label="Alertes d’événements" caption={m.alerts.caption} on={m.alerts.on} disabled={m.alerts.guest} onToggle={() => m.alerts.setOn(!m.alerts.on)} />
         <Row icon="message" tone="teal" label="Chat & émojis à la table" caption="Bulles, phrases rapides et lancers d’émojis en partie" on={m.tableSocialOn} onToggle={() => m.setTableSocialOn(!m.tableSocialOn)} />
+        <Row icon="spark" tone="teal" label="Vibrations tactiles" caption="Micro-retours à la pose de cartes et au tour Ngata" on={m.hapticsOn} onToggle={() => { const next = !m.hapticsOn; m.setHapticsOn(next); if (next) triggerHaptic("cardTap"); }} />
       </section>
 
       <section className={styles.group} aria-label="Animations">

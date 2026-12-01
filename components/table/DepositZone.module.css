@@ -1,0 +1,143 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   DepositZone — Emplacement gravé sur le feutre (100 % GPU composité)
+   Les états repos / actif / dominant / cible-drop utilisent des calques
+   pré-peints pilotés uniquement par `opacity` (zéro repaint CPU de box-shadow
+   ou radial-gradient au moment où une carte atterrit).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.root {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  contain: layout style;
+}
+
+.feltLayer {
+  position: absolute;
+  inset: 6% 10%;
+  border-radius: 14px;
+  pointer-events: none;
+  transition: opacity 180ms ease;
+}
+
+.feltIdle {
+  border: 1px dashed rgba(255, 232, 168, 0.16);
+  background: radial-gradient(ellipse, rgba(0, 0, 0, 0.22), transparent 72%);
+  opacity: 1;
+}
+
+.feltActive {
+  border: 1px solid rgba(255, 224, 130, 0.36);
+  background: radial-gradient(ellipse, rgba(0, 0, 0, 0.18), transparent 72%);
+  opacity: 0;
+}
+
+.feltDominant {
+  border: 2px solid rgba(255, 220, 96, 0.88);
+  background: radial-gradient(ellipse, rgba(255, 212, 74, 0.36), rgba(242, 187, 69, 0.12) 62%, transparent 84%);
+  box-shadow: 0 0 28px rgba(255, 207, 64, 0.56), inset 0 0 14px rgba(255, 230, 132, 0.24);
+  opacity: 0;
+}
+
+.feltDropReady {
+  border: 2px dashed #6df9c8;
+  background: radial-gradient(ellipse, rgba(62, 228, 178, 0.28), rgba(16, 110, 86, 0.14) 64%, transparent 84%);
+  box-shadow: 0 0 26px rgba(62, 228, 178, 0.52), inset 0 0 14px rgba(132, 255, 220, 0.28);
+  opacity: 0;
+  transform: scale(0.97);
+  transition: opacity 160ms ease, transform 180ms cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+.feltVisible {
+  opacity: 1;
+}
+
+.feltDropVisible {
+  opacity: 1;
+  transform: scale(1.04);
+}
+
+.buriedCard {
+  position: absolute;
+  background: #efe4cc;
+  border: 1px solid rgba(27, 16, 16, 0.24);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.cardSlot {
+  position: absolute;
+  contain: layout style;
+}
+
+.cardShell {
+  position: relative;
+}
+
+.cardShellTop {
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.44);
+}
+
+.cardShellDominant {
+  box-shadow:
+    0 0 0 2.5px #ffe168,
+    0 0 22px rgba(255, 207, 64, 0.78),
+    0 8px 18px rgba(0, 0, 0, 0.52);
+}
+
+.cardLandedAnim {
+  animation: landPop 0.24s cubic-bezier(0.22, 1.15, 0.36, 1) both;
+}
+
+.crownAnchor {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  z-index: 25;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.crownAnchorAnim {
+  animation: crownPop 0.34s cubic-bezier(0.2, 1.35, 0.36, 1) both;
+}
+
+.crownCounterRot {
+  display: grid;
+  place-items: center;
+}
+
+.crownMedallion {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 26%, #663812 0%, #2c1406 66%, #140802 100%);
+  border: 2.2px solid #ffe878;
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.8),
+    0 0 18px rgba(255, 212, 64, 0.92),
+    0 0 0 3px rgba(255, 216, 84, 0.24),
+    inset 0 1px 0 rgba(255, 250, 216, 0.72);
+}
+
+.crownMedallionFloat {
+  will-change: transform;
+  animation: dominantCrownFloat 2.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feltLayer,
+  .feltDropReady {
+    transition: none;
+  }
+  .cardLandedAnim,
+  .crownAnchorAnim,
+  .crownMedallionFloat {
+    animation: none;
+    will-change: auto;
+  }
+}

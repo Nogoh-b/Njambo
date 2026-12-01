@@ -86,7 +86,7 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
     paused = false,
     motionMode,
     screenEffect = null,
-    turnEdge = null,
+    turnEdge,
     finalTrick = false,
     fastGpu = false,
     ngataZoom = false,
@@ -123,17 +123,33 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
         <span className={styles.wmBR}>♣</span>
       </div>
 
-      {/* Projecteur de tour doré qui bascule vers le joueur actif */}
-      <div
-        className={cx(
-          styles.turnSpotlight,
-          turnEdge && styles[`spot_${turnEdge}`],
-        )}
-        aria-hidden="true"
-      />
+      {/* Projecteur de tour doré qui bascule vers le joueur actif (piloté par prop ou par TableTurnSpotlight externe) */}
+      {turnEdge !== undefined && (
+        <div
+          className={cx(
+            styles.turnSpotlight,
+            turnEdge && styles[`spot_${turnEdge}`],
+          )}
+          aria-hidden="true"
+        />
+      )}
 
       {children}
     </main>
+  );
+});
+
+export const TableTurnSpotlight = memo(function TableTurnSpotlight({
+  edge,
+}: {
+  edge: TableSeatEdge | null;
+}) {
+  return (
+    <div
+      className={cx(styles.turnSpotlight, edge && styles[`spot_${edge}`])}
+      data-turn-edge={edge ?? undefined}
+      aria-hidden="true"
+    />
   );
 });
 
