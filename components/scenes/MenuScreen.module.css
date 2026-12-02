@@ -5,6 +5,24 @@
 .lobbyScene {
   color: var(--sr-ivory, #fff8ea);
   font-family: var(--font-sans), system-ui, sans-serif;
+  --spot-primary: rgba(255, 214, 96, 0.16);
+  --spot-secondary: rgba(29, 228, 190, 0.08);
+}
+
+/* Ambiance horaire Douala (pures variables CSS, 0 ms de coût runtime) */
+.periodMorning {
+  --spot-primary: rgba(255, 228, 122, 0.24);
+  --spot-secondary: rgba(60, 224, 120, 0.11);
+}
+
+.periodDay {
+  --spot-primary: rgba(255, 214, 96, 0.17);
+  --spot-secondary: rgba(29, 228, 190, 0.12);
+}
+
+.periodNight {
+  --spot-primary: rgba(255, 174, 68, 0.22);
+  --spot-secondary: rgba(152, 107, 255, 0.1);
 }
 
 /* Supprime les doubles filter: drop-shadow() hérités de globals.css sur les 13 NjamboIcon
@@ -47,6 +65,15 @@
   animation: menuEnterUp 380ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
 }
 
+.entrancesActive .jewelTile {
+  animation: tileCascadePop 360ms cubic-bezier(0.22, 1.18, 0.36, 1) var(--tile-enter-delay, 0ms) backwards;
+}
+
+@keyframes tileCascadePop {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+
 @keyframes menuEnterDown {
   from { opacity: 0; transform: translate3d(0, -14px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
@@ -84,7 +111,43 @@
   isolation: isolate;
 }
 
-/* ═══ Faisceau lustre doré + filigrane flottant + lucioles dorées ═══ */
+/* ═══ Tapisserie de motifs de cartes (♣ ♦ ♠ ♥) plus grands & défilement GPU sans couture ═══ */
+.suitTapestry {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  -webkit-mask-image: radial-gradient(ellipse 96% 92% at 50% 48%, rgba(0, 0, 0, 0.96) 30%, rgba(0, 0, 0, 0.52) 100%);
+  mask-image: radial-gradient(ellipse 96% 92% at 50% 48%, rgba(0, 0, 0, 0.96) 30%, rgba(0, 0, 0, 0.52) 100%);
+}
+
+.suitTapestry::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: -176px;
+  opacity: 0.92;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='176' height='176' viewBox='0 0 176 176'%3E%3Cg font-family='Georgia,serif' text-anchor='middle' dominant-baseline='central'%3E%3Ctext x='40' y='44' font-size='36' fill='%23ffe699' fill-opacity='0.125' transform='rotate(-16 40 44)'%3E%E2%99%A3%3C/text%3E%3Ctext x='132' y='36' font-size='33' fill='%2378ffe5' fill-opacity='0.115' transform='rotate(14 132 36)'%3E%E2%99%A6%3C/text%3E%3Ctext x='48' y='134' font-size='35' fill='%23ffe699' fill-opacity='0.12' transform='rotate(12 48 134)'%3E%E2%99%A0%3C/text%3E%3Ctext x='138' y='128' font-size='34' fill='%23ffb8cc' fill-opacity='0.11' transform='rotate(-14 138 128)'%3E%E2%99%A5%3C/text%3E%3Cpath d='M88 18 L93 23 L88 28 L83 23 Z M88 148 L93 153 L88 158 L83 153 Z M16 88 L21 93 L16 98 L11 93 Z M160 88 L165 93 L160 98 L155 93 Z' fill='%23ffcf40' fill-opacity='0.085'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 176px 176px;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .suitTapestry::before {
+  animation: suitTapestryDrift 36s linear infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .suitTapestry::before {
+  animation: suitTapestryDrift 52s linear infinite;
+}
+
+@keyframes suitTapestryDrift {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -176px, 0); }
+}
+
+/* ═══ Faisceau lustre doré + grands motifs flottants aléatoires + lucioles dorées ═══ */
 .salonSpotlight {
   position: fixed;
   inset: -10% 0 auto 0;
@@ -92,7 +155,7 @@
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 56% 52% at 50% 24%, rgba(255, 214, 96, 0.16) 0%, rgba(29, 228, 190, 0.08) 46%, transparent 74%);
+    radial-gradient(ellipse 56% 52% at 50% 24%, var(--spot-primary) 0%, var(--spot-secondary) 46%, transparent 74%);
   opacity: 0.85;
 }
 
@@ -112,13 +175,21 @@
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  transition: opacity 750ms ease-out;
+}
+
+/* Évite tout saut visuel quand les trajectoires à décalage négatif démarrent après l'ouverture */
+.motionFull:not(.loopsReady) .feltWatermarks,
+.motionBalanced:not(.loopsReady) .feltWatermarks {
+  opacity: 0;
 }
 
 .feltWatermarks span {
   position: absolute;
-  font-size: clamp(64px, 14vw, 130px);
+  top: var(--wm-top, 50%);
+  font-size: var(--wm-size, clamp(72px, 14.5vw, 144px));
   font-family: Georgia, serif;
-  color: rgba(255, 240, 185, 0.055);
+  color: var(--wm-color, rgba(255, 240, 185, 0.13));
   line-height: 1;
   user-select: none;
   transform: rotate(var(--wm-rot, 0deg));
@@ -126,12 +197,33 @@
 
 .motionFull.loopsReady:not(.pagePaused) .feltWatermarks span,
 .motionBalanced.loopsReady:not(.pagePaused) .feltWatermarks span {
-  animation: watermarkDrift 12s ease-in-out infinite;
+  top: 106%;
+  animation-name: watermarkDrift;
+  animation-duration: var(--wm-dur, 24s);
+  animation-delay: calc(var(--wm-delay, 0s) + var(--wm-phase, 0s));
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
 }
 
 @keyframes watermarkDrift {
-  0%, 100% { transform: translateY(0) rotate(var(--wm-rot, 0deg)); opacity: 0.045; }
-  50% { transform: translateY(-10px) rotate(calc(var(--wm-rot, 0deg) + 5deg)); opacity: 0.085; }
+  0% {
+    transform: translate3d(0, 0, 0) rotate(var(--wm-rot, 0deg)) scale(0.92);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.94;
+  }
+  50% {
+    transform: translate3d(var(--wm-sway, 0px), -64vh, 0) rotate(var(--wm-rot-mid, 4deg)) scale(1.04);
+    opacity: 1;
+  }
+  88% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(0, -128vh, 0) rotate(var(--wm-rot-end, 14deg)) scale(0.94);
+    opacity: 0;
+  }
 }
 
 .ambient {
@@ -171,6 +263,15 @@
   contain: layout style;
 }
 
+.hudParticles {
+  position: absolute;
+  inset: -10px -10px -16px -10px;
+  width: calc(100% + 20px);
+  height: calc(100% + 26px);
+  pointer-events: none;
+  z-index: 8;
+}
+
 .hudRow {
   display: flex;
   align-items: center;
@@ -206,13 +307,27 @@
   position: absolute;
   inset: -40% auto -40% -50%;
   width: 34%;
-  background: linear-gradient(112deg, transparent, rgba(255, 245, 200, 0.28) 50%, transparent);
+  background: linear-gradient(112deg, transparent, rgba(255, 245, 200, 0.34) 50%, transparent);
   transform: translateX(0);
   pointer-events: none;
   transition: transform 520ms ease;
 }
 
+.motionFull.loopsReady:not(.pagePaused) .crestSheen {
+  animation: hudWaveSheen 7.8s cubic-bezier(0.37, 0, 0.63, 1) 0s infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .crestSheen {
+  animation: hudWaveSheen 11s cubic-bezier(0.37, 0, 0.63, 1) 0s infinite;
+}
+
+@keyframes hudWaveSheen {
+  0%, 68% { transform: translateX(0); }
+  95%, 100% { transform: translateX(520%); }
+}
+
 .playerCrest:hover .crestSheen {
+  animation: none;
   transform: translateX(520%);
 }
 
@@ -376,6 +491,55 @@
   filter: none;
 }
 
+/* Signatures Option B : Cloche Notifications + Engrenage Réglages (100 % GPU transform/opacity) */
+.notifBellIcon {
+  display: inline-grid;
+  place-items: center;
+  transform-origin: 50% 16%;
+}
+
+.settingsGearIcon {
+  display: inline-grid;
+  place-items: center;
+  transform-origin: 50% 50%;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .notifBellIcon {
+  animation: bellSoftB 6.8s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .hudBtnUnread .notifBellIcon,
+.motionBalanced.loopsReady:not(.pagePaused) .hudBtnUnread .notifBellIcon {
+  animation: bellUnreadRing 4.8s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .settingsGearIcon {
+  animation: gearSpinSlow 22s linear infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .settingsGearIcon {
+  animation: gearSpinSlow 30s linear infinite;
+}
+
+@keyframes bellSoftB {
+  0%, 78%, 100% { transform: rotate(0deg); }
+  86% { transform: rotate(-6deg); }
+  93% { transform: rotate(5deg); }
+}
+
+@keyframes bellUnreadRing {
+  0%, 66%, 100% { transform: rotate(0deg); }
+  72% { transform: rotate(-12deg); }
+  79% { transform: rotate(10deg); }
+  86% { transform: rotate(-6deg); }
+  92% { transform: rotate(3deg); }
+}
+
+@keyframes gearSpinSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .countBadge {
   position: absolute;
   top: -5px;
@@ -392,6 +556,22 @@
   font-size: 9.5px;
   font-weight: 900;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+.motionFull.loopsReady:not(.pagePaused) .hudBtnUnread .countBadge::after,
+.motionBalanced.loopsReady:not(.pagePaused) .hudBtnUnread .countBadge::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 1.5px solid #ff6b98;
+  pointer-events: none;
+  animation: sonarPink 2.6s ease-out infinite;
+}
+
+@keyframes sonarPink {
+  0% { transform: scale(0.95); opacity: 0.85; }
+  100% { transform: scale(1.9); opacity: 0; }
 }
 
 /* ═══ Capsules de ressources émaillées ═══ */
@@ -429,14 +609,39 @@
 
 .pillSheen {
   position: absolute;
-  inset: -40% auto -40% -50%;
-  width: 36%;
-  background: linear-gradient(112deg, transparent, rgba(255, 255, 255, 0.28) 50%, transparent);
+  inset: -40% auto -40% -55%;
+  width: 44%;
+  background: linear-gradient(112deg, transparent, rgba(255, 250, 224, 0.42) 50%, transparent);
   pointer-events: none;
   transition: transform 460ms ease;
 }
 
+.motionFull.loopsReady:not(.pagePaused) .resourcePill[data-resource="energy"] .pillSheen {
+  animation: hudWaveSheen 7.8s cubic-bezier(0.37, 0, 0.63, 1) 0.55s infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .resourcePill[data-resource="nkap"] .pillSheen {
+  animation: hudWaveSheen 7.8s cubic-bezier(0.37, 0, 0.63, 1) 1.1s infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .resourcePill[data-resource="cauris"] .pillSheen {
+  animation: hudWaveSheen 7.8s cubic-bezier(0.37, 0, 0.63, 1) 1.65s infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .resourcePill[data-resource="energy"] .pillSheen {
+  animation: hudWaveSheen 11s cubic-bezier(0.37, 0, 0.63, 1) 0.75s infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .resourcePill[data-resource="nkap"] .pillSheen {
+  animation: hudWaveSheen 11s cubic-bezier(0.37, 0, 0.63, 1) 1.5s infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .resourcePill[data-resource="cauris"] .pillSheen {
+  animation: hudWaveSheen 11s cubic-bezier(0.37, 0, 0.63, 1) 2.25s infinite;
+}
+
 .resourcePill:hover .pillSheen {
+  animation: none;
   transform: translateX(480%);
 }
 
@@ -454,6 +659,7 @@
 }
 
 .resourceIcon {
+  position: relative;
   flex: 0 0 auto;
   width: 27px;
   height: 27px;
@@ -467,6 +673,88 @@
 .resourceIcon img {
   display: block;
   object-fit: contain;
+}
+
+/* Signatures individuelles des 3 ressources (lentes, fluides, 100 % transform/opacity) */
+.motionFull.loopsReady:not(.pagePaused) .resourcePill[data-resource="energy"] .resourceIcon {
+  animation: energyIconPulse 4.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes energyIconPulse {
+  0%, 100% { transform: scale(1) translateY(0) rotate(0deg); }
+  50% { transform: scale(1.07) translateY(-1px) rotate(-2.5deg); }
+}
+
+.motionFull.loopsReady:not(.pagePaused) .resourcePill.energyLow[data-resource="energy"] .resourceIcon {
+  animation: energyLowAlert 2.2s ease-in-out infinite;
+}
+
+@keyframes energyLowAlert {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.1); opacity: 0.76; }
+}
+
+.motionFull.loopsReady:not(.pagePaused) .resourcePill[data-resource="nkap"] .resourceIcon {
+  animation: nkapCoinGlint 7.8s cubic-bezier(0.42, 0, 0.2, 1) 1.1s infinite;
+}
+
+@keyframes nkapCoinGlint {
+  0%, 66%, 100% { transform: rotateY(0deg) scale(1); }
+  83% { transform: rotateY(180deg) scale(1.08); }
+  97% { transform: rotateY(360deg) scale(1); }
+}
+
+.motionFull.loopsReady:not(.pagePaused) .resourcePill[data-resource="cauris"] .resourceIcon {
+  animation: korisIconSway 5.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes korisIconSway {
+  0%, 100% { transform: rotate(-3.5deg) scale(1); }
+  50% { transform: rotate(4deg) scale(1.05) translateY(-1px); }
+}
+
+.korisGlint {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 20%, #ff8cb0 58%, transparent 74%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .korisGlint,
+.motionBalanced.loopsReady:not(.pagePaused) .korisGlint {
+  animation: korisNacreTwinkle 4.8s ease-in-out 0.9s infinite;
+}
+
+@keyframes korisNacreTwinkle {
+  0%, 58%, 100% { opacity: 0; transform: scale(0.35) rotate(0deg); }
+  78% { opacity: 0.92; transform: scale(1.22) rotate(90deg); }
+  94% { opacity: 0; transform: scale(0.4) rotate(180deg); }
+}
+
+/* Réactions d'impact au gain/dépense (actives en full, balanced ET mobile lite !) */
+.resourceGain {
+  animation: pillGainPop 520ms cubic-bezier(0.22, 1.35, 0.36, 1) !important;
+}
+
+.resourceGain .resourceIcon {
+  animation: iconGainPop 640ms cubic-bezier(0.22, 1.25, 0.36, 1) !important;
+}
+
+@keyframes pillGainPop {
+  0% { transform: scale(1); }
+  42% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+@keyframes iconGainPop {
+  0% { transform: scale(1) rotateY(0deg); }
+  48% { transform: scale(1.2) rotateY(180deg); }
+  100% { transform: scale(1) rotateY(360deg); }
 }
 
 .resourceBody {
@@ -513,14 +801,38 @@
 }
 
 .energyTrack span {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
   transform-origin: left center;
   border-radius: inherit;
+  overflow: hidden;
   background: linear-gradient(90deg, #16c7a8, #70ffdf);
   box-shadow: 0 0 10px rgba(29, 228, 190, 0.72);
   transition: transform 420ms cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+
+.energyTrack span::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -55%;
+  width: 55%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.88), transparent);
+  pointer-events: none;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .energyTrack span::after {
+  animation: energyLiquidFlow 4.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .energyTrack span::after {
+  animation: energyLiquidFlow 6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@keyframes energyLiquidFlow {
+  0%, 30% { transform: translateX(0); }
+  96%, 100% { transform: translateX(320%); }
 }
 
 .resourceDelta {
@@ -649,7 +961,7 @@
 
 .motionFull.loopsReady:not(.pagePaused) .tilePulseGleam .tileGleam::after,
 .motionFull.loopsReady:not(.pagePaused) .tileReady .tileGleam::after {
-  animation: tileAutoGleam 5.4s ease-in-out infinite;
+  animation: tileAutoGleam 7.6s ease-in-out infinite;
 }
 
 @keyframes tileAutoGleam {
@@ -744,12 +1056,12 @@
 
 .motionFull.loopsReady:not(.pagePaused) .tileReady,
 .motionBalanced.loopsReady:not(.pagePaused) .tileReady {
-  animation: giftBounce 2.2s ease-in-out infinite;
+  animation: giftBounce 3.4s ease-in-out infinite;
 }
 
 @keyframes giftBounce {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
+  50% { transform: translateY(-2.5px); }
 }
 
 .tileIconWrap {
@@ -768,8 +1080,86 @@
   transform: rotate(120deg) scale(1.08);
 }
 
+/* Option B — Signatures lentes & déphasées propres à chacune des 8 icônes latérales (100 % GPU) */
+.motionFull.loopsReady:not(.pagePaused) .sigShop > * {
+  animation: sigCoin 7.6s cubic-bezier(0.42, 0, 0.2, 1) infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .sigPowers > * {
+  animation: sigStar 5.8s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .sigGift img {
+  animation: sigWheelSpin 14s linear infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .sigGift img {
+  animation: sigWheelSpin 20s linear infinite;
+}
+
 .motionFull.loopsReady:not(.pagePaused) .tileReady .wheelIconWrap img {
-  animation: miniWheelTease 3.6s ease-in-out infinite;
+  animation: sigWheelSpin 9.5s linear infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .sigGames > * {
+  animation: sigCauri 5.2s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .sigSocial > * {
+  animation: sigSocial 6.4s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .sigRank > * {
+  animation: sigTrophy 6.8s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .sigHistory > * {
+  animation: sigHistory 7.8s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .sigAcademy > * {
+  animation: sigCards 6s ease-in-out infinite;
+}
+
+@keyframes sigCoin {
+  0%, 66%, 100% { transform: rotateY(0deg) scale(1); }
+  83% { transform: rotateY(180deg) scale(1.08); }
+  97% { transform: rotateY(360deg) scale(1); }
+}
+
+@keyframes sigStar {
+  0%, 100% { transform: scale(1) rotate(-6deg); }
+  50% { transform: scale(1.12) rotate(10deg); }
+}
+
+@keyframes sigWheelSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes sigCauri {
+  0%, 100% { transform: rotate(-6deg) translateY(0); }
+  50% { transform: rotate(7deg) translateY(-1.5px) scale(1.06); }
+}
+
+@keyframes sigSocial {
+  0%, 100% { transform: scale(1) translateY(0); }
+  48% { transform: scale(1.09) translateY(-1px); }
+}
+
+@keyframes sigTrophy {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.5px) scale(1.07); }
+}
+
+@keyframes sigHistory {
+  0%, 66%, 100% { transform: rotate(0deg) scale(1); }
+  82% { transform: rotate(-30deg) scale(1.05); }
+}
+
+@keyframes sigCards {
+  0%, 100% { transform: rotate(-5deg) translateY(0); }
+  50% { transform: rotate(6deg) translateY(-1px); }
 }
 
 @keyframes miniWheelTease {
@@ -864,6 +1254,9 @@
   justify-content: center;
   gap: clamp(6px, 1.6vh, 16px);
   padding: 4px 0;
+  --hx: 0;
+  --hy: 0;
+  perspective: 760px;
 }
 
 /* Halo solaire rotatif doux derrière la table royale */
@@ -883,6 +1276,8 @@
   z-index: 0;
   opacity: 0.72;
   contain: strict;
+  translate: calc(var(--hx, 0) * -6px) calc(var(--hy, 0) * -5px);
+  transition: translate 180ms ease-out;
 }
 
 .motionFull.loopsReady:not(.pagePaused) .tableSunburst {
@@ -912,7 +1307,42 @@
     0 0 32px rgba(29, 228, 190, 0.2);
   pointer-events: none;
   z-index: 0;
-  contain: layout style paint;
+  contain: layout style;
+  transform:
+    translate3d(calc(var(--hx, 0) * 6px), calc(var(--hy, 0) * 4px), 0)
+    rotateX(calc(var(--hy, 0) * -3.5deg))
+    rotateY(calc(var(--hx, 0) * 4.5deg));
+  transition: transform 170ms ease-out;
+}
+
+.deckGems {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.deckGem {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: var(--gem-color, #ffcf40);
+  box-shadow: 0 0 7px var(--gem-color, #ffcf40);
+}
+
+.motionFull.loopsReady:not(.pagePaused) .deckGem {
+  animation: deckGemPulse 2.8s ease-in-out var(--gem-delay, 0s) infinite;
+}
+
+@keyframes deckGemPulse {
+  0%, 100% { transform: rotate(45deg) scale(0.92); opacity: 0.75; }
+  50% { transform: rotate(45deg) scale(1.22); opacity: 1; }
 }
 
 .tableRailShine {
@@ -944,6 +1374,7 @@
   border-radius: 50%;
   border: 1.5px solid rgba(255, 207, 64, 0.48);
   background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg font-family='Georgia,serif' text-anchor='middle' dominant-baseline='central' fill='%23ffe9a8' fill-opacity='0.095'%3E%3Ctext x='24' y='24' font-size='19'%3E%E2%99%A3%3C/text%3E%3Ctext x='72' y='24' font-size='18'%3E%E2%99%A6%3C/text%3E%3Ctext x='24' y='72' font-size='19'%3E%E2%99%A0%3C/text%3E%3Ctext x='72' y='72' font-size='18'%3E%E2%99%A5%3C/text%3E%3C/g%3E%3C/svg%3E") center / 96px 96px repeat,
     radial-gradient(ellipse 76% 66% at 50% 42%, #26a87f 0%, #146a51 54%, #08382b 100%);
   box-shadow:
     inset 0 8px 26px rgba(0, 0, 0, 0.56),
@@ -981,12 +1412,32 @@
 .tablePropRight {
   position: absolute;
   bottom: 12%;
-  z-index: 3;
+  z-index: 6;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
   filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.48));
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 150ms cubic-bezier(0.2, 0.9, 0.25, 1.3);
 }
 .tablePropLeft { left: 11%; transform: rotate(-12deg); }
 .tablePropRight { right: 11%; transform: rotate(12deg); }
+.tablePropLeft:hover { transform: scale(1.18) rotate(-4deg); }
+.tablePropRight:hover { transform: scale(1.18) rotate(4deg); }
+
+.propFlipping {
+  animation: propFlip3D 620ms cubic-bezier(0.22, 1.15, 0.36, 1) !important;
+}
+
+@keyframes propFlip3D {
+  0% { transform: translateY(0) rotateY(0deg) scale(1); }
+  45% { transform: translateY(-16px) rotateY(360deg) scale(1.24); }
+  100% { transform: translateY(0) rotateY(720deg) scale(1); }
+}
 
 .motionFull.loopsReady:not(.pagePaused) .tablePropLeft {
   animation: propBobL 4.4s ease-in-out infinite;
@@ -1101,6 +1552,8 @@
   display: grid;
   place-items: center;
   contain: layout style;
+  translate: calc(var(--hx, 0) * 10px) calc(var(--hy, 0) * 7px);
+  transition: translate 150ms ease-out;
 }
 
 .deckBack {
@@ -1151,11 +1604,54 @@
     inset 0 1.5px 0 #ffffff;
   cursor: pointer;
   z-index: var(--card-z, 1);
-  transform: translate3d(var(--card-x, 0), var(--card-y, 0), 0) rotate(var(--card-rot, 0deg));
+  transform:
+    translate3d(calc(var(--card-x, 0) + var(--card-spread, 0px)), var(--card-y, 0), 0)
+    rotate(calc(var(--card-rot, 0deg) + var(--card-spread-rot, 0deg)));
   transition:
     transform 210ms cubic-bezier(0.2, 0.9, 0.25, 1.2),
     box-shadow 210ms ease,
     border-color 210ms ease;
+}
+
+.cardGathered {
+  transform: translate3d(0, 14px, 0) rotate(0deg) scale(0.76) !important;
+  transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.cardWink {
+  animation: cardWinkLift 680ms cubic-bezier(0.22, 1.3, 0.36, 1);
+}
+
+@keyframes cardWinkLift {
+  0%, 100% {
+    transform: translate3d(var(--card-x, 0), var(--card-y, 0), 0) rotate(var(--card-rot, 0deg)) scale(1);
+  }
+  45% {
+    transform: translate3d(var(--card-x, 0), calc(var(--card-y, 0) - 15px), 0) rotate(calc(var(--card-rot, 0deg) * 0.7)) scale(1.07);
+  }
+}
+
+.cardOrbitSpark {
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff6c2;
+  box-shadow: 0 0 10px #ffcf40;
+  transform-origin: 0 58px;
+  pointer-events: none;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .cardOrbitSpark {
+  animation: cardOrbitDot 3.6s linear infinite;
+}
+
+@keyframes cardOrbitDot {
+  0% { transform: rotate(0deg) translateX(34px); opacity: 0.9; }
+  50% { opacity: 0.45; }
+  100% { transform: rotate(360deg) translateX(34px); opacity: 0.9; }
 }
 
 .entrancesActive .playCard {
@@ -1334,6 +1830,12 @@
   letter-spacing: 0.04em;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
   text-align: center;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.taglineSwapping {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 
 .shuffleBtn {
@@ -1424,10 +1926,11 @@
     0 0 24px rgba(255, 71, 114, 0.35);
 }
 
-.eventBanner:hover .eventBannerCountdown {
+.eventBannerCountdown {
   color: #d7e5de;
   font-size: 10.5px;
   font-weight: 800;
+  white-space: nowrap;
 }
 
 .eventBannerCountdownSoon {
@@ -1439,7 +1942,7 @@
   font-weight: 900;
 }
 
-.eventBannerChevron {
+.eventBanner:hover .eventBannerChevron {
   transform: translateX(3px);
 }
 
@@ -1537,6 +2040,101 @@
   color: var(--sr-gold-bright, #fff0a8);
   font-size: 11px;
   font-weight: 750;
+  white-space: nowrap;
+}
+
+.eventPager {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.eventPagerDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 240, 210, 0.3);
+  transition: transform 240ms ease, background-color 240ms ease;
+}
+
+.eventPagerDotActive {
+  background: var(--sr-gold, #ffcf40);
+  transform: scale(1.3);
+}
+
+.eventSlideSwap {
+  animation: eventSlideIn 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes eventSlideIn {
+  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* Bandeau défilant continu 100 % GPU à l'intérieur du bouton Événements */
+.eventTicker {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 14px), transparent);
+}
+
+.eventTickerTrack {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  white-space: nowrap;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .eventTickerTrack {
+  animation: eventTickerScroll 18s linear infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .eventTickerTrack {
+  animation: eventTickerScroll 24s linear infinite;
+}
+
+.eventBanner:hover .eventTickerTrack {
+  animation-play-state: paused;
+}
+
+@keyframes eventTickerScroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+.eventTickerGroup {
+  display: inline-flex;
+  align-items: center;
+}
+
+.eventTickerItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+}
+
+.eventTickerMeta {
+  color: #d7e5de;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.eventTickerSep {
+  color: rgba(255, 207, 64, 0.55);
+  font-size: 10px;
+}
+
+.eventTickerStatic {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
 }
 
 .eventBannerChevron {
@@ -1640,6 +2238,11 @@
 .motionFull.loopsReady:not(.pagePaused) .heroPlaySheen,
 .motionBalanced.loopsReady:not(.pagePaused) .heroPlaySheen {
   animation: ctaSheen 4s ease-in-out infinite;
+}
+
+/* Micro-vie mobile (lite) : un seul reflet léger 100 % GPU sur le bouton principal JOUER */
+.motionLite:not(.pagePaused) .heroPlaySheen {
+  animation: ctaSheen 5.2s ease-in-out infinite;
 }
 
 @keyframes ctaSheen {
@@ -2128,10 +2731,34 @@
   .tableCenterpiece,
   .sideRailRight,
   .bottomConsole,
+  .suitTapestry,
+  .suitTapestry::before,
   .salonSpotlight,
+  .crestSheen,
+  .pillSheen,
+  .energyTrack span::after,
+  .korisGlint,
+  .resourceIcon,
+  .resourceGain,
+  .deckGem,
+  .cardOrbitSpark,
+  .cardWink,
+  .propFlipping,
   .feltWatermarks span,
   .ambient span,
   .avatarAura,
+  .jewelTile,
+  .notifBellIcon,
+  .settingsGearIcon,
+  .hudBtnUnread .countBadge::after,
+  .sigShop > *,
+  .sigPowers > *,
+  .sigGift img,
+  .sigGames > *,
+  .sigSocial > *,
+  .sigRank > *,
+  .sigHistory > *,
+  .sigAcademy > *,
   .tileReady,
   .tilePulseGleam .tileGleam::after,
   .tileReady .tileGleam::after,
@@ -2148,11 +2775,21 @@
   .playCard,
   .cardHolo::after,
   .livePulse::after,
+  .eventTickerTrack,
+  .eventSlideSwap,
   .heroPlayBtn,
   .heroPlaySheen,
   .heroPlayArrow,
   .wheelMedallionRays,
   .wheelMedallion img {
     animation: none !important;
+  }
+
+  .feltWatermarks {
+    opacity: 1 !important;
+  }
+
+  .feltWatermarks span {
+    top: var(--wm-top, 50%) !important;
   }
 }
