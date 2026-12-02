@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_EVENTS } from "../domain";
-import { resolveEventOutcome } from "../lib/eventOutcome";
+import { eventOutcomeFromMatch, resolveEventOutcome } from "../lib/eventOutcome";
+import type { MatchEventOutcome } from "../types/game";
 
 const mboa = DEFAULT_EVENTS.find((event) => event.eventId === "defi_du_mboa")!;
 
@@ -50,5 +51,72 @@ describe("parcours parfait dans les conséquences", () => {
     const outcome = resolveEventOutcome(event, { stageIndex: last, losses: 0 }, { status: "completed", stageIndex: last, losses: 0, perfect: true });
     expect(outcome).toMatchObject({ kind: "completed", perfect: true });
     expect(outcome && "rewards" in outcome ? outcome.rewards.at(-1) : null).toEqual({ type: "cauris", amount: 33 });
+  });
+});
+
+describe("eventOutcomeFromMatch — conversion du bilan autoritaire de fin de manche", () => {
+  const base: MatchEventOutcome = {
+    eventId: mboa.eventId,
+    eventTitle: mboa.title,
+    runId: "run_1",
+    mode: "pve",
+    won: true,
+    kind: "advance",
+    stageIndex: 1,
+    stageOrder: 2,
+    stageTitle: "Table 2",
+    totalStages: 4,
+    losses: 0,
+    allowedLosses: 3,
+    rewards: [{ type: "nkap", amount: 500 }],
+    stageRewards: [{ type: "nkap", amount: 500 }],
+    grandPrizeWon: false,
+    pointsGained: 120,
+    seasonPoints: 40,
+  };
+
+  it("conserve les récompenses, points et saison pour une table validée", () => {
+    expect(eventOutcomeFromMatch(base)).toEqual({
+      kind: "advance",
+      stageIndex: 1,
+      losses: 0,
+      rewards: [{ type: "nkap", amount: 500 }],
+      pointsGained: 120,
+      seasonPoints: 40,
+    });
+  });
+
+  it("marque le grand prix et le parcours parfait sur complétion", () => {
+    const completed = eventOutcomeFromMatch({
+      ...base,
+      kind: "completed",
+      stageIndex: 3,
+      stageOrder: 4,
+      grandPrizeWon: true,
+      perfect: true,
+      rewards: [{ type: "nkap", amount: 1500 }, { type: "cauris", amount: 50 }],
+    });
+    expect(completed).toEqual({
+      kind: "completed",
+      stageIndex: 3,
+      losses: 0,
+      rewards: [{ type: "nkap", amount: 1500 }, { type: "cauris", amount: 50 }],
+      pointsGained: 120,
+      perfect: true,
+      seasonPoints: 40,
+    });
+  });
+
+  it("retourne life_lost et eliminated sans récompenses en cas de défaite", () => {
+    expect(eventOutcomeFromMatch({ ...base, won: false, kind: "life_lost", losses: 1, rewards: [] })).toEqual({
+      kind: "life_lost",
+      stageIndex: 1,
+      losses: 1,
+    });
+    expect(eventOutcomeFromMatch({ ...base, won: false, kind: "eliminated", losses: 3, rewards: [] })).toEqual({
+      kind: "eliminated",
+      stageIndex: 1,
+      losses: 3,
+    });
   });
 });

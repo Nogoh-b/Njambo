@@ -125,8 +125,13 @@
 }
 
 .crownMedallionFloat {
-  will-change: transform;
   animation: dominantCrownFloat 2.1s ease-in-out infinite;
+}
+
+/* Micro-pause du flottement de la couronne pendant les vols de cartes et effets majeurs */
+:global(.nj-table-active-fx) .crownMedallionFloat,
+:global([data-flight-active="true"]) .crownMedallionFloat {
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -21,7 +21,25 @@ const CONCURRENCY = 6;
 const BG_CONCURRENCY = 3;
 const RETRY_DELAY_MS = 600;
 const FAILED_PREFETCH_COOLDOWN_MS = 30_000;
-const MAX_KEPT_IMAGES = 320;
+export const MAX_KEPT_IMAGES = 320;
+export const MAX_KEPT_IMAGES_COMPACT = 120;
+
+/** Borne la mémoire des bitmaps décodés selon l'appareil pour éviter l'éviction GPU / GC sur mobile. */
+export function resolveMaxKeptImages(): number {
+  if (typeof window === "undefined") return MAX_KEPT_IMAGES;
+  const nav = window.navigator as (Navigator & { deviceMemory?: number }) | undefined;
+  const deviceMemory = typeof nav?.deviceMemory === "number" ? nav.deviceMemory : null;
+  if (deviceMemory !== null && deviceMemory <= 4) return MAX_KEPT_IMAGES_COMPACT;
+  const width = typeof window.innerWidth === "number" ? window.innerWidth : 0;
+  const height = typeof window.innerHeight === "number" ? window.innerHeight : 0;
+  const coarsePointer = typeof window.matchMedia === "function"
+    ? window.matchMedia("(pointer: coarse)").matches
+    : undefined;
+  if (width > 0 && height > 0 && Math.min(width, height) < 600 && coarsePointer !== false) {
+    return MAX_KEPT_IMAGES_COMPACT;
+  }
+  return MAX_KEPT_IMAGES;
+}
 
 type Entry = { promise: Promise<boolean>; done: boolean; ok: boolean };
 type Job = { ref: AssetRef; priority: AssetPriority; resolve: (ok: boolean) => void };
@@ -68,7 +86,12 @@ function loadImageOnce(url: string, priority: AssetPriority): Promise<boolean> {
       settled = true;
       if (ok) {
         keptImages.set(url, img);
-        if (keptImages.size > MAX_KEPT_IMAGES) keptImages.delete(keptImages.keys().next().value as string);
+        const cap = resolveMaxKeptImages();
+        while (keptImages.size > cap) {
+          const oldest = keptImages.keys().next().value;
+          if (oldest === undefined) break;
+          keptImages.delete(oldest);
+        }
       }
       resolve(ok);
     };

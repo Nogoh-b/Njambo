@@ -40,7 +40,7 @@ import {
   type NavEntry,
   type NjamboHistoryState,
 } from "@/lib/navigation";
-import type { Profile, SceneName, SocialTarget } from "@/types/game";
+import type { MatchEventOutcome, Profile, SceneName, SocialTarget } from "@/types/game";
 
 /** Applique les triches de dev au profil : solde figé + pouvoirs équipés. */
 function applyDevProfile(p: Profile): Profile {
@@ -136,6 +136,8 @@ export interface EventReturnSnapshot {
   score?: number;
   rank?: number | null;
   takenAt: number;
+  /** Bilan autoritaire reçu directement dans match.result (évite toute course WebSocket au retour). */
+  matchOutcome?: MatchEventOutcome | null;
 }
 
 export type GameStableContextValue = Pick<
@@ -146,7 +148,6 @@ export type GameStableContextValue = Pick<
   | "endTransition"
   | "setSocialTarget"
   | "setEventDetailId"
-  | "eventReturn"
   | "setEventReturn"
   | "setCollectionTab"
   | "profile"
@@ -166,8 +167,47 @@ const GameContext = createContext<GameContextValue | null>(null);
 const GameStableContext = createContext<GameStableContextValue | null>(null);
 
 const STORAGE_KEY = "njambo-profile";
+const EVENT_RETURN_STORAGE_KEY = "njambo:event-return:v1";
+const EVENT_RETURN_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_STACK_LENGTH = 40;
 const DOUBLE_BACK_EXIT_MS = 2200;
+
+function loadStoredEventReturn(): EventReturnSnapshot | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(EVENT_RETURN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<EventReturnSnapshot>;
+    if (!parsed || typeof parsed.runId !== "string" || typeof parsed.eventId !== "string") return null;
+    const takenAt = typeof parsed.takenAt === "number" ? parsed.takenAt : Date.now();
+    if (Date.now() - takenAt > EVENT_RETURN_TTL_MS) {
+      window.sessionStorage.removeItem(EVENT_RETURN_STORAGE_KEY);
+      return null;
+    }
+    return {
+      runId: parsed.runId,
+      eventId: parsed.eventId,
+      stageIndex: typeof parsed.stageIndex === "number" ? parsed.stageIndex : 0,
+      losses: typeof parsed.losses === "number" ? parsed.losses : 0,
+      score: typeof parsed.score === "number" ? parsed.score : undefined,
+      rank: typeof parsed.rank === "number" || parsed.rank === null ? parsed.rank : undefined,
+      takenAt,
+      matchOutcome: parsed.matchOutcome ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function storeEventReturn(snapshot: EventReturnSnapshot | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!snapshot) window.sessionStorage.removeItem(EVENT_RETURN_STORAGE_KEY);
+    else window.sessionStorage.setItem(EVENT_RETURN_STORAGE_KEY, JSON.stringify(snapshot));
+  } catch {
+    // sessionStorage indisponible
+  }
+}
 
 /** Lit le profil depuis localStorage (fallback = défaut) */
 function loadStoredProfile(): Profile {
@@ -263,7 +303,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [profile, setProfileRaw] = useState<Profile>(() => applyDevProfile(loadStoredProfile()));
   const [socialTarget, setSocialTargetRaw] = useState<SocialTarget>(() => initialEntry.socialTarget ?? {});
   const [eventDetailId, setEventDetailIdRaw] = useState<string | null>(() => initialEntry.eventDetailId ?? null);
-  const [eventReturn, setEventReturn] = useState<EventReturnSnapshot | null>(null);
+  const [eventReturn, setEventReturnRaw] = useState<EventReturnSnapshot | null>(() => loadStoredEventReturn());
+  const setEventReturn = useCallback((snapshot: EventReturnSnapshot | null) => {
+    storeEventReturn(snapshot);
+    setEventReturnRaw(snapshot);
+  }, []);
   const [collectionTab, setCollectionTabRaw] = useState<"powers" | "items" | "cosmetics">(() => initialEntry.collectionTab ?? "powers");
   const [restoredRoomId, setRestoredRoomId] = useState<string | null>(() => initialEntry.roomId ?? null);
   const [exitToast, setExitToast] = useState<string | null>(null);
@@ -433,7 +477,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     const newEntry: NavEntry = {
       key: createNavKey(),
       scene: target,
-      eventDetailId: target === "event_detail" ? nextEventDetailId : null,
+      // Conserver eventDetailId pendant la table/résultat d'un événement pour permettre le retour direct vers la fiche événement.
+      eventDetailId: target === "event_detail" || target === "table" || target === "result" ? nextEventDetailId : null,
       socialTarget: target === "chat" || target === "public_profile" ? nextSocialTarget : undefined,
       collectionTab: target === "power_collection" ? nextCollectionTab : undefined,
       roomId: target === "lobby" ? nextRoomId : null,
@@ -471,8 +516,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
 
     if (options?.replace) {
-      const nextStack = [...stackRef.current];
       const idx = stackIndexRef.current;
+      const previous = idx > 0 ? stackRef.current[idx - 1] : null;
+      // Ex. [menu, events, event_detail, table] → replace par event_detail : fusionner avec l'entrée précédente identique.
+      if (previous && sameNavEntry(previous, newEntry)) {
+        const nextStack = stackRef.current.slice(0, idx);
+        const nextIdx = idx - 1;
+        stackRef.current = nextStack;
+        stackIndexRef.current = nextIdx;
+        saveNavStack(nextStack, nextIdx);
+        writeHistory(previous, "replace", historyDepthRef.current, nextIdx);
+        applyEntryToState(previous);
+        return;
+      }
+      const nextStack = [...stackRef.current];
       nextStack[idx] = newEntry;
       stackRef.current = nextStack;
       saveNavStack(nextStack, idx);
@@ -777,7 +834,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
     endTransition,
     setSocialTarget,
     setEventDetailId,
-    eventReturn,
     setEventReturn,
     setCollectionTab,
     profile,
@@ -798,7 +854,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     endTransition,
     setSocialTarget,
     setEventDetailId,
-    eventReturn,
+    setEventReturn,
     setCollectionTab,
     profile,
     setProfile,
@@ -862,6 +918,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     eventDetailId,
     setEventDetailId,
     eventReturn,
+    setEventReturn,
     collectionTab,
     setCollectionTab,
     profile,

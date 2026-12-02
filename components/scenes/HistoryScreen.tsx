@@ -5,6 +5,7 @@ import { useGame } from "@/contexts/GameContext";
 import { useAuth } from "@/hooks/useAuth";
 import { getEntranceAnimationStyle, useMotionProfile } from "@/lib/motion";
 import { listenMatchHistory } from "@/lib/playerData";
+import { rewardVisual } from "@/lib/eventRewards";
 import { NKAP } from "@/data/mock";
 import { NjamboIcon, NjamboMark } from "@/components/ui/Art";
 import { GameShell } from "@/components/ui/GameShell";
@@ -16,13 +17,34 @@ type HistoryFilter = "all" | "won" | "lost";
 function modeLabel(mode: MatchHistoryEntry["mode"]): string {
   if (mode === "bot") return "Contre l'IA";
   if (mode === "friends") return "Entre amis";
+  if (mode === "event") return "Événement";
   return "En ligne";
 }
 
 function modeToneClass(mode: MatchHistoryEntry["mode"]): string {
   if (mode === "friends") return styles.modePink;
   if (mode === "bot") return styles.modeTeal;
+  if (mode === "event") return styles.modeEvent;
   return styles.modeGold;
+}
+
+function formatEventPrizeSummary(match: MatchHistoryEntry): { label: string; positive: boolean } {
+  if (match.eventGrandPrize) {
+    return { label: "🏆 Grand Prix", positive: true };
+  }
+  const hasRewards = Boolean(match.eventRewards && match.eventRewards.length > 0);
+  if (match.eventWonPrize || (match.won && hasRewards)) {
+    if (hasRewards && match.eventRewards) {
+      const first = rewardVisual(match.eventRewards[0]).label;
+      const extra = match.eventRewards.length > 1 ? ` +${match.eventRewards.length - 1}` : "";
+      return { label: `✓ ${first}${extra}`, positive: true };
+    }
+    return { label: "✓ Prix gagné", positive: true };
+  }
+  if (match.won) {
+    return { label: "✓ Gagné", positive: true };
+  }
+  return { label: "Aucun prix", positive: false };
 }
 
 export function HistoryScreen() {
@@ -139,45 +161,64 @@ export function HistoryScreen() {
           </div>
         ) : (
           <div className={styles.ticketList}>
-            {filteredMatches.map((match, i) => (
-              <article
-                key={match.id}
-                className={`${styles.ticket} ${match.won ? styles.ticketWin : styles.ticketLoss}`}
-                style={getEntranceAnimationStyle(motion, i, { duration: 0.3, step: 0.04 })}
-              >
-                <span className={styles.ticketBadge}>
-                  <NjamboIcon
-                    name={match.won ? "trophy" : "history"}
-                    tone={match.won ? "gold" : "pink"}
-                    size={24}
-                  />
-                </span>
+            {filteredMatches.map((match, i) => {
+              const eventPrize = match.mode === "event" ? formatEventPrizeSummary(match) : null;
+              return (
+                <article
+                  key={match.id}
+                  className={`${styles.ticket} ${match.won ? styles.ticketWin : styles.ticketLoss}`}
+                  style={getEntranceAnimationStyle(motion, i, { duration: 0.3, step: 0.04 })}
+                >
+                  <span className={styles.ticketBadge}>
+                    <NjamboIcon
+                      name={match.eventGrandPrize ? "crown" : match.won ? "trophy" : "history"}
+                      tone={match.won ? "gold" : "pink"}
+                      size={24}
+                    />
+                  </span>
 
-                <div className={styles.ticketBody}>
-                  <div className={styles.ticketTop}>
-                    <strong className={styles.ticketOutcome}>
-                      {match.won ? "Victoire" : "Défaite"}
-                    </strong>
-                    <span className={`${styles.modeBadge} ${modeToneClass(match.mode)}`}>
-                      {modeLabel(match.mode)}
-                    </span>
-                    {match.doubles && (
-                      <span className={styles.ngataStamp}>NGATA ×2</span>
-                    )}
+                  <div className={styles.ticketBody}>
+                    <div className={styles.ticketTop}>
+                      <strong className={styles.ticketOutcome}>
+                        {match.won ? "Victoire" : "Défaite"}
+                      </strong>
+                      <span className={`${styles.modeBadge} ${modeToneClass(match.mode)}`}>
+                        {modeLabel(match.mode)}
+                      </span>
+                      {match.doubles && (
+                        <span className={styles.ngataStamp}>NGATA ×2</span>
+                      )}
+                    </div>
+                    <div className={styles.ticketMeta}>
+                      {match.eventTitle ? (
+                        <>
+                          <span><b>{match.eventTitle}</b>{match.stageTitle ? ` · ${match.stageTitle}` : ""}</span>
+                          <span>·</span>
+                        </>
+                      ) : null}
+                      <span>Gagnant : <b>{match.winnerName}</b></span>
+                      <span>·</span>
+                      <span>{new Date(match.createdAt).toLocaleDateString("fr-FR")}</span>
+                    </div>
                   </div>
-                  <div className={styles.ticketMeta}>
-                    <span>Gagnant : <b>{match.winnerName}</b></span>
-                    <span>·</span>
-                    <span>{new Date(match.createdAt).toLocaleDateString("fr-FR")}</span>
-                  </div>
-                </div>
 
-                <div className={`${styles.ticketDelta} ${match.gain >= 0 ? styles.deltaPos : styles.deltaNeg}`}>
-                  {match.gain >= 0 ? "+" : ""}
-                  {NKAP(match.gain)}
-                </div>
-              </article>
-            ))}
+                  {eventPrize ? (
+                    <div
+                      className={`${styles.ticketDelta} ${styles.deltaEvent} ${
+                        eventPrize.positive ? styles.deltaPos : styles.deltaNeg
+                      }`}
+                    >
+                      {eventPrize.label}
+                    </div>
+                  ) : (
+                    <div className={`${styles.ticketDelta} ${match.gain >= 0 ? styles.deltaPos : styles.deltaNeg}`}>
+                      {match.gain >= 0 ? "+" : ""}
+                      {NKAP(match.gain)}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

@@ -45,9 +45,12 @@ export function rewardVisual(reward: Reward): { src: string; label: string } {
     };
   }
   if (reward.type === "cosmetic") {
+    const isBundle = Boolean(reward.bundleItems?.length);
     return {
-      src: reward.imageUrl ?? sysAsset("/assets/njambo/books/card-back-128.webp"),
-      label: reward.name ?? "Cosmétique exclusif",
+      src: reward.imageUrl ?? sysAsset(isBundle ? "/assets/njambo/economy/pack-chefferie-256.webp" : "/assets/njambo/books/card-back-128.webp"),
+      label: isBundle
+        ? `${reward.name ?? "Ensemble cosmétique"} (${reward.bundleItems!.length} pièces)`
+        : reward.name ?? "Cosmétique exclusif",
     };
   }
   return {

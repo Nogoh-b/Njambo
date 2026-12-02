@@ -11,6 +11,7 @@ import { GAME_MOMENTS, GAME_MOMENT_KEYS, momentIssuesForAnimV2, v2Ref, type Mome
 import { DEFAULT_ANIMS_V2_BY_ID } from "@/engine/anim/v2/defaults";
 import { normalizeAnimV2, validateAnimV2, type AnimV2 } from "@/engine/anim/v2/model";
 import { adminApi, adminErrorText, issuesFromError, type AdminAnimV2Row } from "../adminApi";
+import { AdminPanel } from "../adminUi";
 import { AnimV2Editor } from "./AnimV2Editor";
 import styles from "../AdminConsole.module.css";
 
@@ -123,11 +124,12 @@ export function AnimV2Admin({ onChanged }: { onChanged?(): void }) {
           </aside>
           {model ? (
             <div>
-              <section className={styles.panel}>
-                <h2 style={{ margin: 0 }}>{model.name || "Sans nom"} <code className={styles.hint}>{model.id}</code></h2>
-                <p className={styles.hint} style={{ margin: "4px 0 0" }}>{editing?.isNew ? "nouveau" : row ? status(row) : ""}{dirty ? " · modifications non enregistrées" : ""}</p>
-                {usedBy.length > 0 && <p className={styles.hint} style={{ margin: "4px 0 0", color: "var(--gold)" }}>Anime dans le jeu : {usedBy.join(", ")}. Une publication change ce moment pour tous les joueurs.</p>}
-                <div className={styles.row} style={{ marginTop: 10 }}>
+              <AdminPanel
+                title={<>{model.name || "Sans nom"} <code className={styles.hint}>{model.id}</code></>}
+                subtitle={`${editing?.isNew ? "nouveau" : row ? status(row) : ""}${dirty ? " · modifications non enregistrées" : ""}`}
+              >
+                {usedBy.length > 0 && <p className={styles.hint} style={{ margin: "0 0 8px", color: "var(--gold)" }}>Anime dans le jeu : {usedBy.join(", ")}. Une publication change ce moment pour tous les joueurs.</p>}
+                <div className={styles.row}>
                   <button type="button" className={styles.btn} disabled={busy} data-testid="v2-save" onClick={() => void saveDraft()}>Enregistrer le brouillon</button>
                   <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || blocking.length > 0} data-testid="v2-publish" onClick={() => void publish()}>Publier</button>
                   <button type="button" className={styles.btn} disabled={busy} onClick={duplicate}>Dupliquer</button>
@@ -135,7 +137,7 @@ export function AnimV2Admin({ onChanged }: { onChanged?(): void }) {
                   {row?.published && <button type="button" className={styles.btn} disabled={busy} onClick={() => void toggleArchive()}>{row.archived ? "Désarchiver" : "Archiver"}</button>}
                   {DEFAULT_ANIMS_V2_BY_ID[model.id] && row?.published && <button type="button" className={styles.btn} disabled={busy} onClick={() => setEditing((current) => current && { ...current, model: normalizeAnimV2(DEFAULT_ANIMS_V2_BY_ID[model.id]) })}>Revenir au modèle du jeu</button>}
                 </div>
-              </section>
+              </AdminPanel>
               <AnimV2Editor model={model} isNew={editing?.isNew ?? false} extraIssues={[...momentIssues, ...(blocking.length ? [] : serverIssues)]} onChange={(next) => setEditing((current) => current && { ...current, model: next })} />
             </div>
           ) : <p className={styles.empty}>Choisis un modèle dans la bibliothèque.</p>}

@@ -130,6 +130,14 @@ function validateReward(raw: unknown): string | null {
     case "cosmetic":
       if (typeof r.cosmeticId !== "string" || !OFFER_ID_RE.test(r.cosmeticId)) return "Identifiant cosmétique invalide.";
       if (typeof r.rarity !== "string" || !(COSMETIC_RARITIES_LIST as readonly string[]).includes(r.rarity)) return "Rareté cosmétique invalide.";
+      if (r.bundleItems !== undefined) {
+        if (!Array.isArray(r.bundleItems) || r.bundleItems.length < 2 || r.bundleItems.length > 13) {
+          return "Un ensemble cosmétique doit inclure entre 2 et 13 pièces.";
+        }
+        for (const itemId of r.bundleItems) {
+          if (typeof itemId !== "string" || !OFFER_ID_RE.test(itemId)) return "Pièce d’ensemble cosmétique invalide.";
+        }
+      }
       return null;
     default:
       return "Type de récompense inconnu.";
@@ -271,4 +279,31 @@ export function primaryPowerCardReward(offer: Pick<OfferDefinition, "type" | "re
 export function primaryCosmeticReward(offer: Pick<OfferDefinition, "type" | "rewards">): Extract<Reward, { type: "cosmetic" }> | null {
   const found = offer.rewards.find((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic");
   return found ?? null;
+}
+
+/** Retourne toutes les récompenses cosmétiques d'une offre. */
+export function cosmeticRewardsOf(offer: Pick<OfferDefinition, "rewards">): Array<Extract<Reward, { type: "cosmetic" }>> {
+  return offer.rewards.filter((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic");
+}
+
+/** Retourne tous les identifiants cosmétiques octroyés par une offre (y compris les pièces d'un ensemble). */
+export function allCosmeticIdsInOffer(
+  offer: Pick<OfferDefinition, "rewards">,
+  catalogBundleItemsById?: ReadonlyMap<string, readonly string[]>,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (id: string) => {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+  for (const reward of cosmeticRewardsOf(offer)) {
+    push(reward.cosmeticId);
+    const items = reward.bundleItems ?? catalogBundleItemsById?.get(reward.cosmeticId);
+    if (Array.isArray(items)) {
+      for (const itemId of items) push(itemId);
+    }
+  }
+  return out;
 }

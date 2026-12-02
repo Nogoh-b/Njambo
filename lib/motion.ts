@@ -4,6 +4,7 @@ import { createContext, createElement, useContext, useEffect, useLayoutEffect, u
 import { useReducedMotion } from "motion/react";
 import type { Variants } from "motion/react";
 import { useSettings } from "@/contexts/SettingsContext";
+import { acquireIdlePreloadPause } from "@/lib/idlePreload";
 import { MOTION_DURATION_MS } from "@/lib/motionTokens";
 import {
   lowerMotionLevel,
@@ -63,19 +64,26 @@ const MotionProfileContext = createContext<MotionProfile | null>(null);
 
 const MOTION_PROBE_EVENT = "njambo:motion-probe";
 
-/** Demande une nouvelle mesure de fluidité (ex. à l'ouverture de la table).
- *  Sans effet si le joueur a choisi un niveau fixe dans les Options. */
-export function requestMotionProbe(delayMs = 1_200): void {
-  if (typeof window === "undefined") return;
-  window.setTimeout(() => window.dispatchEvent(new Event(MOTION_PROBE_EVENT)), delayMs);
+/** Demande une nouvelle mesure de fluidité (ex. à l'ouverture effective de la table).
+ *  Sans effet si le joueur a choisi un niveau fixe dans les Options.
+ *  Retourne une fonction d'annulation (évite qu'un écran démonté sonde l'écran suivant). */
+export function requestMotionProbe(delayMs = 1_200, onDispatch?: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const timerId = window.setTimeout(() => {
+    onDispatch?.();
+    window.dispatchEvent(new Event(MOTION_PROBE_EVENT));
+  }, delayMs);
+  return () => window.clearTimeout(timerId);
 }
 
-export function MotionProfileProvider({ children, clientOnly = false }: {
+export function MotionProfileProvider({ children, clientOnly = false, revealed = true }: {
   children: ReactNode;
   /** Arbre jamais rendu côté serveur (le jeu, chargé par AppBootstrap) : l'appareil est lu dès le
    *  1er rendu. Sans cela, un téléphone affichait l'accueil en niveau maximal (calques, animations
    *  lourdes) puis basculait en Performance ~100 ms plus tard : double travail au démarrage. */
   clientOnly?: boolean;
+  /** Attend la fin du SplashScreen avant de déclencher la sonde FPS de démarrage. */
+  revealed?: boolean;
 }) {
   const { animationsOn, motionQuality } = useSettings();
   const prefersReducedRaw = useReducedMotion();
@@ -115,15 +123,24 @@ export function MotionProfileProvider({ children, clientOnly = false }: {
       setRuntimeLevel(null);
       return;
     }
-    if (!mounted || !animationsOn) return;
+    if (!mounted || !animationsOn || !revealed) return;
     let animationFrame = 0;
     let probing = false;
+    let releasePreloadPause: (() => void) | null = null;
+
+    const stopPause = () => {
+      releasePreloadPause?.();
+      releasePreloadPause = null;
+    };
 
     // Mesure la fluidité pendant 3 s ; si plus de 10 % des images sont lentes,
-    // on descend d'un cran (full → balanced → lite).
+    // on descend d'un cran (full → balanced → lite). On suspend `idlePreload`
+    // pendant la mesure pour éviter qu'un préchargement en arrière-plan ne fasse
+    // chuter le profil d'animation de toute la session.
     const runProbe = () => {
       if (probing || document.visibilityState !== "visible") return;
       probing = true;
+      releasePreloadPause = acquireIdlePreloadPause("motion-probe");
       const startedAt = performance.now();
       let previous = startedAt;
       let total = 0;
@@ -140,6 +157,7 @@ export function MotionProfileProvider({ children, clientOnly = false }: {
         }
         if (now - startedAt >= 3_000) {
           probing = false;
+          stopPause();
           if (shouldDegradeMotion(total, slow)) {
             setRuntimeLevel((current) => lowerMotionLevel(current ?? selectedLevelRef.current));
           }
@@ -150,19 +168,20 @@ export function MotionProfileProvider({ children, clientOnly = false }: {
       animationFrame = requestAnimationFrame(sample);
     };
 
-    // 1re mesure au démarrage, puis une nouvelle à chaque début de partie
-    // (la table est bien plus lourde que le menu) via requestMotionProbe().
-    const warmupTimer = setTimeout(runProbe, 1_500);
+    // 1re mesure après la fin de l'ouverture du Salon (~2,2 s post-révélation, hors fenêtre
+    // d'animation d'entrée et d'amorçage audio), puis à l'ouverture effective de la table via requestMotionProbe().
+    const warmupTimer = setTimeout(runProbe, 2_200);
     const onProbeRequest = () => runProbe();
     window.addEventListener(MOTION_PROBE_EVENT, onProbeRequest);
     return () => {
       clearTimeout(warmupTimer);
       window.removeEventListener(MOTION_PROBE_EVENT, onProbeRequest);
       cancelAnimationFrame(animationFrame);
+      stopPause();
     };
   // selectedLevel absent des deps: le sampler tourne une seule fois par
   // session, pas a chaque resize. Valeur courante lue via selectedLevelRef.
-  }, [animationsOn, motionQuality, mounted]);
+  }, [animationsOn, motionQuality, mounted, revealed]);
 
   const prefersReduced = mounted ? prefersReducedRaw : false;
 

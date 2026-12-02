@@ -186,11 +186,15 @@ function fireReaction(ctx: ChoreoContext, run: MotifRun, instance: ReactionInsta
   switch (reaction.type) {
     case "flash": {
       const size = 150;
-      overlay(ctx, "flash", { left: `${at.x - size / 2}px`, top: `${at.y - size / 2}px`, width: `${size}px`, height: `${size}px`, borderRadius: "50%", background: `radial-gradient(circle, rgba(255,250,232,.95), ${color}99 35%, transparent 70%)`, mixBlendMode: "screen" },
+      overlay(ctx, "flash", { left: `${at.x - size / 2}px`, top: `${at.y - size / 2}px`, width: `${size}px`, height: `${size}px`, borderRadius: "50%", background: `radial-gradient(circle, rgba(255,250,232,.92), ${color}88 35%, transparent 70%)` },
         [{ opacity: 0.95, transform: "scale(.45)" }, { opacity: 0, transform: "scale(1.15)" }], durationMs);
       break;
     }
     case "ring": {
+      if (ctx.fxCanvas) {
+        ctx.fxCanvas.spawnShockwave(at.x, at.y, color, 78);
+        break;
+      }
       const size = 60;
       overlay(ctx, "ring", { left: `${at.x - size / 2}px`, top: `${at.y - size * 0.35}px`, width: `${size}px`, height: `${size * 0.7}px`, borderRadius: "50%", border: `4px solid ${color}` },
         [{ opacity: 1, transform: "scale(.4)" }, { opacity: 0, transform: "scale(2.6)" }], durationMs);
@@ -198,6 +202,10 @@ function fireReaction(ctx: ChoreoContext, run: MotifRun, instance: ReactionInsta
     }
     case "burst": {
       const count = lite ? 8 : 18;
+      if (ctx.fxCanvas) {
+        ctx.fxCanvas.spawnBurst(at.x, at.y, color, count);
+        break;
+      }
       for (let i = 0; i < count; i++) {
         const angle = (i / count) * Math.PI * 2 + hash(i) * 0.4, distance = 26 + hash(i + 9) * 50;
         overlay(ctx, "burst", { left: `${at.x - 3}px`, top: `${at.y - 3}px`, width: "6px", height: "6px", borderRadius: "50%", background: i % 3 === 0 ? TONE_COLORS.teal : color, boxShadow: `0 0 6px ${color}` },
@@ -280,6 +288,10 @@ function fireReaction(ctx: ChoreoContext, run: MotifRun, instance: ReactionInsta
 /* ─────────────── Traînées ─────────────── */
 
 function emitSpark(ctx: ChoreoContext, at: Point, seed: number, color: string) {
+  if (ctx.fxCanvas) {
+    ctx.fxCanvas.spawnSpark(at.x, at.y, hash(seed + 1.7) < 0.75 ? color : TONE_COLORS.teal);
+    return;
+  }
   const angle = hash(seed) * Math.PI * 2, distance = 10 + hash(seed + 7.3) * 30, size = 2 + hash(seed + 3.1) * 3;
   overlay(ctx, "spark", { left: `${at.x - size / 2}px`, top: `${at.y - size / 2}px`, width: `${size}px`, height: `${size}px`, borderRadius: "50%", background: hash(seed + 1.7) < 0.75 ? color : TONE_COLORS.teal, boxShadow: `0 0 5px ${color}` },
     [{ opacity: 1, transform: "translate(0,0)" }, { opacity: 0, transform: `translate(${Math.cos(angle) * distance}px, ${Math.sin(angle) * distance + 12}px)` }], 520);
@@ -456,7 +468,7 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
             const node = document.createElement("div");
             node.setAttribute("data-choreo-fx", "trail");
             const size = width * (0.9 - i * 0.12);
-            Object.assign(node.style, { position: "absolute", left: "0", top: "0", width: `${size}px`, height: `${size}px`, borderRadius: "50%", pointerEvents: "none", background: `radial-gradient(circle, ${color}cc, ${color}00 70%)`, mixBlendMode: "screen", opacity: "0" });
+            Object.assign(node.style, { position: "absolute", left: "0", top: "0", width: `${size}px`, height: `${size}px`, borderRadius: "50%", pointerEvents: "none", background: `radial-gradient(circle, ${color}b8, ${color}00 70%)`, opacity: "0" });
             host.appendChild(node);
             return { node, halfSize: size / 2 };
           });

@@ -42,12 +42,16 @@ export function EventOutcomeOverlay({ outcome, event, tone, onClose, onContinue,
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const rewards = outcome.kind === "advance" || outcome.kind === "completed" ? outcome.rewards : [];
+
   const copy = (() => {
     switch (outcome.kind) {
       case "advance":
         return {
           kicker: `Table ${outcome.stageIndex + 1} / ${total} validée`,
           title: "Table remportée !",
+          verdict: rewards.length > 0 ? "✓ Prix de la table remporté" : "✓ Table validée",
+          verdictTone: "won" as const,
           body: `${stage?.title ?? "Étape"} est à toi. La table ${outcome.stageIndex + 2} t’attend.`,
           cta: "Table suivante",
         };
@@ -55,34 +59,40 @@ export function EventOutcomeOverlay({ outcome, event, tone, onClose, onContinue,
         return outcome.perfect ? {
           kicker: `${event.title} · ${total} / ${total} · sans perdre une vie`,
           title: "Parcours parfait !",
-          body: "Aucune vie perdue : le bonus des légendes est pour toi.",
+          verdict: "🏆 Grand Prix + Bonus parfait remportés",
+          verdictTone: "grand" as const,
+          body: "Aucune vie perdue : le Grand Prix et le bonus des légendes sont pour toi.",
           cta: null,
         } : {
           kicker: `${event.title} · ${total} / ${total}`,
           title: "Grand prix !",
-          body: "Tu as traversé toutes les tables du parcours.",
+          verdict: "🏆 Grand Prix remporté",
+          verdictTone: "grand" as const,
+          body: "Tu as traversé toutes les tables du parcours et remporté le Grand Prix.",
           cta: null,
         };
       case "life_lost":
         return {
           kicker: `Table ${outcome.stageIndex + 1} / ${total}`,
           title: "Une vie perdue",
-          body: `Ta progression est conservée. Il te reste ${livesLeft} vie${livesLeft > 1 ? "s" : ""}.`,
+          verdict: "✕ Prix de la table non remporté",
+          verdictTone: "lost" as const,
+          body: `Aucun prix remporté sur cette table. Ta progression est conservée : il te reste ${livesLeft} vie${livesLeft > 1 ? "s" : ""}.`,
           cta: "Retenter la table",
         };
       case "eliminated":
         return {
           kicker: `${event.title}`,
           title: "Éliminé",
+          verdict: "✕ Grand Prix non remporté",
+          verdictTone: "lost" as const,
           body: revive
-            ? `Plus aucune vie à la table ${outcome.stageIndex + 1} / ${total}… mais tu peux encore sauver ton parcours.`
-            : `Plus aucune vie : ton parcours s’arrête à la table ${outcome.stageIndex + 1} / ${total}.`,
+            ? `Aucun prix remporté et plus aucune vie à la table ${outcome.stageIndex + 1} / ${total}… mais tu peux encore sauver ton parcours.`
+            : `Le Grand Prix n’a pas été remporté : ton parcours s’arrête à la table ${outcome.stageIndex + 1} / ${total}.`,
           cta: null,
         };
     }
   })();
-
-  const rewards = outcome.kind === "advance" || outcome.kind === "completed" ? outcome.rewards : [];
   const progressBefore = outcome.kind === "advance" ? outcome.stageIndex / total : outcome.kind === "completed" ? (total - 1) / total : outcome.stageIndex / total;
   const progressAfter = outcome.kind === "advance" ? (outcome.stageIndex + 1) / total : outcome.kind === "completed" ? 1 : progressBefore;
 
@@ -111,6 +121,9 @@ export function EventOutcomeOverlay({ outcome, event, tone, onClose, onContinue,
 
         <p className={styles.kicker}>{copy.kicker}</p>
         <h2 id="event-outcome-title" className={styles.title}>{copy.title}</h2>
+        <span className={`${styles.prizeVerdict} ${styles[`verdict_${copy.verdictTone}`]}`} role="status">
+          {copy.verdict}
+        </span>
 
         {/* Vies : la gemme perdue se brise, les autres restent. */}
         <div className={styles.lives} aria-label={`${livesLeft} vie${livesLeft > 1 ? "s" : ""} sur ${event.allowedLosses}`}>

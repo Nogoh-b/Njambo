@@ -31,6 +31,7 @@ import {
 import { backendCallable } from "@/lib/backendCallable";
 import { generateSecureId } from "@/lib/cryptoUtils";
 import { adminApi, adminErrorText } from "./adminApi";
+import { AdminPanel } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 const MODE_LABELS: Record<TableExperienceMode, string> = {
@@ -303,33 +304,28 @@ export function TableExperienceAdmin() {
       ) : (
         <>
           {/* ── 1. Interrupteur général d'urgence ── */}
-          <section className={styles.panel}>
-            <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h2 style={{ marginBottom: 4 }}>Interrupteur général (Kill Switch)</h2>
-                <p className={styles.hint} style={{ margin: 0 }}>
-                  Coupé par défaut : la table existante reste strictement identique tant que tu n’actives pas cette case.
-                </p>
-              </div>
-              <div className={styles.row}>
-                <label className={styles.check}>
-                  <input
-                    type="checkbox"
-                    data-testid="table-exp-master"
-                    checked={value.masterEnabled}
-                    onChange={(e) => updateConfig({ ...value, masterEnabled: e.target.checked })}
-                  />
-                  Activer l’expérience de table
-                </label>
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.small} ${styles.danger}`}
-                  onClick={() => updateConfig(applyTableExperiencePreset(value, "none"))}
-                >
-                  Tout couper
-                </button>
-              </div>
-            </div>
+          <AdminPanel
+            title="Interrupteur général (Kill Switch)"
+            subtitle="Coupé par défaut : la table existante reste strictement identique tant que tu n’actives pas cette case."
+            actions={
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.small} ${styles.danger}`}
+                onClick={() => updateConfig(applyTableExperiencePreset(value, "none"))}
+              >
+                Tout couper
+              </button>
+            }
+          >
+            <label className={styles.check}>
+              <input
+                type="checkbox"
+                data-testid="table-exp-master"
+                checked={value.masterEnabled}
+                onChange={(e) => updateConfig({ ...value, masterEnabled: e.target.checked })}
+              />
+              Activer l’expérience de table
+            </label>
 
             {value.masterEnabled && enabledMissingBotCount > 0 && (
               <div
@@ -355,18 +351,14 @@ export function TableExperienceAdmin() {
                 </button>
               </div>
             )}
-          </section>
+          </AdminPanel>
 
           {/* ── 1 bis. Plateau de table par défaut (accès rapide) ── */}
-          <section className={styles.panel}>
-            <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 10 }}>
-              <div>
-                <h2 style={{ marginBottom: 4 }}>Plateau de table par défaut</h2>
-                <p className={styles.hint} style={{ margin: 0 }}>
-                  Appliqué immédiatement à la table dès que « Plateaux texturés » est activé (modifie le même réglage que Cosmétiques).
-                </p>
-              </div>
-              {!value.features.skinTextures.enabled && (
+          <AdminPanel
+            title="Plateau de table par défaut"
+            subtitle="Appliqué immédiatement à la table dès que « Plateaux texturés » est activé (modifie le même réglage que Cosmétiques)."
+            actions={
+              !value.features.skinTextures.enabled ? (
                 <button
                   type="button"
                   className={`${styles.btn} ${styles.small}`}
@@ -374,8 +366,9 @@ export function TableExperienceAdmin() {
                 >
                   Activer « Plateaux texturés »
                 </button>
-              )}
-            </div>
+              ) : undefined
+            }
+          >
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10 }}>
               {BUILTIN_TABLE_SKINS.map((asset) => {
                 const isActive = asset.isCoreDefault
@@ -420,14 +413,13 @@ export function TableExperienceAdmin() {
                 );
               })}
             </div>
-          </section>
+          </AdminPanel>
 
           {/* ── 2. Les 10 préréglages d'itérations ── */}
-          <section className={styles.panel}>
-            <h2>Préréglages des 10 itérations</h2>
-            <p className={styles.hint} style={{ marginTop: -6, marginBottom: 12 }}>
-              Clique une itération pour pré-remplir les interrupteurs d’un coup, puis affine fonction par fonction si besoin.
-            </p>
+          <AdminPanel
+            title="Préréglages des 10 itérations"
+            subtitle="Clique une itération pour pré-remplir les interrupteurs d’un coup, puis affine fonction par fonction si besoin."
+          >
             <div className={styles.grid2}>
               {TABLE_EXPERIENCE_PRESETS.map((preset) => {
                 const selected = value.activePresetId === preset.id && value.masterEnabled;
@@ -462,11 +454,10 @@ export function TableExperienceAdmin() {
                 );
               })}
             </div>
-          </section>
+          </AdminPanel>
 
           {/* ── 3. Testeurs privés & simulateur de résolution ── */}
-          <section className={styles.panel}>
-            <h2>Déploiement progressif, testeurs &amp; aperçu en direct</h2>
+          <AdminPanel title="Déploiement progressif, testeurs & aperçu en direct">
             <div className={styles.grid2}>
               <div className={styles.field}>
                 <span>UIDs testeurs (contournent un déploiement à 0 %)</span>
@@ -555,25 +546,22 @@ export function TableExperienceAdmin() {
                 </div>
               </div>
             </div>
-          </section>
+          </AdminPanel>
 
           {/* ── 4. Interrupteurs fonction par fonction ── */}
-          <section className={styles.panel}>
-            <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 10 }}>
-              <h2 style={{ margin: 0 }}>Réglage fin par fonctionnalité ({enabledCount}/{TABLE_FEATURE_IDS.length})</h2>
-              <div className={styles.filters} style={{ marginBottom: 0 }}>
-                {(["all", "visual", "emotes", "chat", "ambiance"] as const).map((group) => (
-                  <button
-                    key={group}
-                    type="button"
-                    className={styles.chip}
-                    aria-pressed={groupFilter === group}
-                    onClick={() => setGroupFilter(group)}
-                  >
-                    {GROUP_LABELS[group]}
-                  </button>
-                ))}
-              </div>
+          <AdminPanel title={`Réglage fin par fonctionnalité (${enabledCount}/${TABLE_FEATURE_IDS.length})`}>
+            <div className={styles.filters} style={{ marginBottom: 12 }}>
+              {(["all", "visual", "emotes", "chat", "ambiance"] as const).map((group) => (
+                <button
+                  key={group}
+                  type="button"
+                  className={styles.chip}
+                  aria-pressed={groupFilter === group}
+                  onClick={() => setGroupFilter(group)}
+                >
+                  {GROUP_LABELS[group]}
+                </button>
+              ))}
             </div>
 
             <div className={styles.tableWrap}>
@@ -663,11 +651,10 @@ export function TableExperienceAdmin() {
                 </tbody>
               </table>
             </div>
-          </section>
+          </AdminPanel>
 
           {/* ── 5. Paramètres Chat, Émojis et Hype ── */}
-          <section className={styles.panel}>
-            <h2>Chat, anti-spam émojis &amp; Hype</h2>
+          <AdminPanel title="Chat, anti-spam émojis & Hype">
             <div className={styles.grid3}>
               <div className={styles.stageCard} style={{ marginTop: 0 }}>
                 <strong style={{ display: "block", marginBottom: 10 }}>Chat de table</strong>
@@ -809,7 +796,7 @@ export function TableExperienceAdmin() {
                 </button>
               </div>
             </div>
-          </section>
+          </AdminPanel>
 
           <div className={styles.row} style={{ marginTop: 14 }}>
             <button

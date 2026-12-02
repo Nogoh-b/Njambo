@@ -35,14 +35,15 @@ const TER_SPARKS: Array<{ x: string; size: string; dur: string; delay: string; s
   { x: "93%", size: "3.5px", dur: "10.6s", delay: "-7.2s", sway: "-12px", color: "#1de4be" },
 ];
 
-type EventState = "active" | "upcoming" | "ended" | "full" | "eliminated";
+type EventState = "active" | "upcoming" | "ended" | "full" | "eliminated" | "completed";
 
 const EVENT_STATES: Record<EventState, { label: string; className: string }> = {
   active: { label: "En direct", className: "stateLive" },
   upcoming: { label: "Bientôt", className: "stateSoon" },
   ended: { label: "Terminé", className: "stateEnded" },
   full: { label: "Complet", className: "stateEnded" },
-  eliminated: { label: "Éliminé", className: "stateEliminated" },
+  eliminated: { label: "Éliminé · Non remporté", className: "stateEliminated" },
+  completed: { label: "Grand Prix remporté ✓", className: "stateCompleted" },
 };
 
 const EVENT_DATE_FORMATTER = new Intl.DateTimeFormat("fr-FR", {
@@ -89,12 +90,19 @@ const EventGalaCard = memo(function EventGalaCard({
   onRefreshNow: () => void;
 }) {
   const availability = eventState(event, now);
-  const state: EventState = run?.status === "eliminated" ? "eliminated" : availability;
+  const runCompleted = run?.status === "completed";
+  const runEliminated = run?.status === "eliminated";
+  const runActive = Boolean(run && (run.status === "active" || run.status === "matchmaking"));
+  const state: EventState = runCompleted ? "completed" : runEliminated ? "eliminated" : availability;
   const status = EVENT_STATES[state];
   const art = eventArt(event, "thumb");
   const isPvp = event.mode === "pvp";
   const stageCount = event.stages.length;
-  const completedStages = run?.status === "eliminated" ? 0 : (run?.stageIndex ?? 0);
+  const completedStages = runCompleted
+    ? stageCount
+    : runEliminated
+    ? Math.min(run.stageIndex, stageCount)
+    : (run?.stageIndex ?? 0);
   const lossesUsed = run?.losses ?? 0;
   const livesLeft = Math.max(0, event.allowedLosses - lossesUsed);
   const countdown = eventCountdown(event, now);
@@ -177,18 +185,18 @@ const EventGalaCard = memo(function EventGalaCard({
         <div className={styles.miniTrailBar} aria-label={`Parcours de ${stageCount} tables`}>
           <div className={styles.miniTrailNodes}>
             {event.stages.map((stage, sIdx) => {
-              const done = Boolean(run && run.status !== "eliminated" && sIdx < completedStages);
+              const done = Boolean(run && sIdx < completedStages);
+              const eliminatedHere = Boolean(runEliminated && sIdx === Math.min(completedStages, Math.max(0, stageCount - 1)));
               const current = Boolean(
-                (run && run.status !== "eliminated" && sIdx === completedStages) ||
-                  (!run && sIdx === 0),
+                (runActive && sIdx === completedStages) || (!run && sIdx === 0),
               );
               return (
                 <div key={stage.id} className={styles.miniTrailStep}>
                   <span
-                    className={`${styles.miniOvalNode}${done ? ` ${styles.miniOvalDone}` : ""}${current ? ` ${styles.miniOvalNow}` : ""}`}
+                    className={`${styles.miniOvalNode}${done ? ` ${styles.miniOvalDone}` : ""}${eliminatedHere ? ` ${styles.miniOvalEliminated}` : ""}${current ? ` ${styles.miniOvalNow}` : ""}`}
                     title={stage.title}
                   >
-                    {done ? "✓" : stage.order}
+                    {done ? "✓" : eliminatedHere ? "✕" : stage.order}
                   </span>
                   <span
                     className={`${styles.miniTrailWire}${done ? ` ${styles.miniTrailWireLit}` : ""}`}
@@ -197,8 +205,11 @@ const EventGalaCard = memo(function EventGalaCard({
                 </div>
               );
             })}
-            <span className={styles.miniTrophyGoal} aria-hidden="true">
-              <NjamboIcon name="trophy" tone="gold" size={16} />
+            <span
+              className={`${styles.miniTrophyGoal}${runCompleted ? ` ${styles.miniTrophyWon}` : ""}${runEliminated ? ` ${styles.miniTrophyLost}` : ""}`}
+              aria-hidden="true"
+            >
+              <NjamboIcon name={runCompleted ? "crown" : "trophy"} tone="gold" size={16} />
             </span>
           </div>
 
@@ -216,7 +227,7 @@ const EventGalaCard = memo(function EventGalaCard({
                 </span>
               );
             })}
-            <span className={styles.livesCaption}>{event.allowedLosses} vies</span>
+            <span className={styles.livesCaption}>{livesLeft}/{event.allowedLosses} vies</span>
           </div>
         </div>
       </div>
@@ -231,12 +242,23 @@ const EventGalaCard = memo(function EventGalaCard({
       {/* ─── SOUCHE BASSE : TRÉSOR FINAL 2,5D + BOUTON 3D ─── */}
       <div className={styles.ticketStubBody}>
         <div className={styles.prizeShowcase}>
-          <span className={styles.prizeEyebrow}>Grand Prix final</span>
+          <span
+            className={`${styles.prizeEyebrow}${runCompleted ? ` ${styles.prizeEyebrowWon}` : ""}${runEliminated ? ` ${styles.prizeEyebrowLost}` : ""}`}
+          >
+            {runCompleted
+              ? "🏆 Grand Prix remporté ✓"
+              : runEliminated
+              ? "✕ Grand Prix non remporté"
+              : "Grand Prix final"}
+          </span>
           <div className={styles.prizeItemsRow}>
             {event.finalReward.map((reward, rIdx) => {
               const vis = rewardVisual(reward);
               return (
-                <span key={rIdx} className={styles.prizeItemChip}>
+                <span
+                  key={rIdx}
+                  className={`${styles.prizeItemChip}${runCompleted ? ` ${styles.prizeItemChipWon}` : ""}${runEliminated ? ` ${styles.prizeItemChipLost}` : ""}`}
+                >
                   <Image src={vis.src} unoptimized={vis.src.startsWith("http")} alt="" width={24} height={24} />
                   <strong>{vis.label}</strong>
                 </span>
@@ -257,11 +279,23 @@ const EventGalaCard = memo(function EventGalaCard({
           <span className={styles.ctaSheen} aria-hidden="true" />
           <span className={styles.ctaCopy}>
             <strong>
-              {run && run.status !== "eliminated"
+              {runCompleted
+                ? "PRIX REMPORTÉ · REJOUER"
+                : runEliminated
+                ? "NON REMPORTÉ · RECOMMENCER"
+                : runActive
                 ? `REPRENDRE · ÉTAPE ${Math.min(completedStages + 1, stageCount)}`
                 : "OUVRIR LE PLATEAU"}
             </strong>
-            <small>{stageCount} tables à conquérir</small>
+            <small>
+              {runCompleted
+                ? "Grand Prix acquis · tente un nouveau parcours"
+                : runEliminated
+                ? "Éliminé · ouvre le plateau pour retenter"
+                : runActive
+                ? `${livesLeft} vie${livesLeft > 1 ? "s" : ""} restante${livesLeft > 1 ? "s" : ""} sur ${event.allowedLosses}`
+                : `${stageCount} tables à conquérir`}
+            </small>
           </span>
           <span className={styles.ctaArrow} aria-hidden="true">→</span>
         </button>
@@ -344,8 +378,17 @@ export const EventsScreen = memo(function EventsScreen() {
 
   const runsByEventId = useMemo(() => {
     const map = new Map<string, PlayerEventRun>();
-    for (const candidate of runs) {
-      if (["active", "matchmaking", "eliminated"].includes(candidate.status) && !map.has(candidate.eventId)) {
+    const rank = (status: string) =>
+      status === "active" || status === "matchmaking"
+        ? 0
+        : status === "completed" || status === "eliminated"
+        ? 1
+        : 2;
+    const sorted = [...runs]
+      .filter((candidate) => rank(candidate.status) < 2)
+      .sort((a, b) => rank(a.status) - rank(b.status) || Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0));
+    for (const candidate of sorted) {
+      if (!map.has(candidate.eventId)) {
         map.set(candidate.eventId, candidate);
       }
     }

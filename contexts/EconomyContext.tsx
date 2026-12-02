@@ -56,6 +56,18 @@ function idempotencyKey(prefix: string) {
   return `${prefix}_${generateSecureId(24)}`;
 }
 
+export function sameAvailableEnergy(
+  a: ReturnType<typeof calculateEnergy>,
+  b: ReturnType<typeof calculateEnergy>,
+): boolean {
+  return (
+    a.available === b.available &&
+    a.unlimited === b.unlimited &&
+    a.unlimitedUntil === b.unlimitedUntil &&
+    a.nextUnitAt === b.nextUnitAt
+  );
+}
+
 export function EconomyProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [economy, setEconomy] = useState<PublicEconomy | null>(null);
@@ -149,7 +161,14 @@ export function EconomyProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!rawEnergy) return;
-    const timer = setInterval(() => setEconomy((current) => current ? { ...current, energy: calculateEnergy(rawEnergy) } : current), 15_000);
+    const timer = setInterval(() => {
+      setEconomy((current) => {
+        if (!current) return current;
+        const nextEnergy = calculateEnergy(rawEnergy);
+        if (sameAvailableEnergy(current.energy, nextEnergy)) return current;
+        return { ...current, energy: nextEnergy };
+      });
+    }, 15_000);
     return () => clearInterval(timer);
   }, [rawEnergy]);
 

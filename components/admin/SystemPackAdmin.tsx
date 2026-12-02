@@ -11,6 +11,7 @@ import { generateSecureId } from "@/lib/cryptoUtils";
 import { readSystemPackArchive, SYSTEM_PACK_ARCHIVE_LIMIT, type SystemPackImage } from "@/lib/systemPackArchive";
 import { adminApi, adminErrorText, uploadSystemPackArchive, uploadSystemPackAsset } from "./adminApi";
 import { adminHref, systemPackHref } from "./adminRoutes";
+import { AdminModal, AdminPanel } from "./adminUi";
 import { exportSystemPack, optimizeSystemPackImage, systemPackZip } from "./systemPackImages";
 import styles from "./AdminConsole.module.css";
 import packStyles from "./PowerPackAdmin.module.css";
@@ -117,7 +118,7 @@ function PackList({ active, unavailable }: { active: AssetPackId; unavailable: b
   return <>
     <div className={styles.pageHead}><div><h1>Packs d’assets système</h1><p>Monnaies, énergie, tickets, livres, rangs et illustrations de la boutique.</p></div></div>
     <PackNotice notice={notice ?? (unavailable ? { error: true, text: "Impossible de charger les packs système importés." } : null)} busy={busy} />
-    <section className={styles.panel}>
+    <AdminPanel title="Importer ou créer un pack">
       <div className={styles.row}>
         <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy) || full} onClick={() => input.current?.click()}>Importer un ZIP</button>
         <button type="button" className={styles.btn} disabled={Boolean(busy) || full} onClick={() => { setDetails(EMPTY); setArchive(null); setNotice(null); }}>Créer un pack</button>
@@ -129,17 +130,26 @@ function PackList({ active, unavailable }: { active: AssetPackId; unavailable: b
       </div>
       <p className={styles.hint}>Choisissez un ZIP exporté par Njambo ou un ZIP d’images PNG, JPEG ou WebP portant le nom des assets, par exemple <code>economy/nkap.webp</code>.</p>
       {full && <p className={styles.hint}>La limite de {SYSTEM_PACK_LIMITS.packs} packs importés est atteinte.</p>}
-      {details && <form className={packStyles.form} onSubmit={(event) => void save(event)}>
-        {archive && <strong>{archive.fileName} · {archive.images.length} image(s)</strong>}
+    </AdminPanel>
+
+    <AdminModal
+      open={Boolean(details)}
+      onClose={() => { setDetails(null); setArchive(null); }}
+      preventClose={Boolean(busy)}
+      size="md"
+      title={archive ? "Importer le pack système depuis un ZIP" : "Créer un pack d’assets système"}
+      subtitle={archive ? `${archive.fileName} · ${archive.images.length} image(s)` : undefined}
+    >
+      {details && <form className={packStyles.form} style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }} onSubmit={(event) => void save(event)}>
         <PackFields details={details} onChange={setDetails} />
-        <div className={styles.row}>
-          <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy) || full}>{archive ? "Importer le pack" : "Enregistrer le pack"}</button>
+        <div className={styles.row} style={{ justifyContent: "flex-end" }}>
           <button type="button" className={styles.btn} disabled={Boolean(busy)} onClick={() => { setDetails(null); setArchive(null); }}>Annuler</button>
+          <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy) || full}>{archive ? "Importer le pack" : "Enregistrer le pack"}</button>
         </div>
       </form>}
-    </section>
-    <section className={styles.panel}>
-      <h2>Packs disponibles</h2>
+    </AdminModal>
+
+    <AdminPanel title="Packs disponibles">
       <div className={packStyles.packGrid}>
         {assetPacksForScope("system").map((pack) => {
           const custom = imported.find(({ id }) => id === pack.id);
@@ -152,7 +162,7 @@ function PackList({ active, unavailable }: { active: AssetPackId; unavailable: b
           </article>;
         })}
       </div>
-    </section>
+    </AdminPanel>
   </>;
 }
 
@@ -200,35 +210,37 @@ function PackDetail({ pack, imported, active, asset }: { pack: Pack; imported?: 
     <Link className={packStyles.back} href={systemPackHref(pack.id)}>← {pack.name}</Link>
     <div className={styles.pageHead}><div><h1>{selected.label}</h1><p>{SYSTEM_ASSET_GROUPS[selected.group].label}</p></div></div>
     <PackNotice notice={notice} busy={busy} />
-    <section className={`${styles.panel} ${packStyles.editor}`}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className={packStyles.art} src={assetPackUrl(systemAssetPath(selected.key), pack.id)} alt={selected.label} />
-      <div>
-        <p className={styles.hint}>Fichier du pack <code>{selected.key}.webp</code></p>
-        {imported ? <>
-          {!imported.assets[selected.key] && <p className={styles.hint}>Le jeu affiche l’image classique pour cet asset.</p>}
-          <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy)} onClick={() => input.current?.click()}>{imported.assets[selected.key] ? "Remplacer l’image" : "Ajouter une image"}</button>
-          <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file) void run("Enregistrement…", async () => {
-              const image = await optimizeSystemPackImage(file);
-              const { pack: saved } = await uploadSystemPackAsset(imported.id, selected.key, image);
-              updatePack(saved);
-              setNotice({ text: "Image enregistrée." });
-            });
-          }} />
-          <p className={styles.hint}>Formats acceptés PNG, JPEG et WebP. La transparence des images est conservée.</p>
-        </> : <button type="button" className={styles.btn} disabled={!canCopy || Boolean(busy)} onClick={() => void duplicate()}>Dupliquer pour modifier</button>}
+    <AdminPanel title="Image de l’asset">
+      <div className={packStyles.editor}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className={packStyles.art} src={assetPackUrl(systemAssetPath(selected.key), pack.id)} alt={selected.label} />
+        <div>
+          <p className={styles.hint}>Fichier du pack <code>{selected.key}.webp</code></p>
+          {imported ? <>
+            {!imported.assets[selected.key] && <p className={styles.hint}>Le jeu affiche l’image classique pour cet asset.</p>}
+            <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy)} onClick={() => input.current?.click()}>{imported.assets[selected.key] ? "Remplacer l’image" : "Ajouter une image"}</button>
+            <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void run("Enregistrement…", async () => {
+                const image = await optimizeSystemPackImage(file);
+                const { pack: saved } = await uploadSystemPackAsset(imported.id, selected.key, image);
+                updatePack(saved);
+                setNotice({ text: "Image enregistrée." });
+              });
+            }} />
+            <p className={styles.hint}>Formats acceptés PNG, JPEG et WebP. La transparence des images est conservée.</p>
+          </> : <button type="button" className={styles.btn} disabled={!canCopy || Boolean(busy)} onClick={() => void duplicate()}>Dupliquer pour modifier</button>}
+        </div>
       </div>
-    </section>
+    </AdminPanel>
   </>;
 
   return <>
     <Link className={packStyles.back} href={adminHref("systemPacks")}>← Tous les packs</Link>
     <div className={styles.pageHead}><div><h1>{pack.name}</h1>{pack.description && <p>{pack.description}</p>}</div></div>
     <PackNotice notice={notice} busy={busy} />
-    <section className={styles.panel}>
+    <AdminPanel title="Actions du pack">
       <div className={styles.row}>
         <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={active || Boolean(busy)} onClick={() => void run("Activation…", async () => {
           await adminApi.saveAssetPack(pack.id, "system");
@@ -241,7 +253,16 @@ function PackDetail({ pack, imported, active, asset }: { pack: Pack; imported?: 
           <button type="button" className={`${styles.btn} ${styles.danger}`} disabled={active || Boolean(busy)} onClick={() => setConfirmDelete(true)}>Supprimer</button>
         </> : <button type="button" className={styles.btn} disabled={!canCopy || Boolean(busy)} onClick={() => void duplicate()}>Dupliquer pour modifier</button>}
       </div>
-      {editing && imported && <form className={packStyles.form} onSubmit={(event) => {
+    </AdminPanel>
+
+    <AdminModal
+      open={Boolean(editing && imported)}
+      onClose={() => setEditing(null)}
+      preventClose={Boolean(busy)}
+      size="md"
+      title={`Modifier le pack « ${pack.name} »`}
+    >
+      {editing && imported && <form className={packStyles.form} style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }} onSubmit={(event) => {
         event.preventDefault();
         void run("Enregistrement…", async () => {
           const { pack: saved } = await adminApi.saveSystemPack({ id: imported.id, ...editing });
@@ -251,23 +272,36 @@ function PackDetail({ pack, imported, active, asset }: { pack: Pack; imported?: 
         });
       }}>
         <PackFields details={editing} onChange={setEditing} />
-        <div className={styles.row}>
-          <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy)}>Enregistrer</button>
+        <div className={styles.row} style={{ justifyContent: "flex-end" }}>
           <button type="button" className={styles.btn} onClick={() => setEditing(null)}>Annuler</button>
+          <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy)}>Enregistrer</button>
         </div>
       </form>}
-      {confirmDelete && imported && <div className={`${styles.row} ${packStyles.form}`}>
-        <span>Supprimer le pack « {pack.name} » ?</span>
-        <button type="button" className={`${styles.btn} ${styles.danger}`} disabled={active || Boolean(busy)} onClick={() => void run("Suppression…", async () => {
-          await adminApi.deleteSystemPack(imported.id);
-          setSystemPacks(getImportedSystemPacks().filter(({ id }) => id !== imported.id));
-          router.replace(adminHref("systemPacks"));
-        })}>Confirmer</button>
-        <button type="button" className={styles.btn} onClick={() => setConfirmDelete(false)}>Annuler</button>
-      </div>}
-    </section>
-    {Object.entries(SYSTEM_ASSET_GROUPS).map(([group, { label }]) => <section key={group} className={styles.panel}>
-      <h2>{label}</h2>
+    </AdminModal>
+
+    <AdminModal
+      open={Boolean(confirmDelete && imported)}
+      onClose={() => setConfirmDelete(false)}
+      preventClose={Boolean(busy)}
+      size="md"
+      title={`Supprimer le pack « ${pack.name} » ?`}
+      footer={
+        imported ? (
+          <>
+            <button type="button" className={styles.btn} onClick={() => setConfirmDelete(false)}>Annuler</button>
+            <button type="button" className={`${styles.btn} ${styles.danger}`} disabled={active || Boolean(busy)} onClick={() => void run("Suppression…", async () => {
+              await adminApi.deleteSystemPack(imported.id);
+              setSystemPacks(getImportedSystemPacks().filter(({ id }) => id !== imported.id));
+              router.replace(adminHref("systemPacks"));
+            })}>Confirmer la suppression</button>
+          </>
+        ) : undefined
+      }
+    >
+      <p style={{ margin: 0 }}>Cette action supprime définitivement ce pack système importé.</p>
+    </AdminModal>
+
+    {Object.entries(SYSTEM_ASSET_GROUPS).map(([group, { label }]) => <AdminPanel key={group} title={label}>
       <div className={packStyles.cardGrid}>
         {SYSTEM_ASSETS.filter((item) => item.group === group).map(({ key, label }) => <Link key={key} className={packStyles.cardTile} href={systemPackHref(pack.id, key)}>
           <Thumb pack={pack.id} asset={key} />
@@ -275,7 +309,7 @@ function PackDetail({ pack, imported, active, asset }: { pack: Pack; imported?: 
           {imported && !imported.assets[key] && <span className={styles.hint}>Image classique</span>}
         </Link>)}
       </div>
-    </section>)}
+    </AdminPanel>)}
   </>;
 }
 

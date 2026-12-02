@@ -288,7 +288,7 @@ export const SeatFanHost = memo(function SeatFanHost({
           top: anchor.top,
           transform: handTransform,
           transition: handTransition,
-          willChange: motionEnabled ? "transform" : undefined,
+          willChange: motionEnabled && (isSeatSpotlight || dealing) ? "transform" : undefined,
           zIndex: player.isYou ? 30 : isSeatSpotlight ? 17 : 15,
           "--seat-delay": `${seatIdx * 90}ms`,
         } as CSSProperties
@@ -585,6 +585,7 @@ export const TableAmbianceHost = memo(function TableAmbianceHost({
   hypeStore,
   overlayStore,
   showParallax,
+  parallaxLightRef,
   showMood,
   mood,
   showChipStack,
@@ -600,6 +601,7 @@ export const TableAmbianceHost = memo(function TableAmbianceHost({
   hypeStore: HypeStore;
   overlayStore: TableOverlayStore;
   showParallax: boolean;
+  parallaxLightRef?: RefObject<HTMLDivElement | null>;
   showMood: boolean;
   mood: TableMood;
   showChipStack: boolean;
@@ -621,6 +623,7 @@ export const TableAmbianceHost = memo(function TableAmbianceHost({
   return (
     <TableAmbiance
       showParallax={showParallax}
+      parallaxLightRef={parallaxLightRef}
       showMood={showMood}
       mood={mood}
       powerTintColor={powerTintColor}

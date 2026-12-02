@@ -79,7 +79,7 @@ import {
   cancelCampaignHandler,
   setNotificationPrefsHandler,
 } from "../../functions/src/campaignCommands";
-import { reviveEventRunHandler } from "../../functions/src/eventRunCommands";
+import { cancelEventMatchmakingHandler, reviveEventRunHandler } from "../../functions/src/eventRunCommands";
 import {
   listCosmeticsHandler,
   saveCosmeticHandler,
@@ -209,6 +209,7 @@ export const commands: Record<string, Handler> = {
   respondEventChallenge: respondEventChallengeHandler,
   listMyChallenges: listMyChallengesHandler,
   reviveEventRun: reviveEventRunHandler,
+  cancelEventMatchmaking: cancelEventMatchmakingHandler,
   getEventLeaderboard: getEventLeaderboardHandler,
   createPaymentIntent: createPaymentIntentHandler,
   verifyStorePurchase: verifyStorePurchaseHandler,

@@ -20,7 +20,7 @@ import {
 } from "./powerBorders";
 import { isAllowedReactionEmoji } from "./tableExperience";
 
-export type CosmeticType =
+export type CosmeticItemType =
   | "card_back"
   | "card_face"
   | "hand_arc"
@@ -34,6 +34,8 @@ export type CosmeticType =
   | "badge"
   | "title"
   | "anim_style";
+
+export type CosmeticType = CosmeticItemType | "bundle";
 export type CosmeticRarity = "commun" | "rare" | "epique" | "legendaire";
 export type CosmeticSlot =
   | "cardBack"
@@ -50,7 +52,7 @@ export type CosmeticSlot =
   | "title"
   | "animStyle";
 
-export const COSMETIC_TYPES: CosmeticType[] = [
+export const COSMETIC_ITEM_TYPES: CosmeticItemType[] = [
   "card_back",
   "card_face",
   "hand_arc",
@@ -65,9 +67,17 @@ export const COSMETIC_TYPES: CosmeticType[] = [
   "title",
   "anim_style",
 ];
+
+export const COSMETIC_TYPES: CosmeticType[] = [
+  ...COSMETIC_ITEM_TYPES,
+  "bundle",
+];
 export const COSMETIC_RARITIES: CosmeticRarity[] = ["commun", "rare", "epique", "legendaire"];
 
-export const COSMETIC_SLOT: Record<CosmeticType, CosmeticSlot> = {
+export const COSMETIC_BUNDLE_MIN_ITEMS = 2;
+export const COSMETIC_BUNDLE_MAX_ITEMS = COSMETIC_ITEM_TYPES.length;
+
+export const COSMETIC_SLOT: Record<CosmeticItemType, CosmeticSlot> = {
   card_back: "cardBack",
   card_face: "cardFace",
   hand_arc: "handArc",
@@ -83,7 +93,7 @@ export const COSMETIC_SLOT: Record<CosmeticType, CosmeticSlot> = {
   anim_style: "animStyle",
 };
 
-export const COSMETIC_TYPE_FOR_SLOT: Record<CosmeticSlot, CosmeticType> = {
+export const COSMETIC_TYPE_FOR_SLOT: Record<CosmeticSlot, CosmeticItemType> = {
   cardBack: "card_back",
   cardFace: "card_face",
   handArc: "hand_arc",
@@ -113,7 +123,16 @@ export const COSMETIC_TYPE_LABELS: Record<CosmeticType, string> = {
   badge: "Badge",
   title: "Titre",
   anim_style: "Style d’animation",
+  bundle: "Ensemble cosmétique",
 };
+
+export function isCosmeticBundle(cosmetic: Pick<CosmeticDefinition, "type">): boolean {
+  return cosmetic.type === "bundle";
+}
+
+export function cosmeticSlotFor(type: CosmeticType): CosmeticSlot | null {
+  return type === "bundle" ? null : COSMETIC_SLOT[type];
+}
 
 export const COSMETIC_PACK_SCOPE: Partial<Record<CosmeticType, AssetPackScope>> = {
   power_pack: "powers",
@@ -121,7 +140,7 @@ export const COSMETIC_PACK_SCOPE: Partial<Record<CosmeticType, AssetPackScope>> 
   system_pack: "system",
 };
 
-/** Types sans image obligatoire : titre, style, pack d'émojis, face, bordure ou pack d'assets natif. */
+/** Types sans image obligatoire : titre, style, pack d'émojis, face, bordure, pack d'assets ou ensemble (aperçu composite auto). */
 const IMAGE_OPTIONAL: CosmeticType[] = [
   "title",
   "anim_style",
@@ -131,6 +150,7 @@ const IMAGE_OPTIONAL: CosmeticType[] = [
   "power_pack",
   "ui_pack",
   "system_pack",
+  "bundle",
 ];
 
 /** Doublon gagné : converti en cauris selon la rareté. */
@@ -143,7 +163,7 @@ export interface CosmeticDefinition {
   type: CosmeticType;
   name: string;
   description?: string;
-  /** Image (facultative pour titre, style, pack d'émojis, face, bordure ou pack d'assets). */
+  /** Image (facultative pour titre, style, pack d'émojis, face, bordure, pack d'assets ou ensemble). */
   imageUrl?: string;
   rarity: CosmeticRarity;
   /** Actif : visible dans le catalogue et attribuable. */
@@ -158,6 +178,8 @@ export interface CosmeticDefinition {
   powerBorder?: PowerBorderConfig;
   /** Identifiant du pack d'assets (types « power_pack », « ui_pack » ou « system_pack » seulement). */
   assetPackId?: AssetPackId;
+  /** Pièces incluses dans un ensemble cosmétique (type « bundle » seulement, 2 à 13 pièces de types distincts). */
+  bundleItems?: string[];
 }
 
 /** Copie affichable d'un cosmétique équipé (identité personnelle du joueur). */
@@ -191,7 +213,7 @@ export interface CosmeticIdentityConfig {
 
 export const DEFAULT_COSMETIC_IDENTITY_CONFIG: CosmeticIdentityConfig = {
   enabled: true,
-  enabledTypes: [...COSMETIC_TYPES],
+  enabledTypes: [...COSMETIC_ITEM_TYPES],
   showIdentityCard: true,
   allowPersonalTableSkinAlways: true,
 };
@@ -277,7 +299,98 @@ export function validateCosmetic(cosmetic: CosmeticDefinition): Array<{ path: st
   } else if (cosmetic.assetPackId !== undefined) {
     issues.push({ path: "assetPackId", message: "Seul un pack d'assets (Pouvoir, Interface ou Système) porte un assetPackId." });
   }
+  if (cosmetic.type === "bundle") {
+    if (
+      !Array.isArray(cosmetic.bundleItems)
+      || cosmetic.bundleItems.length < COSMETIC_BUNDLE_MIN_ITEMS
+      || cosmetic.bundleItems.length > COSMETIC_BUNDLE_MAX_ITEMS
+    ) {
+      issues.push({
+        path: "bundleItems",
+        message: `Un ensemble cosmétique doit contenir entre ${COSMETIC_BUNDLE_MIN_ITEMS} et ${COSMETIC_BUNDLE_MAX_ITEMS} éléments.`,
+      });
+    } else {
+      const seen = new Set<string>();
+      for (const itemId of cosmetic.bundleItems) {
+        if (typeof itemId !== "string" || !ID.test(itemId)) {
+          issues.push({ path: "bundleItems", message: `Identifiant de pièce invalide : « ${String(itemId).slice(0, 32)} ».` });
+          break;
+        }
+        if (itemId === cosmetic.id) {
+          issues.push({ path: "bundleItems", message: "Un ensemble ne peut pas s'inclure lui-même." });
+          break;
+        }
+        if (seen.has(itemId)) {
+          issues.push({ path: "bundleItems", message: "Chaque pièce d'un ensemble doit être unique." });
+          break;
+        }
+        seen.add(itemId);
+      }
+    }
+  } else if (cosmetic.bundleItems !== undefined) {
+    issues.push({ path: "bundleItems", message: "Seul un ensemble cosmétique porte une liste d'éléments (bundleItems)." });
+  }
   return issues;
+}
+
+/** Valide les références d'un ensemble cosmétique contre le catalogue : existence, pas d'imbrication, 1 pièce max par emplacement. */
+export function validateCosmeticBundleItems(
+  bundle: Pick<CosmeticDefinition, "id" | "type" | "bundleItems">,
+  catalogById: ReadonlyMap<string, CosmeticDefinition>,
+): Array<{ path: string; message: string }> {
+  if (bundle.type !== "bundle" || !Array.isArray(bundle.bundleItems)) return [];
+  const issues: Array<{ path: string; message: string }> = [];
+  const seenTypes = new Set<CosmeticType>();
+  for (const itemId of bundle.bundleItems) {
+    const item = catalogById.get(itemId);
+    if (!item) {
+      issues.push({ path: "bundleItems", message: `Pièce introuvable dans le catalogue : ${itemId}.` });
+      continue;
+    }
+    if (item.type === "bundle") {
+      issues.push({ path: "bundleItems", message: `Impossible d'imbriquer un ensemble dans un autre (« ${item.name} »).` });
+      continue;
+    }
+    if (seenTypes.has(item.type)) {
+      issues.push({
+        path: "bundleItems",
+        message: `Un ensemble ne peut contenir qu'une seule pièce par type (doublon : ${COSMETIC_TYPE_LABELS[item.type]}).`,
+      });
+    }
+    seenTypes.add(item.type);
+  }
+  return issues;
+}
+
+/** Résout les pièces unitaires d'un ensemble cosmétique depuis un catalogue indexé. */
+export function resolveBundleComponents(
+  bundle: Pick<CosmeticDefinition, "type" | "bundleItems">,
+  catalogById: ReadonlyMap<string, CosmeticDefinition>,
+): CosmeticDefinition[] {
+  if (bundle.type !== "bundle" || !Array.isArray(bundle.bundleItems)) return [];
+  const out: CosmeticDefinition[] = [];
+  for (const id of bundle.bundleItems) {
+    const item = catalogById.get(id);
+    if (item && item.type !== "bundle") out.push(item);
+  }
+  return out;
+}
+
+/** Indique si toutes les pièces actives d'un ensemble sont actuellement équipées par le joueur. */
+export function isBundleFullyEquipped(
+  bundle: Pick<CosmeticDefinition, "type" | "bundleItems">,
+  equipped: PlayerCosmetics,
+  catalogById: ReadonlyMap<string, CosmeticDefinition>,
+  identityConfig?: CosmeticIdentityConfig,
+): boolean {
+  const pieces = resolveBundleComponents(bundle, catalogById).filter((piece) =>
+    identityConfig ? isCosmeticTypeEnabled(identityConfig, piece.type) : true,
+  );
+  if (pieces.length === 0) return false;
+  return pieces.every((piece) => {
+    const slot = cosmeticSlotFor(piece.type);
+    return Boolean(slot && equipped[slot]?.id === piece.id);
+  });
 }
 
 export function equippedCopy(cosmetic: CosmeticDefinition): EquippedCosmetic {
@@ -333,7 +446,7 @@ export function displayCosmetics(cosmetics: PlayerCosmetics): PlayerCosmetics {
 /** Lecture tolérante de runtime_config/cosmetics_identity (configuration admin de l'identité cosmétique joueur). */
 export function readCosmeticIdentityConfig(raw: unknown): CosmeticIdentityConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { ...DEFAULT_COSMETIC_IDENTITY_CONFIG, enabledTypes: [...COSMETIC_TYPES] };
+    return { ...DEFAULT_COSMETIC_IDENTITY_CONFIG, enabledTypes: [...COSMETIC_ITEM_TYPES] };
   }
   const source = raw as Record<string, unknown>;
   const enabled = typeof source.enabled === "boolean" ? source.enabled : DEFAULT_COSMETIC_IDENTITY_CONFIG.enabled;
@@ -345,13 +458,13 @@ export function readCosmeticIdentityConfig(raw: unknown): CosmeticIdentityConfig
     typeof source.allowPersonalTableSkinAlways === "boolean"
       ? source.allowPersonalTableSkinAlways
       : DEFAULT_COSMETIC_IDENTITY_CONFIG.allowPersonalTableSkinAlways;
-  let enabledTypes: CosmeticType[] = [...COSMETIC_TYPES];
+  let enabledTypes: CosmeticType[] = [...COSMETIC_ITEM_TYPES];
   if (Array.isArray(source.enabledTypes)) {
     const seen = new Set<CosmeticType>();
     enabledTypes = [];
     for (const entry of source.enabledTypes) {
-      if (typeof entry === "string" && (COSMETIC_TYPES as readonly string[]).includes(entry)) {
-        const t = entry as CosmeticType;
+      if (typeof entry === "string" && (COSMETIC_ITEM_TYPES as readonly string[]).includes(entry)) {
+        const t = entry as CosmeticItemType;
         if (!seen.has(t)) {
           seen.add(t);
           enabledTypes.push(t);
@@ -382,7 +495,9 @@ export function validateCosmeticIdentityConfig(raw: unknown): string | null {
 }
 
 export function isCosmeticTypeEnabled(config: CosmeticIdentityConfig, type: CosmeticType): boolean {
-  return config.enabled && config.enabledTypes.includes(type);
+  if (!config.enabled) return false;
+  if (type === "bundle") return config.enabledTypes.length > 0;
+  return config.enabledTypes.includes(type);
 }
 
 /** Filtre les cosmétiques équipés d'un joueur selon les types autorisés par l'admin. */

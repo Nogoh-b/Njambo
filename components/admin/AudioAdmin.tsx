@@ -27,6 +27,7 @@ import { resolveGameSound, setAudioCatalogConfig } from "@/lib/audio/audioCatalo
 import { playPowerSound, POWER_SOUND_PRESETS, isPresetSound, resolvePowerSoundUrl } from "@/lib/powerSounds";
 import type { ImportedPowerCardPatch } from "@/lib/audio/audioPack";
 import { adminApi, adminErrorText, uploadAudio, type AdminPowerCardRow, type AdminUpload } from "./adminApi";
+import { AdminPanel } from "./adminUi";
 import { AudioStudioModal, type AudioStudioApplyPayload } from "./AudioStudioModal";
 import { AudioWaveformThumb } from "./AudioWaveformThumb";
 import { AudioPackModal } from "./AudioPackModal";
@@ -476,7 +477,7 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
 
       {notice && <div className={`${styles.notice} ${styles[notice.kind]}`}>{notice.text}</div>}
 
-      <section className={styles.panel}>
+      <AdminPanel title="Synthèse & recherche audio">
         <div className={styles.kpis}>
           <div className={styles.kpi}><span>Emplacements audio</span><strong>{stats.total}</strong></div>
           <div className={styles.kpi}><span>Personnalisés</span><strong>{stats.customized}</strong></div>
@@ -533,26 +534,26 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
             );
           })}
         </div>
-      </section>
+      </AdminPanel>
 
       {groupedSlots.length === 0 && !((category === "all" || category === "powers") && visiblePowerCards.length > 0) ? (
-        <section className={styles.panel}>
+        <AdminPanel title="Résultats">
           <p className={styles.empty}>Aucun emplacement sonore ne correspond à « {search} ».</p>
-        </section>
+        </AdminPanel>
       ) : (
         groupedSlots.map(({ cat, slots }) => (
-          <section key={cat.id} className={styles.panel}>
-            <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap" }}>
-              <div>
-                <h2 style={{ marginBottom: 4 }}>{cat.label}</h2>
-                <p className={styles.hint} style={{ marginTop: 0, marginBottom: 12 }}>{cat.description}</p>
-              </div>
-              {cat.id === "powers" && onOpenSection && (
+          <AdminPanel
+            key={cat.id}
+            title={`${cat.label} (${slots.length})`}
+            subtitle={cat.description}
+            actions={
+              cat.id === "powers" && onOpenSection ? (
                 <button type="button" className={`${styles.btn} ${styles.small} ${styles.primary}`} onClick={() => onOpenSection("powers")}>
                   Ouvrir Cartes de pouvoir →
                 </button>
-              )}
-            </div>
+              ) : undefined
+            }
+          >
 
             <div style={{ display: "grid", gap: 10 }}>
               {slots.map((slot) => {
@@ -769,26 +770,23 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
                 );
               })}
             </div>
-          </section>
+          </AdminPanel>
         ))
       )}
 
       {/* Récapitulatif interactif dédié aux cartes pouvoir (drag & drop + Studio directs + accès aux effets) */}
       {(category === "all" || category === "powers") && visiblePowerCards.length > 0 && (
-        <section className={styles.panel}>
-          <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-            <div>
-              <h2 style={{ marginBottom: 4 }}>Sons d&apos;activation par carte de pouvoir</h2>
-              <p className={styles.hint} style={{ marginTop: 0 }}>
-                Les effets visuels de chaque carte (tonnerre, Œil du Sorcier, bouclier, masque, sceau, sablier…) se règlent dans <strong>Cartes pouvoir &amp; effets</strong> ci-dessus. Ici, tu peux surcharger le son d&apos;activation propre à une carte (glisser-déposer ou <strong>✂ Studio</strong>) ou accéder à ses effets.
-              </p>
-            </div>
-            {onOpenSection && (
-              <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => onOpenSection("powers")}>
+        <AdminPanel
+          title={`Sons d'activation par carte de pouvoir (${visiblePowerCards.length})`}
+          subtitle={<>Les effets visuels de chaque carte (tonnerre, Œil du Sorcier, bouclier, masque, sceau, sablier…) se règlent dans <strong>Cartes pouvoir &amp; effets</strong> ci-dessus. Ici, tu peux surcharger le son d&apos;activation propre à une carte (glisser-déposer ou <strong>✂ Studio</strong>) ou accéder à ses effets.</>}
+          actions={
+            onOpenSection ? (
+              <button type="button" className={`${styles.btn} ${styles.small} ${styles.primary}`} onClick={() => onOpenSection("powers")}>
                 Éditer les chorégraphies →
               </button>
-            )}
-          </div>
+            ) : undefined
+          }
+        >
 
           <div className={styles.tableWrap} style={{ marginTop: 12 }}>
             <table className={styles.table}>
@@ -906,7 +904,7 @@ export function AudioAdmin({ onOpenSection }: { onOpenSection?(section: Changelo
               </tbody>
             </table>
           </div>
-        </section>
+        </AdminPanel>
       )}
 
       {studioTarget && (

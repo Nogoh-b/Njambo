@@ -457,6 +457,13 @@
 .stateEnded .statusDot { background: #ffcf40; }
 .stateEliminated { border-color: rgba(255, 71, 114, 0.72); color: #ffb3c6; }
 .stateEliminated .statusDot { background: #ff4772; }
+.stateCompleted {
+  border-color: rgba(95, 227, 161, 0.85);
+  background: rgba(10, 42, 32, 0.92);
+  color: #a6ffdc;
+  box-shadow: 0 0 14px rgba(95, 227, 161, 0.3);
+}
+.stateCompleted .statusDot { background: #5fe3a1; box-shadow: 0 0 10px #5fe3a1; }
 
 /* Souche ticket requis */
 .entryPassTag {
@@ -601,6 +608,12 @@
   color: #04221c;
 }
 
+.miniOvalEliminated {
+  border-color: #ff8aa4;
+  background: linear-gradient(180deg, #ff6c8a, #c7284b);
+  color: #fff6f8;
+}
+
 .miniOvalNow {
   position: relative;
   border-color: #fff2b2;
@@ -660,6 +673,19 @@
   box-shadow: 0 0 12px rgba(255, 207, 64, 0.34);
   display: inline-grid;
   place-items: center;
+}
+
+.miniTrophyWon {
+  border-color: #88ffda;
+  background: radial-gradient(circle, rgba(95, 227, 161, 0.52), rgba(14, 48, 36, 0.96));
+  box-shadow: 0 0 16px rgba(95, 227, 161, 0.65);
+}
+
+.miniTrophyLost {
+  border-color: rgba(255, 92, 122, 0.45);
+  background: rgba(34, 14, 20, 0.9);
+  opacity: 0.55;
+  filter: grayscale(0.5);
 }
 
 .decorOn .miniTrophyGoal {
@@ -758,6 +784,14 @@
   text-transform: uppercase;
 }
 
+.prizeEyebrowWon {
+  color: #7dffcf;
+}
+
+.prizeEyebrowLost {
+  color: #ff9cb0;
+}
+
 .prizeItemsRow {
   display: flex;
   flex-wrap: wrap;
@@ -776,6 +810,19 @@
   font-size: 12.5px;
   font-weight: 900;
   transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.prizeItemChipWon {
+  border-color: rgba(95, 227, 161, 0.72);
+  background: linear-gradient(135deg, rgba(95, 227, 161, 0.24), rgba(10, 34, 26, 0.94));
+  color: #c8ffea;
+}
+
+.prizeItemChipLost {
+  border-color: rgba(255, 92, 122, 0.3);
+  background: rgba(34, 14, 20, 0.76);
+  color: rgba(255, 214, 224, 0.72);
+  opacity: 0.74;
 }
 
 .galaTicket:hover .prizeItemChip {

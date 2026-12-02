@@ -12,6 +12,7 @@ import { setAssetPacks, useGlobalAssetPacks } from "@/lib/assetPack";
 import { useAssetPackSync } from "@/hooks/useAssetPackSync";
 import { adminApi, adminErrorText } from "./adminApi";
 import { adminHref } from "./adminRoutes";
+import { AdminPanel } from "./adminUi";
 import { PowerBorderPanel } from "./PowerBorderPanel";
 import styles from "./AdminConsole.module.css";
 
@@ -45,11 +46,10 @@ function InterfacePackSection({ active }: { active: AssetPackId }) {
   }
 
   return (
-    <section className={styles.panel}>
-      <h2>Pack d’interface</h2>
-      <p className={styles.hint} style={{ marginTop: 0, marginBottom: 12 }}>
-        Icônes, navigation, cadres de boutons et cartes des modes de jeu.
-      </p>
+    <AdminPanel
+      title="Pack d’interface"
+      subtitle="Icônes, navigation, cadres de boutons et cartes des modes de jeu."
+    >
       {message && <div className={`${styles.notice} ${styles[message.kind]}`}>{message.text}</div>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 12 }}>
         {assetPacksForScope(scope).map((pack) => {
@@ -87,7 +87,7 @@ function InterfacePackSection({ active }: { active: AssetPackId }) {
           );
         })}
       </div>
-    </section>
+    </AdminPanel>
   );
 }
 
@@ -97,11 +97,15 @@ export function AssetPackPanel() {
   const systemName = assetPacksForScope("system").find(({ id }) => id === active.system)?.name;
   return (
     <>
-      <section className={styles.panel}>
-        <h2>Pack d’assets système</h2>
-        {systemName && <p className={styles.hint}>Pack actif · {systemName}</p>}
-        <Link className={styles.btn} href={adminHref("systemPacks")}>Gérer les packs d’assets système</Link>
-      </section>
+      <AdminPanel
+        title="Pack d’assets système"
+        badge={systemName ? <span className={styles.hint}>Actif · {systemName}</span> : undefined}
+        actions={<Link className={`${styles.btn} ${styles.small}`} href={adminHref("systemPacks")}>Gérer les packs d’assets système</Link>}
+      >
+        <p className={styles.hint} style={{ margin: 0 }}>
+          Monnaies, énergie, roue de fidélité, packs boutique, tickets, livres et rangs utilisés dans tout le jeu.
+        </p>
+      </AdminPanel>
       <InterfacePackSection active={active.interface} />
       <PowerPackLink active={active.powers} />
       <PowerBorderPanel />
@@ -111,11 +115,17 @@ export function AssetPackPanel() {
 
 function PowerPackLink({ active }: { active: AssetPackId }) {
   const name = assetPacksForScope("powers").find((pack) => pack.id === active)?.name;
-  return <section className={styles.panel}>
-    <h2>Packs de cartes Pouvoir</h2>
-    {name && <p className={styles.hint}>Pack actif · {name}</p>}
-    <Link className={styles.btn} href={adminHref("packs")}>Gérer les packs de cartes</Link>
-  </section>;
+  return (
+    <AdminPanel
+      title="Packs de cartes Pouvoir"
+      badge={name ? <span className={styles.hint}>Actif · {name}</span> : undefined}
+      actions={<Link className={`${styles.btn} ${styles.small}`} href={adminHref("packs")}>Gérer les packs de cartes</Link>}
+    >
+      <p className={styles.hint} style={{ margin: 0 }}>
+        Illustrations utilisées sur l’ensemble des cartes de pouvoir du jeu.
+      </p>
+    </AdminPanel>
+  );
 }
 
 export function PowerArtPackPanel() {

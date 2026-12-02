@@ -29,7 +29,7 @@ import { ShopAdmin } from "./ShopAdmin";
 import { PaymentsAdmin } from "./PaymentsAdmin";
 import { ChangelogAdmin } from "./ChangelogAdmin";
 import type { ChangelogAdminSection } from "@/domain";
-import { LIFECYCLE_LABELS, LifecycleBadge, formatDateTime } from "./adminUi";
+import { AdminPanel, LIFECYCLE_LABELS, LifecycleBadge, formatDateTime } from "./adminUi";
 import { ADMIN_NAV, ADMIN_SECTIONS, adminHref, type AdminSection } from "./adminRoutes";
 import styles from "./AdminConsole.module.css";
 
@@ -136,15 +136,14 @@ function Dashboard({ events }: { events: AdminEventSummary[] | null }) {
   return (
     <div>
       <div className={styles.pageHead}><div><h1>Tableau de bord</h1><p>Ce qui tourne en ce moment dans le Ter.</p></div></div>
-      <section className={styles.panel}>
+      <AdminPanel title="Vue d’ensemble">
         <div className={styles.kpis}>
           {(["live", "scheduled", "draft", "ended", "archived"] as const).map((lifecycle) => (
             <div key={lifecycle} className={styles.kpi}><span>{LIFECYCLE_LABELS[lifecycle]}</span><strong>{events ? list.filter((event) => event.lifecycle === lifecycle).length : "…"}</strong></div>
           ))}
         </div>
-      </section>
-      <section className={styles.panel}>
-        <h2>En ligne</h2>
+      </AdminPanel>
+      <AdminPanel title={`En ligne (${live.length})`}>
         {live.length === 0 ? <p className={styles.hint}>Aucun événement en ligne.</p> : (
           <table className={styles.table}><tbody>
             {live.map((event) => (
@@ -153,9 +152,11 @@ function Dashboard({ events }: { events: AdminEventSummary[] | null }) {
           </tbody></table>
         )}
         {endingSoon.length > 0 && <p className={styles.hint}>⏳ {endingSoon.length} événement(s) se termine(nt) dans moins de 48 h.</p>}
-      </section>
-      <section className={styles.panel}>
-        <h2>À venir</h2>
+      </AdminPanel>
+      <AdminPanel
+        title={`À venir (${upcoming.length})`}
+        actions={<Link className={`${styles.btn} ${styles.small} ${styles.primary}`} href={adminHref("events")}>Gérer les événements</Link>}
+      >
         {upcoming.length === 0 ? <p className={styles.hint}>Rien de programmé.</p> : (
           <table className={styles.table}><tbody>
             {upcoming.map((event) => (
@@ -163,8 +164,7 @@ function Dashboard({ events }: { events: AdminEventSummary[] | null }) {
             ))}
           </tbody></table>
         )}
-        <div className={styles.row} style={{ marginTop: 12 }}><Link className={`${styles.btn} ${styles.primary}`} href={adminHref("events")}>Gérer les événements</Link></div>
-      </section>
+      </AdminPanel>
     </div>
   );
 }
@@ -183,7 +183,7 @@ function AuditLog() {
     <div>
       <div className={styles.pageHead}><div><h1>Audit</h1><p>Les 100 dernières actions admin (temps réel).</p></div></div>
       {error && <div className={`${styles.notice} ${styles.error}`}>{error}</div>}
-      <section className={styles.panel}>
+      <AdminPanel title={`Journal d’audit (${entries?.length ?? 0})`}>
         {entries === null ? <p className={styles.empty}>Chargement…</p> : entries.length === 0 ? <p className={styles.empty}>Aucune action consignée.</p> : (
           <div className={styles.tableWrap}>
             <table className={`${styles.table} ${styles.audit}`}>
@@ -196,7 +196,7 @@ function AuditLog() {
             </table>
           </div>
         )}
-      </section>
+      </AdminPanel>
     </div>
   );
 }
@@ -220,8 +220,7 @@ function Tools() {
     <div>
       <div className={styles.pageHead}><div><h1>Outils</h1><p>Amorçage, interrupteurs et contenu JSON brut (offres, boosters, tables de gains).</p></div></div>
       {status && <div className={`${styles.notice} ${styles[status.kind]}`}>{status.text}</div>}
-      <section className={styles.panel}>
-        <h2>Mise en route</h2>
+      <AdminPanel title="Mise en route">
         <div className={styles.row}>
           <button type="button" className={styles.btn} onClick={() => void run(async () => {
             const result = await backendCallable("seedLiveOps")({});
@@ -236,10 +235,8 @@ function Tools() {
             return `Cartes de pouvoir : ${result.data.created} migrée(s) sur ${result.data.total} ; catalogue publié (révision ${result.data.catalogRevision}, ${result.data.published} cartes).`;
           })}>Migrer les cartes de pouvoir en base</button>
         </div>
-      </section>
-      <section className={styles.panel}>
-        <h2>Contenu JSON brut</h2>
-        <p className={styles.hint}>Les événements se gèrent dans la section Événements.</p>
+      </AdminPanel>
+      <AdminPanel title="Contenu JSON brut" subtitle="Les événements se gèrent dans la section Événements.">
         <div className={styles.grid3}>
           <label className={styles.field}><span>Type</span><select value={type} onChange={(e) => setType(e.target.value)}><option value="offer">Offre</option><option value="booster_definition">Booster</option><option value="reward_table">Table de récompenses</option><option value="runtime_config">Configuration moteur</option></select></label>
           <label className={styles.field}><span>Identifiant</span><input value={contentId} maxLength={96} onChange={(e) => setContentId(e.target.value.replace(/[^a-z0-9_]/g, "_"))} /></label>
@@ -257,7 +254,7 @@ function Tools() {
             return `Publication confirmée : ${JSON.stringify(result.data)}`;
           })}>Publier la révision</button>
         </div>
-      </section>
+      </AdminPanel>
     </div>
   );
 }

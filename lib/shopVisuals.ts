@@ -105,7 +105,12 @@ export function rewardLabel(reward: Reward): string {
     const label = boosterBookTitle(reward.boosterId);
     return reward.amount > 1 ? `${reward.amount} × ${label}` : label;
   }
-  if (reward.type === "cosmetic") return reward.name ?? "Cosmétique exclusif";
+  if (reward.type === "cosmetic") {
+    if (reward.bundleItems?.length) {
+      return `${reward.name ?? "Ensemble cosmétique"} (${reward.bundleItems.length} pièces)`;
+    }
+    return reward.name ?? "Cosmétique exclusif";
+  }
   const cardDef = POWER_CARDS_BY_ID[reward.cardId as PowerCardId];
   return cardDef ? `${cardDef.name} (${BOOSTER_RARITY_LABELS[reward.rarity] ?? reward.rarity})` : `Carte ${BOOSTER_RARITY_LABELS[reward.rarity] ?? reward.rarity}`;
 }
@@ -117,6 +122,7 @@ export function rewardIconSrc(reward: Reward): string {
   if (reward.type === "energy_pass") return sysAsset("/assets/njambo/economy/energy-flask-64.webp");
   if (reward.type === "booster_book") return boosterBookArt(reward.boosterId, 128);
   if (reward.type === "cosmetic" && reward.imageUrl) return reward.imageUrl;
+  if (reward.type === "cosmetic" && reward.bundleItems?.length) return sysAsset("/assets/njambo/economy/pack-chefferie-256.webp");
   return sysAsset("/assets/njambo/books/card-back-128.webp");
 }
 
@@ -125,6 +131,9 @@ export function rewardDeliveryNote(reward: Reward): string {
   if (reward.type === "ticket") return "Stocké dans Ma collection · utilisable sur un Ter compatible";
   if (reward.type === "energy_pass") return "Stocké dans Ma collection · à activer au moment voulu";
   if (reward.type === "booster_book") return "Stocké dans Ma collection · à ouvrir pour tirer 1 carte parmi 9";
+  if (reward.type === "cosmetic" && reward.bundleItems?.length) {
+    return `Débloque l’ensemble (${reward.bundleItems.length} pièces) dans Mon identité · équipable en 1 clic`;
+  }
   if (reward.type === "cosmetic") return "Ajouté dans Ma collection (Cosmétiques)";
   return "Ajouté à ta collection de Cartes Pouvoir";
 }

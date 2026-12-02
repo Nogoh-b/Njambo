@@ -13,6 +13,7 @@ import { laneValue } from "@/engine/anim/sample";
 import { useClockTime, type MotifClock } from "./clock";
 import { EASING_LABELS, EaseEditor, LaneEditor, type LaneSpec } from "./curves";
 import { REACTION_COLORS } from "./MotifTimeline";
+import { AdminPanel } from "../adminUi";
 import styles from "../AdminConsole.module.css";
 
 type ErrorFor = (path: string) => string | undefined;
@@ -129,18 +130,16 @@ export function MotifInspector({ motif, isNew, errorFor, clock, onChange }: { mo
   const auto = motif.face.mode === "auto";
   return (
     <div>
-      <section className={styles.panel}>
-        <h2>Identité</h2>
+      <AdminPanel title="Identité">
         <div className={styles.grid2}>
           <F label="Identifiant" error={e("id")}><input value={motif.id} disabled={!isNew} maxLength={48} onChange={(event) => set({ id: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })} /></F>
           <F label="Famille" error={e("group")}><select value={motif.group} onChange={(event) => set({ group: event.target.value as MotifGroup })}>{(Object.entries(MOTIF_GROUPS) as Array<[MotifGroup, string]>).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></F>
           <F label="Nom" error={e("name")} full><input value={motif.name} maxLength={MOTIF_LIMITS.name} onChange={(event) => set({ name: event.target.value })} /></F>
           <F label="Description" error={e("description")} full><textarea rows={2} maxLength={MOTIF_LIMITS.description} value={motif.description ?? ""} onChange={(event) => set({ description: event.target.value || undefined })} /></F>
         </div>
-      </section>
+      </AdminPanel>
 
-      <section className={styles.panel}>
-        <h2>Trajet <span className={styles.hint}>ou tire A, B et ◆ sur le schéma</span></h2>
+      <AdminPanel title="Trajet" subtitle="Ou tire A, B et ◆ sur le schéma">
         <div className={styles.grid2}>
           <F label="Départ (A)" error={e("from")}><AnchorSelect value={motif.from} onChange={(from) => set({ from })} /></F>
           <F label="Arrivée (B)" error={e("to")}><AnchorSelect value={motif.to} onChange={(to) => set({ to })} /></F>
@@ -177,16 +176,14 @@ export function MotifInspector({ motif, isNew, errorFor, clock, onChange }: { mo
           const last = motif.path.via[motif.path.via.length - 1];
           setPath({ via: [...motif.path.via, { t: Math.min(0.95, (last?.t ?? 0) + 0.3), along: 0.5, perp: 0.2 }] });
         }}>+ Point de passage</button>
-      </section>
+      </AdminPanel>
 
-      <section className={styles.panel}>
-        <h2>Courbe de vitesse <span className={styles.hint}>tire les deux poignées</span></h2>
+      <AdminPanel title="Courbe de vitesse" subtitle="Tire les deux poignées">
         <EaseSection motif={motif} clock={clock} onChange={onChange} />
         {e("path.easing") && <span className={styles.fieldError}>{e("path.easing")}</span>}
-      </section>
+      </AdminPanel>
 
-      <section className={styles.panel}>
-        <h2>Face de la carte</h2>
+      <AdminPanel title="Face de la carte">
         <div className={styles.grid2}>
           <F label="Mode" error={e("face.mode")}>
             <select value={motif.face.mode} onChange={(event) => set({ face: event.target.value === "auto" ? { mode: "auto", window: [0.25, 0.8], easing: [0.45, 0, 0.55, 1] } : { mode: "lane" } })}>
@@ -203,10 +200,9 @@ export function MotifInspector({ motif, isNew, errorFor, clock, onChange }: { mo
             );
           })()}
         </div>
-      </section>
+      </AdminPanel>
 
-      <section className={styles.panel}>
-        <h2>Propriétés dans le temps <span className={styles.hint}>double-clic : ajouter un point · clic droit : retirer</span></h2>
+      <AdminPanel title="Propriétés dans le temps" subtitle="Double-clic : ajouter un point · clic droit : retirer">
         {LANES.map((lane) => (
           <Lane key={lane.key} motif={motif} laneKey={lane.key} label={lane.label} spec={laneSpec(lane.key, lane.step, lane.ticks, lane.snaps)} format={lane.fmt} clock={clock}
             disabled={lane.key === "flip" && auto} onChange={(points) => setLane(lane.key, points)} />
@@ -221,10 +217,9 @@ export function MotifInspector({ motif, isNew, errorFor, clock, onChange }: { mo
         ) : (
           <button key={lane.key} type="button" className={`${styles.btn} ${styles.small}`} style={{ marginRight: 6 }} onClick={() => setLane(lane.key, [[0, 0], [1, 1]])}>+ {lane.label}</button>
         ))}
-      </section>
+      </AdminPanel>
 
-      <section className={styles.panel}>
-        <h2>Effets pendant le vol</h2>
+      <AdminPanel title="Effets pendant le vol">
         <div className={styles.filters}>
           {MOTIF_TRAILS.map((trail) => <button key={trail} type="button" className={styles.chip} aria-pressed={motif.trail === trail} onClick={() => set({ trail })}>{TRAIL_LABELS[trail]}</button>)}
         </div>
@@ -232,10 +227,9 @@ export function MotifInspector({ motif, isNew, errorFor, clock, onChange }: { mo
           <div className={styles.grid2}><Range label="Intensité de la traînée" value={motif.trailIntensity ?? 2} min={1} max={3} step={1} format={(v) => ["", "Discrète", "Normale", "Forte"][v]} onChange={(v) => set({ trailIntensity: v as 1 | 2 | 3 })} /></div>
         )}
         <label className={styles.check} style={{ marginTop: 10 }}><input type="checkbox" checked={motif.squash} onChange={(event) => set({ squash: event.target.checked })} /> Atterrissage écrasé (la carte s&apos;aplatit puis rebondit)</label>
-      </section>
+      </AdminPanel>
 
-      <section className={styles.panel}>
-        <h2>Réactions de la table <span className={styles.hint}>losanges de la ligne de temps</span></h2>
+      <AdminPanel title="Réactions de la table" subtitle="Losanges de la ligne de temps">
         {motif.reactions.length === 0 && <p className={styles.hint}>Aucune réaction : seule la carte bouge.</p>}
         {motif.reactions.map((reaction, index) => {
           const def = MOTIF_REACTIONS[reaction.type];
@@ -268,15 +262,14 @@ export function MotifInspector({ motif, isNew, errorFor, clock, onChange }: { mo
           <option value="">+ Ajouter une réaction…</option>
           {(Object.entries(MOTIF_REACTIONS) as Array<[MotifReactionType, { label: string }]>).map(([type, def]) => <option key={type} value={type}>{def.label}</option>)}
         </select>
-      </section>
+      </AdminPanel>
 
-      <section className={styles.panel}>
-        <h2>Aperçu <span className={styles.hint}>données de la table de démonstration, sans effet en partie</span></h2>
+      <AdminPanel title="Aperçu" subtitle="Données de la table de démonstration, sans effet en partie">
         <div className={styles.grid2}>
           <F label="Carte de départ dans la main (index)" error={e("preview.pick")}><input type="number" min={0} max={11} value={motif.preview?.pick ?? ""} onChange={(event) => set({ preview: { ...motif.preview, pick: event.target.value === "" ? undefined : Number(event.target.value) } })} /></F>
           <F label="Cartes créées (ex. A♥, 7♦)" error={e("preview.cards")}><input value={(motif.preview?.cards ?? []).join(", ")} onChange={(event) => { const cards = event.target.value.split(/[,\s]+/).filter(Boolean); set({ preview: { ...motif.preview, cards: cards.length ? cards : undefined } }); }} /></F>
         </div>
-      </section>
+      </AdminPanel>
     </div>
   );
 }

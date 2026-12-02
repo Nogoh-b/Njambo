@@ -84,7 +84,7 @@ import {
   cancelCampaignHandler,
   setNotificationPrefsHandler,
 } from "./campaignCommands";
-import { reviveEventRunHandler } from "./eventRunCommands";
+import { cancelEventMatchmakingHandler, reviveEventRunHandler } from "./eventRunCommands";
 import {
   listCosmeticsHandler,
   saveCosmeticHandler,
@@ -194,6 +194,7 @@ export const createEventChallenge = onCall(callable, createEventChallengeHandler
 export const respondEventChallenge = onCall(callable, respondEventChallengeHandler);
 export const listMyChallenges = onCall(callable, listMyChallengesHandler);
 export const reviveEventRun = onCall(callable, reviveEventRunHandler);
+export const cancelEventMatchmaking = onCall(callable, cancelEventMatchmakingHandler);
 export const getEventLeaderboard = onCall(callable, getEventLeaderboardHandler);
 export const createPaymentIntent = onCall(callable, createPaymentIntentHandler);
 export const verifyStorePurchase = onCall(callable, verifyStorePurchaseHandler);

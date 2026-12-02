@@ -49,6 +49,10 @@ export interface FxProjectile {
   collided: boolean;
 }
 
+export type FxParticleShape = "dot" | "streak" | "diamond" | "star";
+export type FxPowerPreset = "mystic" | "wind" | "frost" | "time" | "goldRain" | "shield" | "revealMist" | "lock" | "boost";
+export type FxPowerIntensity = "subtle" | "standard" | "spectacular";
+
 export interface FxParticle {
   x: number;
   y: number;
@@ -59,6 +63,34 @@ export interface FxParticle {
   decay: number;
   color: string;
   glyph?: string;
+  shape?: FxParticleShape;
+  drag?: number;
+  gravity?: number;
+  angle?: number;
+  spin?: number;
+  additive?: boolean;
+}
+
+export interface FxHalo {
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  life: number;
+  decay: number;
+  color: string;
+  dashed?: boolean;
+  ring?: boolean;
+}
+
+export interface FxPowerBurstInput {
+  x: number;
+  y: number;
+  preset: FxPowerPreset;
+  color: string;
+  radius: number;
+  intensity?: FxPowerIntensity;
+  durationMs?: number;
 }
 
 export interface FxShockwave {
@@ -139,6 +171,7 @@ export class FxEngine {
   decals: FxDecal[] = [];
   embers: FxEmber[] = [];
   cardRays: FxCardRay[] = [];
+  halos: FxHalo[] = [];
 
   private lite: boolean;
   private maxProjectiles: number;
@@ -190,7 +223,8 @@ export class FxEngine {
       this.shockwaves.length === 0 &&
       this.decals.length === 0 &&
       this.embers.length === 0 &&
-      this.cardRays.length === 0
+      this.cardRays.length === 0 &&
+      this.halos.length === 0
     );
   }
 
@@ -201,7 +235,8 @@ export class FxEngine {
       this.particles.length === 0 &&
       this.shockwaves.length === 0 &&
       this.decals.length === 0 &&
-      this.cardRays.length === 0
+      this.cardRays.length === 0 &&
+      this.halos.length === 0
     );
   }
 
@@ -212,6 +247,129 @@ export class FxEngine {
     this.decals.length = 0;
     this.embers.length = 0;
     this.cardRays.length = 0;
+    this.halos.length = 0;
+  }
+
+  /** Salve radiale au lancement d'un pouvoir (remplace le 2e canvas PowerBurstCanvas). */
+  spawnPowerLaunch(cx: number, cy: number, palette: readonly string[], count = 32, maxR = 180): void {
+    if (this.lite || palette.length === 0) return;
+    const safeCount = Math.max(4, Math.min(44, count));
+    for (let i = 0; i < safeCount; i += 1) {
+      if (this.particles.length >= this.maxParticles) this.particles.shift();
+      const angle = (i / safeCount) * Math.PI * 2 + (this.rand() - 0.5) * 0.35;
+      // Convertit la vitesse px/s en px/frame (60 fps) avec freinage exponentiel
+      const speedPxPerFrame = (maxR * (0.55 + this.rand() * 0.95)) / 60;
+      const lifeSec = 0.72 + this.rand() * 0.42;
+      this.particles.push({
+        x: cx,
+        y: cy,
+        vx: Math.cos(angle) * speedPxPerFrame,
+        vy: Math.sin(angle) * speedPxPerFrame,
+        r: 2 + this.rand() * 3.2,
+        life: 1,
+        decay: 1 / (lifeSec * 60),
+        color: palette[i % palette.length]!,
+        drag: 0.965,
+        gravity: 0.025,
+        additive: true,
+      });
+    }
+  }
+
+  /** Éclat localisé d'une carte pouvoir (remplace les 20–32 nœuds DOM + mix-blend-mode de PowerParticleLayer). */
+  spawnPowerBurst({
+    x,
+    y,
+    preset,
+    color,
+    radius,
+    intensity = "standard",
+    durationMs = 900,
+  }: FxPowerBurstInput): void {
+    const baseCount = this.lite ? 7 : 22;
+    const factor = intensity === "spectacular" ? 1.2 : intensity === "subtle" ? 0.65 : 1;
+    const count = Math.max(4, Math.round(baseCount * factor));
+    const safeDurationMs = Math.max(240, durationMs);
+    const frames = Math.max(12, safeDurationMs / 16.6667);
+
+    // Halo radial doux + anneau d'onde (remplace .nj-power-burst-halo & .nj-power-burst-ring)
+    if (this.halos.length >= 16) this.halos.shift();
+    this.halos.push({
+      x,
+      y,
+      r: radius * 0.2,
+      maxR: preset === "revealMist" ? radius * 1.45 : radius * 1.15,
+      life: 1,
+      decay: 1 / frames,
+      color,
+      ring: false,
+    });
+    if (!this.lite) {
+      if (this.halos.length >= 16) this.halos.shift();
+      this.halos.push({
+        x,
+        y,
+        r: radius * 0.14,
+        maxR: radius * 1.05,
+        life: 1,
+        decay: 1 / (frames * 0.92),
+        color,
+        ring: true,
+        dashed: preset === "time",
+      });
+    }
+
+    const shape: FxParticleShape =
+      preset === "wind"
+        ? "streak"
+        : preset === "frost" || preset === "lock"
+          ? "diamond"
+          : preset === "boost"
+            ? "star"
+            : "dot";
+
+    for (let i = 0; i < count; i += 1) {
+      if (this.particles.length >= this.maxParticles) this.particles.shift();
+      const angle = (i / count) * Math.PI * 2 + (this.rand() - 0.5) * 0.45;
+      const dist = radius * (0.45 + this.rand() * 0.75);
+      const speed = (dist / frames) * 1.85;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed + (preset === "goldRain" ? 0.5 : 0),
+        r: 2 + this.rand() * (this.lite ? 2.6 : 4),
+        life: 1,
+        decay: (0.85 + this.rand() * 0.35) / frames,
+        color,
+        shape,
+        drag: 0.955,
+        gravity: preset === "goldRain" ? 0.08 : 0.015,
+        angle,
+        spin: (this.rand() - 0.5) * 0.16,
+        additive: !this.lite,
+      });
+    }
+  }
+
+  /** Étincelle individuelle de traînée (remplace les <div> DOM créés toutes les 26 ms par playMotif). */
+  spawnSpark(x: number, y: number, color: string): void {
+    if (this.particles.length >= this.maxParticles) this.particles.shift();
+    const angle = this.rand() * Math.PI * 2;
+    const speed = 0.55 + this.rand() * 1.25;
+    this.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed + 0.35,
+      r: 1.5 + this.rand() * 1.8,
+      life: 1,
+      decay: 0.036,
+      color,
+      drag: 0.97,
+      gravity: 0.03,
+      additive: !this.lite,
+    });
   }
 
   /** 4 rayons courts d'impact à l'atterrissage d'une carte sur un dépôt (remplace les <div> DOM). */
@@ -424,11 +582,25 @@ export class FxEngine {
 
     for (let i = this.particles.length - 1; i >= 0; i -= 1) {
       const pt = this.particles[i];
+      if (pt.drag !== undefined) {
+        const dragFactor = Math.pow(pt.drag, frameFactor);
+        pt.vx *= dragFactor;
+        pt.vy *= dragFactor;
+      }
       pt.x += pt.vx * frameFactor;
       pt.y += pt.vy * frameFactor;
-      pt.vy += 0.09 * frameFactor;
+      pt.vy += (pt.gravity ?? 0.09) * frameFactor;
+      if (pt.spin !== undefined) pt.angle = (pt.angle ?? 0) + pt.spin * frameFactor;
       pt.life -= pt.decay * frameFactor;
       if (pt.life <= 0) this.particles.splice(i, 1);
+    }
+
+    for (let i = this.halos.length - 1; i >= 0; i -= 1) {
+      const halo = this.halos[i];
+      halo.life -= halo.decay * frameFactor;
+      const t = 1 - Math.max(0, halo.life);
+      halo.r = halo.maxR * (0.16 + 0.84 * (1 - (1 - t) * (1 - t)));
+      if (halo.life <= 0) this.halos.splice(i, 1);
     }
 
     for (let i = this.shockwaves.length - 1; i >= 0; i -= 1) {

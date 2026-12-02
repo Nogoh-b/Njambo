@@ -227,6 +227,16 @@
   animation: njArcCrestPulse 1.9s ease-in-out infinite;
 }
 
+/* Micro-pause des boucles lumineuses de l'arche pendant les vols de cartes et effets majeurs */
+:global(.nj-table-active-fx) .rimGlow,
+:global(.nj-table-active-fx) .rimSweep,
+:global(.nj-table-active-fx) .crestHalo,
+:global([data-flight-active="true"]) .rimGlow,
+:global([data-flight-active="true"]) .rimSweep,
+:global([data-flight-active="true"]) .crestHalo {
+  animation-play-state: paused;
+}
+
 /* Jupe ébène prolongeant proprement la base jusqu'au bord physique (safe-area / barre haute) */
 .safeSkirt {
   position: absolute;

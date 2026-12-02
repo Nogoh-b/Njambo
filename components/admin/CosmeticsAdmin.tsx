@@ -17,6 +17,7 @@ import {
 import {
   ALLOWED_REACTION_EMOJIS,
   CARD_FACES,
+  COSMETIC_ITEM_TYPES,
   COSMETIC_PACK_SCOPE,
   COSMETIC_RARITIES,
   COSMETIC_TYPES,
@@ -29,11 +30,14 @@ import {
   assetPacksForScope,
   isValidCosmeticImageUrl,
   readCosmeticIdentityConfig,
+  resolveBundleComponents,
   validateCosmetic,
+  validateCosmeticBundleItems,
   type AssetPackId,
   type CardFaceId,
   type CosmeticDefinition,
   type CosmeticIdentityConfig,
+  type CosmeticItemType,
   type CosmeticType,
   type DefaultCosmeticsConfig,
   type PowerBorderId,
@@ -41,6 +45,7 @@ import {
   type PowerCardTextLayout,
 } from "@/domain";
 import { PlayCard } from "@/components/cards/PlayCard";
+import { CosmeticBundlePreview, CosmeticPieceThumb } from "@/components/cosmetics/CosmeticBundlePreview";
 import { applyCosmeticIdentitySnapshot } from "@/hooks/useCosmeticIdentityConfig";
 import { useAssetPackSync } from "@/hooks/useAssetPackSync";
 import { DEFAULT_CARD_BACK_ASSET, DEFAULT_HAND_ARC_ASSET } from "@/lib/assets/manifests";
@@ -52,6 +57,7 @@ import {
 } from "@/lib/cosmeticVisuals";
 import { adminApi, adminErrorText, loadCosmeticCatalog } from "./adminApi";
 import { adminHref } from "./adminRoutes";
+import { AdminModal, AdminPanel } from "./adminUi";
 import { AssetPackPanel } from "./AssetPackPanel";
 import { CardFacePanel } from "./CardFacePanel";
 import { AnimStyleEditor } from "./anim/AnimStyleEditor";
@@ -275,7 +281,28 @@ export function CosmeticsAdmin() {
     }
   };
 
-  const issues = useMemo(() => (editing ? validateCosmetic(editing.cosmetic) : []), [editing]);
+  const itemsById = useMemo(() => {
+    const map = new Map<string, CosmeticDefinition>();
+    for (const item of items ?? []) map.set(item.id, item);
+    return map;
+  }, [items]);
+
+  const itemsByType = useMemo(() => {
+    const map = new Map<CosmeticItemType, CosmeticDefinition[]>();
+    for (const type of COSMETIC_ITEM_TYPES) map.set(type, []);
+    for (const item of items ?? []) {
+      if (item.type !== "bundle") map.get(item.type)?.push(item);
+    }
+    return map;
+  }, [items]);
+
+  const issues = useMemo(() => {
+    if (!editing) return [];
+    return [
+      ...validateCosmetic(editing.cosmetic),
+      ...validateCosmeticBundleItems(editing.cosmetic, itemsById),
+    ];
+  }, [editing, itemsById]);
   const err = (path: string) => issues.find((issue) => issue.path === path)?.message;
   const taken = new Set((items ?? []).map((item) => item.id));
   const idError = editing?.isNew && taken.has(editing.cosmetic.id) ? "Identifiant déjà utilisé." : err("id");
@@ -331,41 +358,49 @@ export function CosmeticsAdmin() {
               {importingBuiltins ? "Import en cours…" : `+ Importer ${missingBuiltins.length} assets au catalogue`}
             </button>
           )}
+          <button
+            type="button"
+            className={styles.btn}
+            onClick={() => setEditing({
+              cosmetic: { id: "", type: "bundle", name: "", rarity: "epique", published: false, bundleItems: [] },
+              isNew: true,
+            })}
+          >
+            + Nouvel ensemble
+          </button>
           <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => setEditing({ cosmetic: { ...EMPTY }, isNew: true })}>+ Nouveau cosmétique</button>
         </div>
       </div>
       {notice && <div className={`${styles.notice} ${styles[notice.kind]}`}>{notice.text}</div>}
 
       {/* Nouvel aspect configurable : Identité cosmétique personnelle du joueur */}
-      <section className={styles.panel} style={{ borderColor: identityDraft.enabled ? "#f2bb4566" : "#3a2b1b" }}>
-        <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-          <div>
-            <h2 style={{ marginBottom: 4 }}>Identité cosmétique joueur (configurable)</h2>
-            <p className={styles.hint} style={{ marginTop: 0, marginBottom: 10 }}>
-              Lorsqu’un joueur récupère un asset (Boutique, événement, récompense ou attribution admin) et l’active dans <strong>Ma collection → Mon identité</strong>, il remplace les réglages globaux pour devenir <strong>son identité personnelle</strong> (cartes, table, bordures, packs d’interface, profil…).
-            </p>
-          </div>
-          <div className={styles.row} style={{ gap: 8 }}>
+      <AdminPanel
+        title="Identité cosmétique joueur (configurable)"
+        subtitle={<>Lorsqu’un joueur récupère un asset (Boutique, événement, récompense ou attribution admin) et l’active dans <strong>Ma collection → Mon identité</strong>, il remplace les réglages globaux pour devenir <strong>son identité personnelle</strong> (cartes, table, bordures, packs d’interface, profil…).</>}
+        style={{ borderColor: identityDraft.enabled ? "#f2bb4566" : "#3a2b1b" }}
+        actions={
+          <>
             <button
               type="button"
               className={`${styles.btn} ${styles.small}`}
               onClick={() => {
-                setIdentityDraft((prev) => ({ ...prev, enabled: true, enabledTypes: [...COSMETIC_TYPES] }));
+                setIdentityDraft((prev) => ({ ...prev, enabled: true, enabledTypes: [...COSMETIC_ITEM_TYPES] }));
                 setIdentityDirty(true);
               }}
             >
-              Tout activer ({COSMETIC_TYPES.length})
+              Tout activer ({COSMETIC_ITEM_TYPES.length})
             </button>
             <button
               type="button"
-              className={`${styles.btn} ${styles.primary}`}
+              className={`${styles.btn} ${styles.small} ${styles.primary}`}
               disabled={savingIdentity || !identityDirty}
               onClick={() => void saveIdentityConfig()}
             >
               {savingIdentity ? "Enregistrement…" : identityDirty ? "Enregistrer l’identité" : "Identité à jour"}
             </button>
-          </div>
-        </div>
+          </>
+        }
+      >
 
         <div className={styles.row} style={{ gap: 16, flexWrap: "wrap", marginBottom: 12 }}>
           <label className={styles.check}>
@@ -458,7 +493,7 @@ export function CosmeticsAdmin() {
             );
           })}
         </div>
-      </section>
+      </AdminPanel>
 
       {/* Faces des cartes à jouer (actuelle + 10 itérations) */}
       <CardFacePanel />
@@ -467,11 +502,10 @@ export function CosmeticsAdmin() {
       <AssetPackPanel />
 
       {/* Visuels par défaut configurables pour tous les joueurs sans cosmétique équipé */}
-      <section className={styles.panel}>
-        <h2>Visuels par défaut de la table</h2>
-        <p className={styles.hint} style={{ marginTop: 0, marginBottom: 12 }}>
-          Appliqués automatiquement à tous les joueurs (et bots) n’ayant pas équipé un autre dos de carte ou une autre arche de main.
-        </p>
+      <AdminPanel
+        title="Visuels par défaut de la table"
+        subtitle="Appliqués automatiquement à tous les joueurs (et bots) n’ayant pas équipé un autre dos de carte ou une autre arche de main."
+      >
         <div className={styles.grid2}>
           {/* Dos de carte par défaut */}
           <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 10, background: "#1b140d", border: "1px solid #352719" }}>
@@ -722,11 +756,33 @@ export function CosmeticsAdmin() {
             {savingDefaults ? "Enregistrement…" : "Enregistrer les valeurs par défaut"}
           </button>
         </div>
-      </section>
+      </AdminPanel>
 
-      {editing && (
-        <section className={styles.panel}>
-          <h2>{editing.isNew ? "Nouveau cosmétique" : `Modifier « ${editing.cosmetic.name} »`}</h2>
+      <AdminModal
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        preventClose={busy}
+        size="xl"
+        title={editing ? (editing.isNew ? "Nouveau cosmétique" : `Modifier « ${editing.cosmetic.name} »`) : ""}
+        subtitle={editing && !editing.isNew ? `Identifiant : ${editing.cosmetic.id}` : undefined}
+        footer={
+          editing ? (
+            <>
+              <label className={styles.check}>
+                <input type="checkbox" checked={editing.cosmetic.published} onChange={(e) => patch({ published: e.target.checked })} />
+                Actif (attribuable et visible dans le catalogue)
+              </label>
+              <span className={styles.spacer} />
+              <button type="button" className={styles.btn} onClick={() => setEditing(null)} disabled={busy}>Annuler</button>
+              <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || issues.length > 0 || Boolean(idError)} onClick={() => void save()}>
+                {busy ? "Enregistrement…" : "Enregistrer"}
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {editing && (
+          <>
           <div className={styles.grid3}>
             <label className={`${styles.field} ${idError ? styles.invalid : ""}`}><span>Identifiant</span>
               <input value={editing.cosmetic.id} disabled={!editing.isNew} onChange={(e) => patch({ id: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })} />
@@ -746,6 +802,7 @@ export function CosmeticsAdmin() {
                     ? editing.cosmetic.powerBorder ?? { border: "orfevre", particles: "normal", onPortrait: true, textLayout: "classique" }
                     : undefined,
                   assetPackId: packScope ? (editing.cosmetic.assetPackId ?? defaultPack?.id) : undefined,
+                  bundleItems: type === "bundle" ? (editing.cosmetic.bundleItems ?? []) : undefined,
                 });
               }}>
                 {COSMETIC_TYPES.map((type) => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
@@ -764,6 +821,113 @@ export function CosmeticsAdmin() {
               <input value={editing.cosmetic.description ?? ""} maxLength={160} onChange={(e) => patch({ description: e.target.value || undefined })} />
             </label>
           </div>
+          {editing.cosmetic.type === "bundle" && (() => {
+            const selectedIds = editing.cosmetic.bundleItems ?? [];
+            const selectedPieces = resolveBundleComponents(editing.cosmetic, itemsById);
+            const selectedByType = new Map<CosmeticItemType, CosmeticDefinition>();
+            for (const piece of selectedPieces) {
+              if (piece.type !== "bundle") selectedByType.set(piece.type, piece);
+            }
+            const setSlotPiece = (slotType: CosmeticItemType, nextId: string) => {
+              const filtered = selectedIds.filter((id) => {
+                const def = itemsById.get(id);
+                return def && def.type !== slotType;
+              });
+              const next = nextId ? [...filtered, nextId] : filtered;
+              patch({ bundleItems: next });
+            };
+            const availableSlots = COSMETIC_ITEM_TYPES.filter((slotType) => (itemsByType.get(slotType)?.length ?? 0) > 0);
+            return (
+              <div style={{ marginTop: 12 }}>
+                <h3>Composition de l’ensemble ({selectedPieces.length} pièce{selectedPieces.length > 1 ? "s" : ""} · 2 minimum)</h3>
+                <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "flex-start", marginBottom: 12 }}>
+                  <div style={{ display: "grid", gap: 6, justifyItems: "center" }}>
+                    <CosmeticBundlePreview
+                      items={selectedPieces}
+                      customImageUrl={editing.cosmetic.imageUrl}
+                      preferComposite
+                      title={editing.cosmetic.name || "Aperçu ensemble"}
+                      rarity={editing.cosmetic.rarity}
+                      size="lg"
+                    />
+                    <span className={styles.hint} style={{ fontSize: 11, textAlign: "center", maxWidth: 210 }}>
+                      Aperçu composite automatique (représentation par défaut sans image personnalisée)
+                    </span>
+                  </div>
+                  <div style={{ flex: "1 1 320px", display: "grid", gap: 8 }}>
+                    {selectedPieces.length > 0 ? (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {selectedPieces.map((piece) => (
+                          <span
+                            key={piece.id}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 6,
+                              padding: "4px 8px 4px 5px",
+                              borderRadius: 9,
+                              background: "#1c140e",
+                              border: "1px solid #493722",
+                              fontSize: 12,
+                            }}
+                          >
+                            <CosmeticPieceThumb item={piece} size={24} />
+                            <span>
+                              <strong>{piece.name}</strong>
+                              <small style={{ display: "block", opacity: 0.72, fontSize: 10 }}>{TYPE_LABELS[piece.type]}</small>
+                            </span>
+                            <button
+                              type="button"
+                              aria-label={`Retirer ${piece.name}`}
+                              onClick={() => patch({ bundleItems: selectedIds.filter((id) => id !== piece.id) })}
+                              style={{ background: "none", border: 0, color: "#ff8ba2", cursor: "pointer", fontWeight: 900, padding: "0 4px" }}
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className={styles.hint} style={{ margin: 0 }}>
+                        Choisis au moins 2 éléments de types différents ci-dessous (ex. Dos de carte + Face de carte + Arche de main + Plateau).
+                      </p>
+                    )}
+
+                    {availableSlots.length === 0 ? (
+                      <p className={styles.hint}>
+                        Catalogue vide : importe d’abord des cosmétiques unitaires depuis le bouton « Importer au catalogue ».
+                      </p>
+                    ) : (
+                      <div className={styles.grid2} style={{ gap: 8 }}>
+                        {availableSlots.map((slotType) => {
+                          const options = itemsByType.get(slotType) ?? [];
+                          const currentPiece = selectedByType.get(slotType);
+                          return (
+                            <label key={slotType} className={styles.field}>
+                              <span>{TYPE_LABELS[slotType]}</span>
+                              <select
+                                aria-label={`Pièce ${TYPE_LABELS[slotType]}`}
+                                value={currentPiece?.id ?? ""}
+                                onChange={(e) => setSlotPiece(slotType, e.target.value)}
+                              >
+                                <option value="">— Aucun —</option>
+                                {options.map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.name} ({RARITY_LABELS[opt.rarity]}){opt.published ? "" : " [inactif]"}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {err("bundleItems") && <span className={styles.fieldError}>{err("bundleItems")}</span>}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
           {editing.cosmetic.type === "card_face" && (
             <div style={{ marginTop: 10 }}>
               <h3>Face des cartes à jouer (3 → 10)</h3>
@@ -974,7 +1138,7 @@ export function CosmeticsAdmin() {
           )}
           {editing.cosmetic.type !== "title" && (
             <>
-              <h3>Image{["anim_style", "emote_pack", "card_face", "power_border", "power_pack", "ui_pack", "system_pack"].includes(editing.cosmetic.type) ? " (facultatif)" : ""}</h3>
+              <h3>Image{["anim_style", "emote_pack", "card_face", "power_border", "power_pack", "ui_pack", "system_pack", "bundle"].includes(editing.cosmetic.type) ? " (facultatif)" : ""}</h3>
               {editorBuiltinGallery && (
                 <div style={{ marginBottom: 10 }}>
                   <span className={styles.hint} style={{ display: "block", marginBottom: 6 }}>
@@ -1035,7 +1199,9 @@ export function CosmeticsAdmin() {
                             ? "Plateau de table (WebP/PNG/SVG ovale)"
                             : editing.cosmetic.type === "emote_pack"
                               ? "Vignette du pack d’émojis (facultatif)"
-                              : "Badge (carré)"
+                              : editing.cosmetic.type === "bundle"
+                                ? "Image clé de l’ensemble (facultatif — remplace l’aperçu composite en Boutique)"
+                                : "Badge (carré)"
                 }
                 value={editing.cosmetic.imageUrl}
                 error={err("imageUrl")}
@@ -1044,21 +1210,16 @@ export function CosmeticsAdmin() {
               <span className={styles.hint}>Astuce : envoyez un PNG/WebP à fond transparent pour les cadres, badges et arches (converti en WebP en gardant la transparence).</span>
             </>
           )}
-          <div className={styles.row} style={{ marginTop: 12 }}>
-            <label className={styles.check}><input type="checkbox" checked={editing.cosmetic.published} onChange={(e) => patch({ published: e.target.checked })} />Actif (attribuable et visible dans le catalogue)</label>
-            <span className={styles.spacer} />
-            <button type="button" className={styles.btn} onClick={() => setEditing(null)}>Annuler</button>
-            <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || issues.length > 0 || Boolean(idError)} onClick={() => void save()}>Enregistrer</button>
-          </div>
-        </section>
-      )}
+          </>
+        )}
+      </AdminModal>
 
-      <div className={styles.filters}>
-        {(["all", ...COSMETIC_TYPES] as const).map((key) => (
-          <button key={key} type="button" className={styles.chip} aria-pressed={filter === key} onClick={() => setFilter(key)}>{key === "all" ? "Tous" : TYPE_LABELS[key]}</button>
-        ))}
-      </div>
-      <section className={styles.panel}>
+      <AdminPanel title={`Catalogue des cosmétiques (${visible.length})`}>
+        <div className={styles.filters}>
+          {(["all", ...COSMETIC_TYPES] as const).map((key) => (
+            <button key={key} type="button" className={styles.chip} aria-pressed={filter === key} onClick={() => setFilter(key)}>{key === "all" ? "Tous" : TYPE_LABELS[key]}</button>
+          ))}
+        </div>
         {items === null ? <p className={styles.empty}>Chargement…</p> : visible.length === 0 ? <p className={styles.empty}>Aucun cosmétique.</p> : (
           <div className={styles.library} style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", marginTop: 0 }}>
             {visible.map((item) => {
@@ -1067,10 +1228,18 @@ export function CosmeticsAdmin() {
                 (item.type === "hand_arc" && savedDefaults.handArc?.cosmeticId === item.id) ||
                 (item.type === "table_skin" && savedDefaults.tableSkin?.cosmeticId === item.id);
               const previewSrc = cosmeticPreviewUrl(item);
-              const summary = cosmeticIdentitySummary(item);
+              const summary = cosmeticIdentitySummary(item, itemsById);
               return (
                 <button key={item.id} type="button" onClick={() => setEditing({ cosmetic: item, isNew: false })} style={{ padding: 10, textAlign: "left", background: "#21180f", border: isDefault ? "1px solid #f2bb45" : "1px solid #3a2b1b", color: "inherit" }}>
-                  {item.type === "card_face" && item.cardFace ? (
+                  {item.type === "bundle" ? (
+                    <CosmeticBundlePreview
+                      items={resolveBundleComponents(item, itemsById)}
+                      customImageUrl={item.imageUrl}
+                      title={item.name}
+                      rarity={item.rarity}
+                      size="sm"
+                    />
+                  ) : item.type === "card_face" && item.cardFace ? (
                     <div style={{ display: "grid", placeItems: "center", aspectRatio: "1", background: "radial-gradient(circle, #146a4f, #06271d)", borderRadius: 8, padding: 8 }}>
                       <PlayCard
                         card={SAMPLE_PREVIEW_CARD}
@@ -1101,7 +1270,7 @@ export function CosmeticsAdmin() {
             })}
           </div>
         )}
-      </section>
+      </AdminPanel>
     </div>
   );
 }

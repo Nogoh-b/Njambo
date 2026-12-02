@@ -11,29 +11,36 @@
   transition: transform 150ms ease-out;
 }
 
-/* Calques d'humeur de table (Calme → Tension → Ngata / Overdrive / Teinte pouvoir) */
-.moodLayer {
+/* Calques d'humeur pré-peints (Calme → Tension → Ngata / Overdrive : 100 % opacity GPU, 0 repaint gradient) */
+.moodHost {
   position: absolute;
   inset: 0;
   z-index: 3;
+  pointer-events: none;
+}
+
+.moodLayer {
+  position: absolute;
+  inset: 0;
   pointer-events: none;
   opacity: 0;
   transition: opacity 360ms ease;
 }
 
 .moodTension {
-  opacity: 1;
   background: radial-gradient(ellipse 80% 78% at 50% 50%, transparent 50%, rgba(255, 166, 48, 0.14) 88%, rgba(255, 207, 64, 0.18) 100%);
 }
 
 .moodNgata {
-  opacity: 1;
   background: radial-gradient(ellipse 76% 74% at 50% 50%, transparent 44%, rgba(255, 71, 114, 0.22) 84%, rgba(255, 207, 64, 0.3) 100%);
 }
 
 .moodOverdrive {
-  opacity: 1;
   background: radial-gradient(ellipse 80% 78% at 50% 50%, transparent 46%, rgba(255, 112, 36, 0.24) 84%, rgba(255, 214, 96, 0.34) 100%);
+}
+
+.moodVisible {
+  opacity: 1;
 }
 
 .powerTint {
@@ -86,10 +93,13 @@
 }
 
 .hypeFill {
+  display: block;
+  width: 100%;
   height: 100%;
   border-radius: inherit;
   background: linear-gradient(90deg, #1de4be, #ffcf40, #ff4772);
-  transition: width 220ms ease;
+  transform-origin: left center;
+  transition: transform 220ms ease;
 }
 
 /* Bouton RAFALE ×3 débloqué en Overdrive (Itération 9) */

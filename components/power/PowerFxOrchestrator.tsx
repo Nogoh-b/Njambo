@@ -11,9 +11,10 @@
    du script sont rejoués depuis `activation.resolved` (source de vérité
    calculée par le moteur — identique pour tous les clients). */
 
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { launchStyle, screenLaunchTarget } from "@/components/power/powerLaunch";
 import { PowerChargeLayer, type PowerCharge } from "@/components/power/PowerChargeLayer";
+import type { TableFxCanvasHandle } from "@/components/table/fx/TableFxCanvas";
 import { GAME_CONFIG } from "@/config/gameConfig";
 import { PowerCardView } from "@/components/power/PowerCardView";
 import {
@@ -191,6 +192,8 @@ export interface OrchestratorDeps {
   commitStateTransition(): void;
   /** Libère le verrou, avec commit de sécurité si nécessaire. */
   endStateTransition(): void;
+  /** Canvas 2D unique de la table : unifie salves de lancement et particules de pouvoir (0 second canvas / 0 DOM). */
+  fxCanvasRef?: RefObject<TableFxCanvasHandle | null>;
 }
 
 interface PowerOverlayState {
@@ -209,6 +212,7 @@ interface PowerOverlayState {
 interface PowerFxState {
   key: string;
   tone: PowerTone;
+  useFallbackCanvas: boolean;
 }
 
 export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
@@ -247,16 +251,33 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
   ) => {
     const d = depsRef.current;
     if (!d.motionEnabled || !rect) return;
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const radius = Math.max(42, Math.min(120, Math.max(rect.width, rect.height) * 0.85));
+    const clampedDuration = d.liteMotion ? Math.min(durationMs, 650) : durationMs;
+    const canvas = d.fxCanvasRef?.current;
+    if (canvas) {
+      canvas.spawnPowerBurst({
+        x,
+        y,
+        preset,
+        color: BLOCK_COLORS[tone] ?? T[tone] ?? T.gold,
+        radius,
+        intensity,
+        durationMs: clampedDuration,
+      });
+      return;
+    }
     const id = `power-burst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const burst: PowerParticleBurst = {
       id,
       preset,
       tone,
       intensity,
-      x: rect.left + rect.width / 2,
-      y: rect.top + rect.height / 2,
-      radius: Math.max(42, Math.min(120, Math.max(rect.width, rect.height) * 0.85)),
-      durationMs: d.liteMotion ? Math.min(durationMs, 650) : durationMs,
+      x,
+      y,
+      radius,
+      durationMs: clampedDuration,
     };
     setBursts((current) => [...current, burst]);
     const timer = setTimeout(() => {
@@ -279,7 +300,11 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
   const triggerFx = useCallback((tone: PowerTone) => {
     const d = depsRef.current;
     if (!d.motionEnabled) return;
-    setPowerFx({ key: `pfx-${Date.now()}`, tone });
+    const canvas = !d.liteMotion ? d.fxCanvasRef?.current : null;
+    if (canvas) {
+      canvas.spawnPowerLaunch(tone, d.balancedMotion);
+    }
+    setPowerFx({ key: `pfx-${Date.now()}`, tone, useFallbackCanvas: !canvas });
     d.impactShake(6);
     if (fxTimerRef.current) clearTimeout(fxTimerRef.current);
     fxTimerRef.current = setTimeout(() => {
@@ -848,6 +873,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
       defaultTone: (def.tone as PowerFxTone) ?? "gold",
       motionEnabled: d.motionEnabled,
       lite: d.liteMotion,
+      fxCanvas: d.fxCanvasRef?.current ?? null,
     });
     /** Vol d'un cue « flyCards » en V2 : une carte par mouvement, toutes ensemble. */
     const flyV2 = (layer: ChoreoLayerHandle, cue: Extract<AnimCue, { cue: "flyCards" }>, faceUp: boolean): Promise<void> => {
@@ -1164,6 +1190,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
             viewer,
             animV2: def.animV2,
             verdict: mine ? swapDelta(swapOutgoing, swapIncoming) : null,
+            fxCanvas: d.fxCanvasRef?.current ?? null,
           };
           // {reason} : pourquoi la carte conseillée (lanceur seulement).
           const reason = mine ? resolved?.highlight?.reason ?? "" : "";
@@ -1209,7 +1236,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
             animation: "fadeIn .18s ease both",
           }}
         >
-          {!deps.liteMotion && (
+          {!deps.liteMotion && powerFx.useFallbackCanvas && (
             <PowerBurstCanvas
               tone={powerFx.tone}
               zIndex={261}

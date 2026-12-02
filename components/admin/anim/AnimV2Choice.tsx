@@ -10,6 +10,7 @@ import { ChoreoDemoStage, DEMO_V2_ROUTES, type ChoreoDemoHandle, type DemoV2Rout
 import type { PowerModule } from "@/engine/power/types";
 import { getAnimV2, isAnimV2Archived, listAnimsV2 } from "@/engine/anim/v2/registry";
 import { useMotifCatalogRevision } from "@/hooks/useMotifCatalog";
+import { AdminPanel } from "../adminUi";
 import styles from "../AdminConsole.module.css";
 
 export function AnimV2Choice({ card, error, onChange }: {
@@ -41,8 +42,11 @@ export function AnimV2Choice({ card, error, onChange }: {
   };
 
   return (
-    <section className={styles.panel} data-testid="power-anim-v2">
-      <h2>Animation V2 <span className={styles.hint}>zones intelligentes, un seul choix pour la carte</span></h2>
+    <AdminPanel
+      testId="power-anim-v2"
+      title="Animation V2"
+      subtitle="Zones intelligentes, un seul choix pour la carte"
+    >
       <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
         <div style={{ flex: "1 1 300px", minWidth: 0 }}>
           <label className={`${styles.field} ${error ? styles.invalid : ""}`}>
@@ -78,6 +82,6 @@ export function AnimV2Choice({ card, error, onChange }: {
         </div>
         {chosen && <ChoreoDemoStage ref={stage} choreo={null} width={220} />}
       </div>
-    </section>
+    </AdminPanel>
   );
 }

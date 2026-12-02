@@ -21,6 +21,7 @@ import {
   primaryCosmeticReward,
   primaryPowerCardReward,
   quoteFiatFromXaf,
+  resolveBundleComponents,
   resolveOfferPrices,
   validateShopConfig,
   validateShopOffer,
@@ -41,12 +42,14 @@ import { sysAsset } from "@/lib/assetPack";
 import { POWER_CARDS, POWER_CARDS_BY_ID } from "@/config/powerCards";
 import { usePowerCatalogLoader, usePowerCatalogRevision } from "@/hooks/usePowerCatalog";
 import { PlayCard } from "@/components/cards/PlayCard";
+import { CosmeticBundlePreview } from "@/components/cosmetics/CosmeticBundlePreview";
 import { PowerCardView } from "@/components/power/PowerCardView";
 import { cosmeticIdentitySummary, cosmeticPreviewUrl, suggestedCosmeticPrices } from "@/lib/cosmeticVisuals";
 import { BOOSTER_RARITY_LABELS, OFFER_KIND_LABELS, formatShopPrice, offerArt, rewardLabel } from "@/lib/shopVisuals";
 import type { PowerCardDef, PowerCardId } from "@/types/game";
 import { adminApi, adminErrorText } from "./adminApi";
 import { adminHref } from "./adminRoutes";
+import { AdminModal, AdminPanel } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 type FilterType = "all" | OfferType;
@@ -143,7 +146,8 @@ function buildNewPowerCardOffer(card: PowerCardDef, pricing: EconomyPricingConfi
 const SAMPLE_FACE_CARD = { id: "shop-admin-10H", rank: "10", value: 10, suit: "♥", color: "#c1292e" } as const;
 
 function buildNewCosmeticOffer(cosmetic: CosmeticDefinition, pricing: EconomyPricingConfig): EditingOffer {
-  const suggested = suggestedCosmeticPrices(cosmetic.rarity);
+  const bundleCount = cosmetic.type === "bundle" ? (cosmetic.bundleItems?.length ?? 2) : 1;
+  const suggested = suggestedCosmeticPrices(cosmetic.rarity, bundleCount);
   const baseCauris = suggested.find((p) => p.currency === "cauris")?.amount ?? 45;
   const draft = priceDraftFrom(suggested);
   const prices: PriceDraft = {
@@ -153,6 +157,9 @@ function buildNewCosmeticOffer(cosmetic: CosmeticDefinition, pricing: EconomyPri
     xafAmount: caurisToPivotXaf(baseCauris, pricing),
   };
   const preview = cosmeticPreviewUrl(cosmetic);
+  const badgeText = cosmetic.type === "bundle"
+    ? `Ensemble · ${bundleCount} pièces`
+    : COSMETIC_TYPE_LABELS[cosmetic.type];
   return {
     isNew: true,
     featured: true,
@@ -161,8 +168,13 @@ function buildNewCosmeticOffer(cosmetic: CosmeticDefinition, pricing: EconomyPri
       id: `cos_${cosmetic.id}`.slice(0, 64),
       type: "cosmetic",
       title: cosmetic.name,
-      description: (cosmetic.description || `${COSMETIC_TYPE_LABELS[cosmetic.type]} — active-le comme ton identité personnelle.`).slice(0, 220),
-      badge: COSMETIC_TYPE_LABELS[cosmetic.type].slice(0, 24),
+      description: (
+        cosmetic.description
+        || (cosmetic.type === "bundle"
+          ? `Ensemble de ${bundleCount} cosmétiques coordonnés — équipable en 1 clic dans Mon identité.`
+          : `${COSMETIC_TYPE_LABELS[cosmetic.type]} — active-le comme ton identité personnelle.`)
+      ).slice(0, 220),
+      badge: badgeText.slice(0, 24),
       pricingMode: "auto",
       caurisReference: baseCauris,
       prices: pricesFromDraft(prices),
@@ -173,6 +185,7 @@ function buildNewCosmeticOffer(cosmetic: CosmeticDefinition, pricing: EconomyPri
           rarity: cosmetic.rarity,
           name: cosmetic.name,
           ...(preview ? { imageUrl: preview } : {}),
+          ...(cosmetic.type === "bundle" && cosmetic.bundleItems?.length ? { bundleItems: cosmetic.bundleItems } : {}),
         },
       ],
       published: true,
@@ -546,8 +559,9 @@ export function ShopAdmin() {
   const selectCosmeticForOffer = (cosmeticId: string) => {
     const cosmetic = cosmeticsById.get(cosmeticId);
     if (!cosmetic || !editing) return;
+    const bundleCount = cosmetic.type === "bundle" ? (cosmetic.bundleItems?.length ?? 2) : 1;
     const preview = cosmeticPreviewUrl(cosmetic);
-    const suggestedList = suggestedCosmeticPrices(cosmetic.rarity);
+    const suggestedList = suggestedCosmeticPrices(cosmetic.rarity, bundleCount);
     const baseCauris = suggestedList.find((p) => p.currency === "cauris")?.amount ?? 45;
     const suggested: PriceDraft = {
       ...priceDraftFrom(suggestedList),
@@ -562,9 +576,13 @@ export function ShopAdmin() {
         rarity: cosmetic.rarity,
         name: cosmetic.name,
         ...(preview ? { imageUrl: preview } : {}),
+        ...(cosmetic.type === "bundle" && cosmetic.bundleItems?.length ? { bundleItems: cosmetic.bundleItems } : {}),
       },
       ...editing.offer.rewards.filter((r) => r.type !== "cosmetic"),
     ];
+    const badgeText = cosmetic.type === "bundle"
+      ? `Ensemble · ${bundleCount} pièces`
+      : COSMETIC_TYPE_LABELS[cosmetic.type];
     setEditing((cur) => {
       if (!cur) return cur;
       return {
@@ -574,9 +592,14 @@ export function ShopAdmin() {
           id: cur.isNew ? `cos_${cosmetic.id}`.slice(0, 64) : cur.offer.id,
           title: cur.isNew ? cosmetic.name : cur.offer.title,
           description: cur.isNew
-            ? (cosmetic.description || `${COSMETIC_TYPE_LABELS[cosmetic.type]} — active-le comme ton identité personnelle.`).slice(0, 220)
+            ? (
+                cosmetic.description
+                || (cosmetic.type === "bundle"
+                  ? `Ensemble de ${bundleCount} cosmétiques coordonnés — équipable en 1 clic dans Mon identité.`
+                  : `${COSMETIC_TYPE_LABELS[cosmetic.type]} — active-le comme ton identité personnelle.`)
+              ).slice(0, 220)
             : cur.offer.description,
-          badge: cur.isNew ? COSMETIC_TYPE_LABELS[cosmetic.type].slice(0, 24) : cur.offer.badge,
+          badge: cur.isNew ? badgeText.slice(0, 24) : cur.offer.badge,
           ...(cur.isNew ? { caurisReference: baseCauris } : {}),
           rewards: nextRewards,
         },
@@ -662,44 +685,46 @@ export function ShopAdmin() {
       </div>
 
       {/* Bandeau synchronisé avec Économie & Paiements */}
-      <section className={styles.panel} style={{ marginBottom: 14, padding: "12px 16px" }}>
+      <AdminPanel
+        title="Étalon actif (Économie & Paiements)"
+        badge={
+          <span
+            className={`${styles.status} ${
+              economyPricing.payment.mode === "live" ? styles.status_live : styles.status_scheduled
+            }`}
+          >
+            BisoPay : {economyPricing.payment.mode.toUpperCase()}
+          </span>
+        }
+        actions={
+          <Link href={adminHref("payments")} className={`${styles.btn} ${styles.small}`}>
+            Configurer les taux →
+          </Link>
+        }
+        style={{ marginBottom: 14 }}
+      >
         <div className={styles.row} style={{ justifyContent: "space-between", gap: 12 }}>
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-            <span className={styles.hint}>Étalon actif (Économie &amp; Paiements) :</span>
-            <strong style={{ color: "var(--gold)" }}>
-              {economyPricing.caurisBasis.toLocaleString("fr-FR")} Koris ={" "}
-              {economyPricing.nkapPerBasis.toLocaleString("fr-FR")} Nkap ={" "}
-              {economyPricing.pivotXafPerBasis.toLocaleString("fr-FR")} XAF
-            </strong>
-            <span
-              className={`${styles.status} ${
-                economyPricing.payment.mode === "live" ? styles.status_live : styles.status_scheduled
-              }`}
+          <strong style={{ color: "var(--gold)" }}>
+            {economyPricing.caurisBasis.toLocaleString("fr-FR")} Koris ={" "}
+            {economyPricing.nkapPerBasis.toLocaleString("fr-FR")} Nkap ={" "}
+            {economyPricing.pivotXafPerBasis.toLocaleString("fr-FR")} XAF
+          </strong>
+          <label className={styles.row} style={{ gap: 6, fontSize: 12, color: "var(--muted)" }}>
+            <span>Aperçu devise :</span>
+            <select
+              className={styles.inlineSelect}
+              value={activePreviewCurrency}
+              onChange={(e) => setPreviewCurrency(e.target.value)}
             >
-              BisoPay : {economyPricing.payment.mode.toUpperCase()}
-            </span>
-          </div>
-          <div className={styles.row} style={{ gap: 8 }}>
-            <label className={styles.row} style={{ gap: 6, fontSize: 12, color: "var(--muted)" }}>
-              <span>Aperçu devise :</span>
-              <select
-                className={styles.inlineSelect}
-                value={activePreviewCurrency}
-                onChange={(e) => setPreviewCurrency(e.target.value)}
-              >
-                {enabledCurrencies.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} ({c.symbol})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Link href={adminHref("payments")} className={`${styles.btn} ${styles.small}`}>
-              Configurer les taux →
-            </Link>
-          </div>
+              {enabledCurrencies.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} ({c.symbol})
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-      </section>
+      </AdminPanel>
 
       {notice && (
         <div className={`${styles.notice} ${notice.kind === "ok" ? styles.ok : styles.error}`} role="status">
@@ -707,23 +732,57 @@ export function ShopAdmin() {
         </div>
       )}
 
-      {/* ── 1. ÉDITEUR D'OFFRE / CARTE POUVOIR / COSMÉTIQUE ── */}
-      {editing && (
-        <section className={styles.panel} style={{ borderColor: "var(--gold)" }}>
-          <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 12 }}>
-            <h2 style={{ margin: 0 }}>
-              {editing.isNew
-                ? editing.offer.type === "power_card"
-                  ? "Exposer une Carte Pouvoir en boutique"
-                  : editing.offer.type === "cosmetic"
-                    ? "Exposer un Cosmétique d’identité en boutique"
-                    : "Nouvelle offre boutique"
-                : `Modifier « ${editing.offer.title} »`}
-            </h2>
-            <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => setEditing(null)}>
-              Fermer
-            </button>
-          </div>
+      {/* ── 1. MODALE D'ÉDITION / CRÉATION D'OFFRE ── */}
+      <AdminModal
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        preventClose={busy}
+        size="xl"
+        title={
+          editing
+            ? editing.isNew
+              ? editing.offer.type === "power_card"
+                ? "Exposer une Carte Pouvoir en boutique"
+                : editing.offer.type === "cosmetic"
+                  ? "Exposer un Cosmétique d’identité en boutique"
+                  : "Nouvelle offre boutique"
+              : `Modifier « ${editing.offer.title} »`
+            : ""
+        }
+        subtitle={editing && !editing.isNew ? `Identifiant : ${editing.offer.id}` : undefined}
+        footer={
+          editing ? (
+            <>
+              {!editing.isNew && (
+                <>
+                  <button
+                    type="button"
+                    className={`${styles.btn} ${styles.danger}`}
+                    disabled={busy}
+                    onClick={() => void removeOffer(editing.offer)}
+                  >
+                    Supprimer
+                  </button>
+                  <span className={styles.spacer} />
+                </>
+              )}
+              <button type="button" className={styles.btn} onClick={() => setEditing(null)} disabled={busy}>
+                Annuler
+              </button>
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.primary}`}
+                disabled={busy || Boolean(offerValidationError)}
+                onClick={() => void saveOffer()}
+              >
+                {busy ? "Enregistrement…" : "Enregistrer l’offre"}
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {editing && (
+          <>
 
           {/* Sélecteur dédié Cosmétique d'identité avec aperçu réel */}
           {editing.offer.type === "cosmetic" && (
@@ -731,7 +790,16 @@ export function ShopAdmin() {
               className={styles.stageCard}
               style={{ marginTop: 0, marginBottom: 14, display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}
             >
-              {editingCosmeticDef?.type === "card_face" && editingCosmeticDef.cardFace ? (
+              {editingCosmeticDef?.type === "bundle" ? (
+                <CosmeticBundlePreview
+                  items={resolveBundleComponents(editingCosmeticDef, cosmeticsById)}
+                  customImageUrl={editingCosmeticDef.imageUrl}
+                  preferComposite
+                  title={editingCosmeticDef.name}
+                  rarity={editingCosmeticDef.rarity}
+                  size="md"
+                />
+              ) : editingCosmeticDef?.type === "card_face" && editingCosmeticDef.cardFace ? (
                 <div style={{ padding: 8, borderRadius: 10, background: "radial-gradient(circle, #146a4f, #06271d)" }}>
                   <PlayCard
                     card={SAMPLE_FACE_CARD}
@@ -750,7 +818,7 @@ export function ShopAdmin() {
               ) : null}
               <div style={{ flex: "1 1 260px", display: "grid", gap: 8 }}>
                 <label className={styles.field}>
-                  <span>Cosmétique à exposer ({cosmetics.length} disponibles)</span>
+                  <span>Cosmétique ou Ensemble à exposer ({cosmetics.length} disponibles)</span>
                   <select
                     aria-label="Cosmétique à exposer"
                     value={editingCosmeticReward?.cosmeticId ?? ""}
@@ -758,14 +826,16 @@ export function ShopAdmin() {
                   >
                     {cosmetics.map((cos) => (
                       <option key={cos.id} value={cos.id}>
-                        {COSMETIC_TYPE_LABELS[cos.type]} · {cos.name} ({cos.rarity}){cos.published ? "" : " [inactif]"}
+                        {COSMETIC_TYPE_LABELS[cos.type]} · {cos.name}
+                        {cos.type === "bundle" && cos.bundleItems?.length ? ` (${cos.bundleItems.length} pièces)` : ""}
+                        {" "}({cos.rarity}){cos.published ? "" : " [inactif]"}
                       </option>
                     ))}
                   </select>
                 </label>
                 {editingCosmeticDef && (
                   <small className={styles.hint}>
-                    {cosmeticIdentitySummary(editingCosmeticDef)} — une fois acheté et activé, devient l’identité personnelle du joueur.
+                    {cosmeticIdentitySummary(editingCosmeticDef, cosmeticsById)} — une fois acheté et activé, devient l’identité personnelle du joueur.
                   </small>
                 )}
               </div>
@@ -833,7 +903,14 @@ export function ShopAdmin() {
                     const preview = cosmeticPreviewUrl(cos);
                     patchEditingOffer({
                       type: nextType,
-                      rewards: [{ type: "cosmetic", cosmeticId: cos.id, rarity: cos.rarity, name: cos.name, ...(preview ? { imageUrl: preview } : {}) }],
+                      rewards: [{
+                        type: "cosmetic",
+                        cosmeticId: cos.id,
+                        rarity: cos.rarity,
+                        name: cos.name,
+                        ...(preview ? { imageUrl: preview } : {}),
+                        ...(cos.type === "bundle" && cos.bundleItems?.length ? { bundleItems: cos.bundleItems } : {}),
+                      }],
                     });
                   } else {
                     patchEditingOffer({ type: nextType });
@@ -1191,6 +1268,7 @@ export function ShopAdmin() {
                             rarity: picked.rarity,
                             name: picked.name,
                             ...(preview ? { imageUrl: preview } : {}),
+                            ...(picked.type === "bundle" && picked.bundleItems?.length ? { bundleItems: picked.bundleItems } : {}),
                           };
                           patchEditingOffer({ rewards: next });
                         }}
@@ -1242,61 +1320,32 @@ export function ShopAdmin() {
           {offerValidationError && (
             <p className={styles.fieldError} style={{ marginTop: 8 }}>{offerValidationError}</p>
           )}
-
-          <div className={styles.row} style={{ marginTop: 14 }}>
-            <button
-              type="button"
-              className={`${styles.btn} ${styles.primary}`}
-              disabled={busy || Boolean(offerValidationError)}
-              onClick={() => void saveOffer()}
-            >
-              {busy ? "Enregistrement…" : "Enregistrer l’offre"}
-            </button>
-            <button type="button" className={styles.btn} onClick={() => setEditing(null)} disabled={busy}>
-              Annuler
-            </button>
-            {!editing.isNew && (
-              <>
-                <span className={styles.spacer} />
-                <button
-                  type="button"
-                  className={`${styles.btn} ${styles.danger}`}
-                  disabled={busy}
-                  onClick={() => void removeOffer(editing.offer)}
-                >
-                  Supprimer
-                </button>
-              </>
-            )}
-          </div>
-        </section>
-      )}
+          </>
+        )}
+      </AdminModal>
 
       {/* ── 2. SÉLECTION À LA UNE (ORDRE & VITRINE) ── */}
-      <section className={styles.panel}>
-        <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 10 }}>
-          <div>
-            <h2 style={{ marginBottom: 4 }}>Sélection à la une ({activeConfig.featuredOfferIds.length} offres)</h2>
-            <p className={styles.hint} style={{ margin: 0 }}>
-              Ordre exact des cartes et offres affichées dès l’ouverture de la boutique (onglet « Sélection »). La 1ʳᵉ offre apparaît en grand format vedette.
-            </p>
-          </div>
-          <div className={styles.row}>
+      <AdminPanel
+        title={`Sélection à la une (${activeConfig.featuredOfferIds.length} offres)`}
+        subtitle="Ordre exact des cartes et offres affichées dès l’ouverture de la boutique (onglet « Sélection »). La 1ʳᵉ offre apparaît en grand format vedette."
+        actions={
+          <>
             {configDraft && (
-              <button type="button" className={styles.btn} onClick={() => setConfigDraft(null)} disabled={busy}>
+              <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => setConfigDraft(null)} disabled={busy}>
                 Annuler
               </button>
             )}
             <button
               type="button"
-              className={`${styles.btn} ${styles.primary}`}
+              className={`${styles.btn} ${styles.small} ${styles.primary}`}
               disabled={busy || !configDraft || Boolean(configValidationError)}
               onClick={() => void saveSelection()}
             >
               {busy ? "Enregistrement…" : "Enregistrer la Sélection"}
             </button>
-          </div>
-        </div>
+          </>
+        }
+      >
 
         <div className={styles.grid2} style={{ marginBottom: 12 }}>
           <label className={styles.field}>
@@ -1439,25 +1488,22 @@ export function ShopAdmin() {
             </table>
           </div>
         )}
-      </section>
+      </AdminPanel>
 
       {/* ── 3. CATALOGUE COMPLET DES OFFRES ── */}
-      <section className={styles.panel}>
-        <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 10 }}>
-          <h2 style={{ margin: 0 }}>Catalogue de la boutique ({filteredOffers.length})</h2>
-          <div className={styles.filters} style={{ marginBottom: 0 }}>
-            {(["all", ...SHOP_OFFER_TYPES] as FilterType[]).map((type) => (
-              <button
-                key={type}
-                type="button"
-                className={styles.chip}
-                aria-pressed={filter === type}
-                onClick={() => setFilter(type)}
-              >
-                {type === "all" ? "Tout" : OFFER_KIND_LABELS[type]}
-              </button>
-            ))}
-          </div>
+      <AdminPanel title={`Catalogue de la boutique (${filteredOffers.length})`}>
+        <div className={styles.filters} style={{ marginBottom: 12 }}>
+          {(["all", ...SHOP_OFFER_TYPES] as FilterType[]).map((type) => (
+            <button
+              key={type}
+              type="button"
+              className={styles.chip}
+              aria-pressed={filter === type}
+              onClick={() => setFilter(type)}
+            >
+              {type === "all" ? "Tout" : OFFER_KIND_LABELS[type]}
+            </button>
+          ))}
         </div>
 
         {offers === null ? (
@@ -1482,6 +1528,9 @@ export function ShopAdmin() {
                   const inSelection = featuredSet.has(offer.id);
                   const cardReward = offer.type === "power_card" ? primaryPowerCardReward(offer) : null;
                   const cardDef = cardReward ? POWER_CARDS_BY_ID[cardReward.cardId as PowerCardId] : undefined;
+                  const cosReward = offer.type === "cosmetic" ? primaryCosmeticReward(offer) : null;
+                  const cosDef = cosReward ? cosmeticsById.get(cosReward.cosmeticId) : undefined;
+                  const cosThumb = cosDef ? cosmeticPreviewUrl(cosDef) : cosReward?.imageUrl ?? null;
                   const effectivePrices = resolveOfferPrices(offer, economyPricing);
                   return (
                     <tr key={offer.id}>
@@ -1491,9 +1540,20 @@ export function ShopAdmin() {
                             <div style={{ width: 34, flexShrink: 0 }}>
                               <PowerCardView card={cardDef} />
                             </div>
+                          ) : cosDef?.type === "bundle" ? (
+                            <div style={{ width: 44, height: 44, flexShrink: 0 }}>
+                              <CosmeticBundlePreview
+                                items={resolveBundleComponents(cosDef, cosmeticsById)}
+                                customImageUrl={cosDef.imageUrl}
+                                title={offer.title}
+                                rarity={cosDef.rarity}
+                                size="sm"
+                                showCountBadge={false}
+                              />
+                            </div>
                           ) : (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={offerArt(offer, 64)} alt="" className={styles.thumb} style={{ width: 40, height: 40, objectFit: "contain" }} />
+                            <img src={cosThumb ?? offerArt(offer, 64)} alt="" className={styles.thumb} style={{ width: 40, height: 40, objectFit: "contain" }} />
                           )}
                           <div>
                             <strong>
@@ -1547,7 +1607,7 @@ export function ShopAdmin() {
             </table>
           </div>
         )}
-      </section>
+      </AdminPanel>
     </div>
   );
 }

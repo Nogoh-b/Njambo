@@ -25,6 +25,7 @@ import type { PowerModule, PowerScript } from "@/engine/power/types";
 import { POWER_ANIM_TAGS, POWER_BOOSTER_TIERS, POWER_CATEGORIES, POWER_RARITIES, POWER_TARGET_MODES, POWER_TONES, validatePowerCard } from "@/engine/power/validate";
 import type { PowerCardDef } from "@/types/game";
 import { adminApi, adminErrorText, issuesFromError, type AdminPowerCardRow } from "./adminApi";
+import { AdminModal, AdminPanel } from "./adminUi";
 import { AssistantButton, AssistantDrawer, useAssistantDrawer } from "./assistant/AssistantDrawer";
 import type { AssistantChange } from "./assistant/useAssistant";
 import { ImageField } from "./ImageField";
@@ -69,6 +70,8 @@ export function PowerCardsAdmin({ onOpenSection }: { onOpenSection?(section: Cha
   const [seeded, setSeeded] = useState(true);
   const [filter, setFilter] = useState<string>("all");
   const [editing, setEditing] = useState<{ card: Card; isNew: boolean; published: boolean; revision: number } | null>(null);
+  const [askCardId, setAskCardId] = useState<{ mode: "new" } | { mode: "duplicate"; from: string; fromName?: string } | null>(null);
+  const [draftCardId, setDraftCardId] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -107,25 +110,6 @@ export function PowerCardsAdmin({ onOpenSection }: { onOpenSection?(section: Cha
     else void open(draft.id);
   };
 
-  if (editing) {
-    return (
-      <PowerCardEditor
-        key={editing.card.def.id + (editing.isNew ? ":new" : "")}
-        initial={editing.card}
-        isNew={editing.isNew}
-        published={editing.published}
-        revision={editing.revision}
-        onClose={() => { setEditing(null); void load(); }}
-        onPublished={(revision) => setEditing((current) => (current ? { ...current, isNew: false, published: true, revision } : current))}
-        onStatus={(published, revision) => setEditing((current) => (current ? { ...current, published, revision } : current))}
-        assistantOpen={assistantOpen}
-        onAssistant={setAssistantOpen}
-        onOpenDraft={(draft) => (draft.kind === "power_card" && draft.id !== editing.card.def.id ? void open(draft.id) : openDraft(draft))}
-        onOpenSection={onOpenSection}
-      />
-    );
-  }
-
   const assistantChanged = (changes: AssistantChange[]) => {
     if (changes.some((change) => change.kind === "power_card")) void load();
   };
@@ -133,38 +117,58 @@ export function PowerCardsAdmin({ onOpenSection }: { onOpenSection?(section: Cha
   const visible = (rows ?? []).filter((row) => filter === "all"
     || (filter === "archived" ? row.def?.archived : filter === "disabled" ? row.def?.disabled : filter === "draft" ? row.hasDraft || !row.published : row.def?.category === filter));
 
+  const cleanDraftCardId = draftCardId.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+  const cardIdTaken = Boolean(cleanDraftCardId && (rows ?? []).some((row) => row.id === cleanDraftCardId));
+  const cardIdError = !cleanDraftCardId
+    ? null
+    : !/^[a-z0-9_]{3,64}$/.test(cleanDraftCardId)
+      ? "3 à 64 caractères : a-z, 0-9 ou _."
+      : cardIdTaken
+        ? "Identifiant déjà utilisé."
+        : null;
+
+  const confirmCardId = () => {
+    if (!askCardId || !cleanDraftCardId || cardIdError) return;
+    const req = askCardId;
+    setAskCardId(null);
+    setDraftCardId("");
+    if (req.mode === "new") {
+      setEditing({ card: blankPowerCard(cleanDraftCardId), isNew: true, published: false, revision: 0 });
+    } else {
+      void act(async () => {
+        await adminApi.duplicatePowerCard(req.from, cleanDraftCardId);
+        await open(cleanDraftCardId);
+        return `Copie « ${cleanDraftCardId} » créée en brouillon.`;
+      });
+    }
+  };
+
   return (
     <div className={assistantOpen ? styles.withAssistantFluid : undefined}>
       <div className={styles.pageHead}>
         <div><h1>Cartes de pouvoir</h1><p>Crée et règle les cartes sans toucher au code : identité, cible, effet (briques), animation, prix.</p></div>
         <div className={styles.row}>
         <AssistantButton title="Questions sur tout le catalogue" onClick={() => { setAssistantCard(null); setAssistantOpen(true); }} />
-        <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={!seeded} onClick={() => {
-          const id = window.prompt("Identifiant de la nouvelle carte (a-z, 0-9, _ ; définitif) :")?.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
-          if (!id) return;
-          if ((rows ?? []).some((row) => row.id === id)) { setNotice({ kind: "error", text: "Identifiant déjà utilisé." }); return; }
-          setEditing({ card: blankPowerCard(id), isNew: true, published: false, revision: 0 });
-        }}>+ Nouvelle carte</button>
+        <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={!seeded} onClick={() => { setDraftCardId(""); setAskCardId({ mode: "new" }); }}>+ Nouvelle carte</button>
         </div>
       </div>
       {notice && <div className={`${styles.notice} ${styles[notice.kind]}`}>{notice.text}</div>}
       <PowerArtPackPanel />
       {!seeded && (
-        <section className={styles.panel}>
-          <h2>Première mise en route</h2>
+        <AdminPanel title="Première mise en route">
           <p className={styles.hint}>Les 21 cartes du jeu sont encore dans le code. Copie-les en base pour pouvoir les modifier ici (rien n’est écrasé, le jeu continue de fonctionner pendant l’opération).</p>
           <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy} onClick={() => void act(async () => {
             const result = await adminApi.seedPowerCards();
             return `${result.created} cartes migrées ; catalogue publié (${result.published} cartes).`;
           })}>Migrer les 21 cartes en base</button>
-        </section>
+        </AdminPanel>
       )}
-      <div className={styles.filters}>
-        {[["all", "Toutes"], ...POWER_CATEGORIES.map((category) => [category, CATEGORY_LABELS[category]]), ["draft", "Brouillons"], ["archived", "Archivées"], ["disabled", "Coupées"]].map(([key, label]) => (
-          <button key={key} type="button" className={styles.chip} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
-        ))}
-      </div>
-      <section className={styles.panel}>
+      <AdminPanel title={`Catalogue des cartes de pouvoir (${visible.length})`}>
+        <div className={styles.filters}>
+          {[["all", "Toutes"], ...POWER_CATEGORIES.map((category) => [category, CATEGORY_LABELS[category]]), ["draft", "Brouillons"], ["archived", "Archivées"], ["disabled", "Coupées"]].map(([key, label]) => (
+            <button key={key} type="button" className={styles.chip} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
+          ))}
+        </div>
         {rows === null ? <p className={styles.empty}>Chargement…</p> : visible.length === 0 ? <p className={styles.empty}>Aucune carte.</p> : (
           <div className={styles.library} style={{ gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", marginTop: 0 }}>
             {visible.map((row) => (
@@ -183,10 +187,7 @@ export function PowerCardsAdmin({ onOpenSection }: { onOpenSection?(section: Cha
                   <button type="button" className={`${styles.btn} ${styles.small} ${styles.primary}`} disabled={busy} onClick={() => void open(row.id)}>Modifier</button>
                   <button type="button" className={`${styles.btn} ${styles.small}`} data-testid={`ask-card-${row.id}`} title="Demander à l'assistant IA sur cette carte"
                     onClick={() => { setAssistantCard({ id: row.id, label: row.def?.name }); setAssistantOpen(true); }}>✦</button>
-                  <button type="button" className={`${styles.btn} ${styles.small}`} disabled={busy} onClick={() => {
-                    const id = window.prompt("Identifiant de la copie :")?.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
-                    if (id) void act(async () => { await adminApi.duplicatePowerCard(row.id, id); return `Copie « ${id} » créée en brouillon.`; });
-                  }}>Dupliquer</button>
+                  <button type="button" className={`${styles.btn} ${styles.small}`} disabled={busy} onClick={() => { setDraftCardId(`${row.id}_copie`); setAskCardId({ mode: "duplicate", from: row.id, fromName: row.def?.name }); }}>Dupliquer</button>
                   {row.published && (
                     <>
                       <button type="button" className={`${styles.btn} ${styles.small}`} disabled={busy} onClick={() => void act(async () => {
@@ -206,9 +207,55 @@ export function PowerCardsAdmin({ onOpenSection }: { onOpenSection?(section: Cha
             ))}
           </div>
         )}
-      </section>
+      </AdminPanel>
 
-      {assistantOpen && (
+      <AdminModal
+        open={Boolean(askCardId)}
+        onClose={() => setAskCardId(null)}
+        size="md"
+        title={askCardId?.mode === "duplicate" ? `Dupliquer « ${askCardId.fromName ?? askCardId.from} »` : "Nouvelle carte de pouvoir"}
+        footer={
+          <>
+            <button type="button" className={styles.btn} onClick={() => setAskCardId(null)}>Annuler</button>
+            <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={!cleanDraftCardId || Boolean(cardIdError)} onClick={confirmCardId}>Continuer</button>
+          </>
+        }
+      >
+        <form onSubmit={(e) => { e.preventDefault(); confirmCardId(); }}>
+          <label className={`${styles.field} ${cardIdError ? styles.invalid : ""}`}>
+            <span>Identifiant (définitif)</span>
+            <input autoFocus value={draftCardId} placeholder="ex. vent_du_mboa" onChange={(e) => setDraftCardId(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))} />
+            {cardIdError ? <span className={styles.fieldError}>{cardIdError}</span> : <span className={styles.hint}>3 à 64 caractères (a-z, 0-9, _). Non modifiable ensuite.</span>}
+          </label>
+        </form>
+      </AdminModal>
+
+      <AdminModal
+        open={Boolean(editing)}
+        onClose={() => { setEditing(null); void load(); }}
+        size="full"
+        title={editing ? (editing.isNew ? `Nouvelle carte — ${editing.card.def.id}` : `Modifier « ${editing.card.def.name} »`) : ""}
+        subtitle={editing ? `Identifiant : ${editing.card.def.id}${editing.published ? ` · en ligne rév. ${editing.revision}` : " · jamais publiée"}` : undefined}
+      >
+        {editing && (
+          <PowerCardEditor
+            key={editing.card.def.id + (editing.isNew ? ":new" : "")}
+            initial={editing.card}
+            isNew={editing.isNew}
+            published={editing.published}
+            revision={editing.revision}
+            onClose={() => { setEditing(null); void load(); }}
+            onPublished={(revision) => setEditing((current) => (current ? { ...current, isNew: false, published: true, revision } : current))}
+            onStatus={(published, revision) => setEditing((current) => (current ? { ...current, published, revision } : current))}
+            assistantOpen={assistantOpen}
+            onAssistant={setAssistantOpen}
+            onOpenDraft={(draft) => (draft.kind === "power_card" && draft.id !== editing.card.def.id ? void open(draft.id) : openDraft(draft))}
+            onOpenSection={onOpenSection}
+          />
+        )}
+      </AdminModal>
+
+      {!editing && assistantOpen && (
         <AssistantDrawer
           context={assistantCard ? { kind: "power_card", id: assistantCard.id, ...(assistantCard.label ? { label: assistantCard.label } : {}) } : { kind: "power_catalog" }}
           onChanged={assistantChanged}
@@ -355,7 +402,7 @@ export function PowerCardEditor({ initial, isNew, published, revision, onClose, 
           </div>
 
           {tab === "identity" && (
-            <section className={styles.panel}>
+            <AdminPanel title="Identité, visuel & son">
               <div className={styles.grid2}>
                 {text("Nom", "name", 40)}
                 <label className={styles.field}><span>Catégorie</span><select value={def.category} onChange={(e) => patchDef({ category: e.target.value as PowerCardDef["category"] })}>{POWER_CATEGORIES.map((key) => <option key={key} value={key}>{CATEGORY_LABELS[key]}</option>)}</select></label>
@@ -411,14 +458,14 @@ export function PowerCardEditor({ initial, isNew, published, revision, onClose, 
                   <label key={tag} className={styles.check}><input type="checkbox" checked={def.animTags.includes(tag)} onChange={(e) => patchDef({ animTags: e.target.checked ? [...def.animTags, tag] : def.animTags.filter((item) => item !== tag) })} />{ANIM_TAG_LABELS[tag]}</label>
                 ))}
               </div>
-            </section>
+            </AdminPanel>
           )}
-          {tab === "target" && <section className={styles.panel}><TargetEditor script={card.script} onChange={setScript} errorFor={errorFor} /></section>}
-          {tab === "effect" && <section className={styles.panel}><p className={styles.hint} style={{ marginTop: 0 }}>Chaque étape s’exécute dans l’ordre. Les briques modifient réellement la partie (côté serveur).</p><StepsEditor mode="effect" script={card.script} onChange={setScript} errorFor={errorFor} issueCount={issueCount} /></section>}
+          {tab === "target" && <AdminPanel title="Cible & conditions"><TargetEditor script={card.script} onChange={setScript} errorFor={errorFor} /></AdminPanel>}
+          {tab === "effect" && <AdminPanel title="Étapes d’effet" subtitle="Chaque étape s’exécute dans l’ordre. Les briques modifient réellement la partie (côté serveur)."><StepsEditor mode="effect" script={card.script} onChange={setScript} errorFor={errorFor} issueCount={issueCount} /></AdminPanel>}
           {tab === "animation" && <AnimV2Choice card={card} error={errorFor("def.animV2")} onChange={(animV2) => patchDef({ animV2 })} />}
-          {tab === "animation" && <section className={styles.panel}><p className={styles.hint} style={{ marginTop: 0 }}>Mise en scène de chaque étape, rejouée chez tous les joueurs. Pour aller plus loin, ajoute une chorégraphie spatiale à l’étape (repères, trajectoires, effets par élément).</p><StepsEditor mode="animation" script={card.script} onChange={setScript} errorFor={errorFor} issueCount={issueCount} tone={def.tone} /></section>}
+          {tab === "animation" && <AdminPanel title="Chorégraphie & étapes d’animation" subtitle="Mise en scène de chaque étape, rejouée chez tous les joueurs. Pour aller plus loin, ajoute une chorégraphie spatiale à l’étape (repères, trajectoires, effets par élément)."><StepsEditor mode="animation" script={card.script} onChange={setScript} errorFor={errorFor} issueCount={issueCount} tone={def.tone} /></AdminPanel>}
           {tab === "economy" && (
-            <section className={styles.panel}>
+            <AdminPanel title="Économie & diffusion">
               <div className={styles.grid2}>
                 {numberField("Prix en Koris", "costCauris")}
                 {numberField("Prix en Nkap", "costNkap")}
@@ -429,16 +476,15 @@ export function PowerCardEditor({ initial, isNew, published, revision, onClose, 
                 <label className={styles.check}><input type="checkbox" checked={def.inBoosters !== false} onChange={(e) => patchDef({ inBoosters: e.target.checked ? undefined : false })} />Peut tomber dans les livres</label>
                 <label className={styles.check}><input type="checkbox" checked={Boolean(card.dev)} onChange={(e) => setCard((current) => ({ ...current, dev: e.target.checked || undefined }))} />Carte de test (jamais proposée aux joueurs)</label>
               </div>
-            </section>
+            </AdminPanel>
           )}
 
           {tab === "sandbox" && <PowerSandbox card={card} hasIssues={issues.length > 0} />}
 
           {issues.length > 0 && (
-            <section className={styles.panel}>
-              <h2>À corriger avant publication ({issues.length})</h2>
+            <AdminPanel title={`À corriger avant publication (${issues.length})`}>
               <ul className={styles.issues}>{issues.map((issue) => <li key={issue.path + issue.message}><code>{issue.path}</code> — {issue.message}</li>)}</ul>
-            </section>
+            </AdminPanel>
           )}
         </div>
         <aside style={{ flex: "0 0 220px", position: "sticky", top: 16 }}>

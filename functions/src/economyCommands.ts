@@ -10,6 +10,7 @@ import {
   ECONOMY_PRICING_DOC,
   WHEEL_REWARDS,
   aggregateRewards,
+  allCosmeticIdsInOffer,
   doualaDayKey,
   enforceMinimumRarity,
   extendUnlimitedEnergy,
@@ -262,12 +263,37 @@ export async function purchaseOfferHandler(request: CallableRequest<unknown>) {
       if (ownedCards[cardReward.cardId]) throw new HttpsError("already-exists", "CARD_ALREADY_OWNED");
     }
     if (offer.type === "cosmetic") {
-      const cosReward = offer.rewards.find((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic");
-      if (!cosReward) throw new HttpsError("not-found", "UNKNOWN_COSMETIC");
+      const targetIds = allCosmeticIdsInOffer(offer);
+      if (targetIds.length === 0) throw new HttpsError("not-found", "UNKNOWN_COSMETIC");
       const ownedCosmetics = Array.isArray(state.inventory.cosmetics) ? (state.inventory.cosmetics as string[]) : [];
-      if (ownedCosmetics.includes(cosReward.cosmeticId)) throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
+      if (targetIds.every((id) => ownedCosmetics.includes(id))) throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
     }
-    const rewards = resolveOfferRewards(offer);
+    const rawRewards = resolveOfferRewards(offer);
+    // Enrichit les récompenses cosmétiques de type "bundle" dont bundleItems ne serait pas encore renseigné sur l'offre.
+    const missingBundleCosmeticIds = rawRewards
+      .filter((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic" && !r.bundleItems?.length)
+      .map((r) => r.cosmeticId);
+    const cosmeticBundleLookup = new Map<string, string[]>();
+    if (missingBundleCosmeticIds.length > 0) {
+      const snaps = await Promise.all(
+        [...new Set(missingBundleCosmeticIds)].map((id) => transaction.get(db.doc(`cosmetics/${id}`))),
+      );
+      for (const snap of snaps) {
+        if (snap.exists && snap.get("type") === "bundle" && Array.isArray(snap.get("bundleItems"))) {
+          cosmeticBundleLookup.set(
+            snap.id,
+            (snap.get("bundleItems") as unknown[]).filter((x): x is string => typeof x === "string" && x.length > 0),
+          );
+        }
+      }
+    }
+    const rewards = rawRewards.map((r) => {
+      if (r.type === "cosmetic" && !r.bundleItems?.length) {
+        const items = cosmeticBundleLookup.get(r.cosmeticId);
+        if (items && items.length > 0) return { ...r, bundleItems: items };
+      }
+      return r;
+    });
     let nextEconomy =
       price.currency === "nkap"
         ? { ...state.economy, nkap: state.economy.nkap - price.amount }
@@ -889,6 +915,18 @@ export async function leaveEventHandler(request: CallableRequest<unknown>) {
       // abandonner ce match, jamais marquer son parcours « left » derrière lui.
       if (match.exists && ["playing", "between_rounds"].includes(String(match.get("status")))) return { runId, ticketReturned: false, matchId: currentMatchId };
     }
+    // Nettoie aussi la file PvP si le joueur y figurait.
+    const rawVersion = runSnap.get("versionSnapshot");
+    const runVersion = rawVersion ? normalizeEventVersion(rawVersion) : null;
+    const stageIndex = Number(runSnap.get("stageIndex") ?? 0);
+    const queueRef = runVersion?.mode === "pvp"
+      ? db.doc(`event_matchmaking/${runVersion.eventId}_v${runVersion.revision}_s${stageIndex}`)
+      : null;
+    const queueSnap = queueRef ? await transaction.get(queueRef) : null;
+    const remainingEntries = queueSnap?.exists
+      ? ((queueSnap.get("entries") ?? []) as Array<{ uid: string; runId: string; joinedAt: number }>)
+        .filter((entry) => entry.uid !== uid && entry.runId !== runId)
+      : null;
     const refundable = reservedTicketIsRefundable(String(runSnap.get("ticketStatus")), runSnap.get("firstMatchId"));
     let inventory = state.inventory;
     if (refundable) {
@@ -898,7 +936,10 @@ export async function leaveEventHandler(request: CallableRequest<unknown>) {
       inventory = { ...inventory, tickets };
       transaction.set(state.inventoryRef, { ...inventory, updatedAt: now }, { merge: false });
     }
-    transaction.update(runRef, { status: "left", ticketStatus: refundable ? "returned" : runSnap.get("ticketStatus"), leftAt: now, updatedAt: now });
+    if (queueRef && remainingEntries) {
+      transaction.set(queueRef, { entries: remainingEntries, updatedAt: now }, { merge: true });
+    }
+    transaction.update(runRef, { status: "left", ticketStatus: refundable ? "returned" : runSnap.get("ticketStatus"), matchmaking: null, leftAt: now, updatedAt: now });
     return { runId, ticketReturned: refundable };
   });
 }
@@ -1069,9 +1110,11 @@ export async function createPaymentIntentHandler(request: CallableRequest<unknow
         if (cardReward && ownedCards[cardReward.cardId]) throw new HttpsError("already-exists", "CARD_ALREADY_OWNED");
       }
       if (offer.type === "cosmetic") {
-        const cosReward = offer.rewards.find((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic");
+        const targetIds = allCosmeticIdsInOffer(offer);
         const ownedCosmetics = Array.isArray(inventorySnap.get("cosmetics")) ? (inventorySnap.get("cosmetics") as string[]) : [];
-        if (cosReward && ownedCosmetics.includes(cosReward.cosmeticId)) throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
+        if (targetIds.length > 0 && targetIds.every((id) => ownedCosmetics.includes(id))) {
+          throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
+        }
       }
 
       const rewards = resolveOfferRewards(offer);
@@ -1329,9 +1372,11 @@ export async function createPaymentIntentHandler(request: CallableRequest<unknow
       if (cardReward && ownedCards[cardReward.cardId]) throw new HttpsError("already-exists", "CARD_ALREADY_OWNED");
     }
     if (offer.type === "cosmetic") {
-      const cosReward = offer.rewards.find((r): r is Extract<Reward, { type: "cosmetic" }> => r.type === "cosmetic");
+      const targetIds = allCosmeticIdsInOffer(offer);
       const ownedCosmetics = Array.isArray(inventorySnap.get("cosmetics")) ? (inventorySnap.get("cosmetics") as string[]) : [];
-      if (cosReward && ownedCosmetics.includes(cosReward.cosmeticId)) throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
+      if (targetIds.length > 0 && targetIds.every((id) => ownedCosmetics.includes(id))) {
+        throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
+      }
     }
     const orderId = stableId(uid, offerId, String(data.idempotencyKey)).slice(0, 40);
     const rewards = resolveOfferRewards(offer);

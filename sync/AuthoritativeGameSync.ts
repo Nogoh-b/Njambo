@@ -15,7 +15,7 @@ import type { PowerChoices } from "@/engine/power";
 import { powerAnimationBudgetMs } from "@/engine/power/animBudget";
 import { getPowerModule } from "@/config/powers";
 import type {
-  Card, GameState, GameSyncActions, Player, PowerCardActivation, PowerCardId, Profile,
+  Card, GameState, GameSyncActions, MatchEventOutcome, Player, PowerCardActivation, PowerCardId, Profile,
   Result, RoomPlayer, SyncStatus, TurnDirection,
 } from "@/types/game";
 
@@ -57,6 +57,8 @@ interface ServerMatch {
     doubled?: boolean;
     /** Règlement par joueur calculé au serveur (cf. matchCommands, settle). */
     settlement?: Array<{ uid: string; bot?: boolean; contributed: number; nkapDelta: number; refund?: number; doublePenalty?: number; doubleBlocked?: boolean; doubleGain?: number; crownsBefore?: number; crownsDelta?: number }>;
+    /** Bilan d'événement par participant (récompenses remportées ou vie perdue/élimination). */
+    eventOutcomes?: Record<string, MatchEventOutcome>;
   };
   recentActions?: ServerAction[];
   /** Activations de pouvoir diffusées à tous les participants (version
@@ -998,12 +1000,14 @@ export class AuthoritativeGameSync implements GameSyncActions {
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
+    const eventOutcome = match.result.eventOutcomes?.[this.opts.uid];
     const result: Result = {
       type: "lastTrick", winnerIdx, winner: players[winnerIdx], doubles: match.result.doubled === true, lastCard,
       gain: match.potNkap, playersCount: players.length, players, settlement,
       // Remboursement Cauris Chanceux (déjà compris dans mon nkapDelta) : ligne dédiée à l'écran de résultat.
       refund: match.result.settlement?.find((entry) => entry.uid === this.opts.uid)?.refund || undefined,
       series: match.series ? { total: match.series.total, scores: this.localOrder().map((index) => match.series!.winners.filter((uid) => uid === match.participants[index].uid).length) } : undefined,
+      ...(eventOutcome ? { eventOutcome } : {}),
     };
     this.roundListeners.forEach((listener) => listener(result));
     this.opts.onResult(result);

@@ -3,7 +3,8 @@
 /* Éditeur d'une liste de récompenses : le type choisi détermine les champs. */
 
 import { useEffect, useState } from "react";
-import { DEFAULT_BOOSTERS, type CosmeticDefinition, type Reward } from "@/domain";
+import { COSMETIC_TYPE_LABELS, DEFAULT_BOOSTERS, type CosmeticDefinition, type Reward } from "@/domain";
+import { cosmeticPreviewUrl } from "@/lib/cosmeticVisuals";
 import { loadCosmeticCatalog } from "./adminApi";
 import { POWER_CARDS } from "@/config/powerCards";
 import styles from "./AdminConsole.module.css";
@@ -16,17 +17,6 @@ const TYPE_LABELS: Record<Reward["type"], string> = {
   booster_book: "Livre (booster)",
   card: "Carte de pouvoir",
   cosmetic: "Cosmétique",
-};
-
-const COSMETIC_TYPE_LABELS: Record<string, string> = {
-  card_back: "Dos de carte",
-  avatar_frame: "Cadre",
-  badge: "Badge",
-  title: "Titre",
-  anim_style: "Style d'animation",
-  hand_arc: "Arche de main",
-  table_skin: "Plateau de table",
-  emote_pack: "Pack d'émojis",
 };
 
 function defaultReward(type: Reward["type"]): Reward {
@@ -120,12 +110,26 @@ export function RewardPicker({ value, onChange, errorFor, path, emptyLabel = "Au
                 <span>Cosmétique</span>
                 <select value={reward.cosmeticId} onChange={(event) => {
                   const picked = cosmetics?.find((item) => item.id === event.target.value);
+                  const preview = picked ? cosmeticPreviewUrl(picked) : null;
                   update(index, picked
-                    ? { type: "cosmetic", cosmeticId: picked.id, rarity: picked.rarity, name: picked.name, ...(picked.imageUrl ? { imageUrl: picked.imageUrl } : {}) }
+                    ? {
+                        type: "cosmetic",
+                        cosmeticId: picked.id,
+                        rarity: picked.rarity,
+                        name: picked.name,
+                        ...(preview ? { imageUrl: preview } : {}),
+                        ...(picked.type === "bundle" && picked.bundleItems?.length ? { bundleItems: picked.bundleItems } : {}),
+                      }
                     : { type: "cosmetic", cosmeticId: "", rarity: "commun" });
                 }}>
                   <option value="">{cosmetics === null ? "Chargement…" : cosmetics.length ? "Choisir…" : "Catalogue vide"}</option>
-                  {(cosmetics ?? []).map((item) => <option key={item.id} value={item.id}>{COSMETIC_TYPE_LABELS[item.type]} · {item.name} ({item.rarity}){item.published ? "" : " — inactif"}</option>)}
+                  {(cosmetics ?? []).map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {COSMETIC_TYPE_LABELS[item.type]} · {item.name}
+                      {item.type === "bundle" && item.bundleItems?.length ? ` (${item.bundleItems.length} pièces)` : ""}
+                      {" "}({item.rarity}){item.published ? "" : " — inactif"}
+                    </option>
+                  ))}
                 </select>
                 {err("cosmeticId") && <span className={styles.fieldError}>{err("cosmeticId")}</span>}
               </label>

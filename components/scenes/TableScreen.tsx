@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSfx } from "@gxe/react";
 
 import { usePowerFxOrchestrator } from "@/components/power/PowerFxOrchestrator";
@@ -26,7 +26,7 @@ import { MAX_EQUIPPED_POWERS, POWER_CARDS_BY_ID } from "@/config/powerCards";
 import { powerRequiresTarget as requiresTarget, powerScriptOf } from "@/config/powers";
 import { T } from "@/config/theme";
 import { useInventory } from "@/contexts/EconomyContext";
-import { useGame } from "@/contexts/GameContext";
+import { useGameStable } from "@/contexts/GameContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { BOTS, NKAP } from "@/data/mock";
 import type { AnimMotif } from "@/engine/anim/motif";
@@ -224,7 +224,7 @@ export function TableScreen({
     return () => markPerformance("table:unmount");
   }, []);
 
-  const { profile, cfg } = useGame();
+  const { profile, cfg } = useGameStable();
   const latestConfigRef = useRef(cfg);
   latestConfigRef.current = cfg;
   const powerLimit = cfg?.maxEquippedPowers ?? MAX_EQUIPPED_POWERS;
@@ -385,9 +385,20 @@ export function TableScreen({
     updatedAt: Date.now(),
   });
 
+  const motionProbeRequestedRef = useRef(false);
   useEffect(() => {
-    requestMotionProbe();
-  }, []);
+    // Attendre que la table soit réellement dévoilée (après les portes de MatchLoadingScreen)
+    // et active pour ne pas dégrader toute la session à cause de la cinématique de chargement.
+    if (waitForReveal || paused || motionProbeRequestedRef.current) return;
+    let dispatched = false;
+    const cancel = requestMotionProbe(1_200, () => {
+      dispatched = true;
+      motionProbeRequestedRef.current = true;
+    });
+    return () => {
+      if (!dispatched) cancel();
+    };
+  }, [paused, waitForReveal]);
 
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return;
@@ -411,6 +422,10 @@ export function TableScreen({
 
   /* ----- Refs de synchronisation ----- */
   const tableRootRef = useRef<HTMLDivElement>(null);
+  const tableStageRef = useRef<HTMLDivElement>(null);
+  const tableSurfaceRef = useRef<HTMLDivElement>(null);
+  const parallaxLightRef = useRef<HTMLDivElement>(null);
+  const activeFlightCountRef = useRef(0);
   const fxCanvasRef = useRef<TableFxCanvasHandle | null>(null);
   const gsapRef = useRef<Awaited<ReturnType<typeof loadGsap>> | null>(null);
   const animatingRef = useRef(false);
@@ -420,6 +435,7 @@ export function TableScreen({
   const turnIdxRef = useRef(0);
   const gameStateRef = useRef<GameState | null>(null);
   const delayedStateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDelayedStateRef = useRef<GameState | null>(null);
   const spotlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const powerTransitionDepthRef = useRef(0);
   const pendingPowerStateRef = useRef<GameState | null>(null);
@@ -674,12 +690,44 @@ export function TableScreen({
     };
   }, [motionEnabled]);
 
+  const setFlightActive = useCallback((delta: 1 | -1) => {
+    activeFlightCountRef.current = Math.max(0, activeFlightCountRef.current + delta);
+    const root = tableRootRef.current;
+    if (!root) return;
+    if (activeFlightCountRef.current > 0) root.dataset.flightActive = "true";
+    else delete root.dataset.flightActive;
+  }, []);
+
+  const clearFlightActive = useCallback(() => {
+    activeFlightCountRef.current = 0;
+    const root = tableRootRef.current;
+    if (root) delete root.dataset.flightActive;
+  }, []);
+
   const impactShake = useCallback((intensity = 8, repeat = 5) => {
-    if (pausedRef.current) return;
+    if (pausedRef.current || !animationsOnRef.current) return;
+    const el = tableStageRef.current ?? tableRootRef.current;
+    if (!el) return;
+    if (typeof el.animate === "function") {
+      const steps = Math.max(2, repeat);
+      const keyframes: Keyframe[] = [{ transform: "translate3d(0px, 0px, 0)" }];
+      for (let i = 0; i < steps; i += 1) {
+        const decay = 1 - i / (steps + 1);
+        const dir = i % 2 === 0 ? 1 : -1;
+        const dx = ((0.55 + Math.random() * 0.45) * intensity * decay * dir).toFixed(1);
+        const dy = (((Math.random() - 0.5) * 1.2) * intensity * decay).toFixed(1);
+        keyframes.push({ transform: `translate3d(${dx}px, ${dy}px, 0)` });
+      }
+      keyframes.push({ transform: "translate3d(0px, 0px, 0)" });
+      el.animate(keyframes, {
+        duration: Math.max(160, steps * 55),
+        easing: "ease-out",
+        fill: "none",
+      });
+      return;
+    }
     const g = gsapRef.current;
-    const el = tableRootRef.current;
-    if (!g || !el || !animationsOnRef.current) return;
-    el.style.willChange = "transform";
+    if (!g) return;
     g.fromTo(
       el,
       { x: 0, y: 0 },
@@ -691,8 +739,7 @@ export function TableScreen({
         yoyo: true,
         ease: "power1.inOut",
         onComplete: () => {
-          g.set(el, { x: 0, y: 0 });
-          el.style.willChange = "";
+          g.set(el, { clearProps: "transform" });
         },
       },
     );
@@ -837,6 +884,7 @@ export function TableScreen({
       defaultTone: opts.tone ?? "gold",
       motionEnabled: true,
       lite: liteMotion,
+      fxCanvas: fxCanvasRef.current,
     };
   }
 
@@ -947,29 +995,39 @@ export function TableScreen({
     }): Promise<void> => {
       const card: Card = req.card ?? { rank: "?", value: 0, suit: "?", color: "#888", id: `power-flight-${Date.now()}` };
       const key = `${card.id}-pfl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      setFlights((f) => [
-        ...f,
-        {
-          key,
-          card,
-          from: req.from,
-          to: req.to,
-          w: depW,
-          angle: req.angle ?? 0,
-          dropRot: Math.random() * 14 - 7,
-          isYou: req.faceUp,
-          faceUp: req.faceUp,
-          fxPreset: req.fxPreset,
-          fxTone: req.fxTone,
-          durationMs: A.powerFlight,
-        },
-      ]);
       return new Promise((resolve) => {
-        timers.set(() => {
+        let done = false;
+        let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          if (fallbackTimer) {
+            timers.clear(fallbackTimer);
+            fallbackTimer = null;
+          }
           setFlights((f) => f.filter((flight) => flight.key !== key));
           req.onArrive?.();
           resolve();
-        }, A.powerFlight);
+        };
+        setFlights((f) => [
+          ...f,
+          {
+            key,
+            card,
+            from: req.from,
+            to: req.to,
+            w: depW,
+            angle: req.angle ?? 0,
+            dropRot: Math.random() * 14 - 7,
+            isYou: req.faceUp,
+            faceUp: req.faceUp,
+            fxPreset: req.fxPreset,
+            fxTone: req.fxTone,
+            durationMs: A.powerFlight,
+            onFinished: finish,
+          },
+        ]);
+        fallbackTimer = timers.set(finish, A.powerFlight + 80);
       });
     },
     [A.powerFlight, depW, setFlights, timers],
@@ -982,6 +1040,7 @@ export function TableScreen({
         clearTimeout(delayedStateTimerRef.current);
         delayedStateTimerRef.current = null;
       }
+      pendingDelayedStateRef.current = null;
     }
     powerTransitionDepthRef.current += 1;
     animatingRef.current = true;
@@ -1026,6 +1085,7 @@ export function TableScreen({
     beginStateTransition,
     commitStateTransition,
     endStateTransition,
+    fxCanvasRef,
   });
   const orchestratorRunRef = useRef(orchestrator.run);
   orchestratorRunRef.current = orchestrator.run;
@@ -1084,6 +1144,7 @@ export function TableScreen({
       clearTimeout(delayedStateTimerRef.current);
       delayedStateTimerRef.current = null;
     }
+    pendingDelayedStateRef.current = null;
     if (roundIntroTimerRef.current) {
       clearTimeout(roundIntroTimerRef.current);
       roundIntroTimerRef.current = null;
@@ -1113,6 +1174,7 @@ export function TableScreen({
     pendingPowerStateRef.current = null;
     pendingReleaseRef.current = null;
     transientStore.clear();
+    clearFlightActive();
     socialStore.clearPrompts();
     clearAurasRef.current();
     setRoundIntro(false);
@@ -1318,6 +1380,17 @@ export function TableScreen({
       }
     };
 
+    const flushDelayedState = () => {
+      if (delayedStateTimerRef.current) {
+        clearTimeout(delayedStateTimerRef.current);
+        delayedStateTimerRef.current = null;
+      }
+      const pending = pendingDelayedStateRef.current;
+      if (!pending) return;
+      pendingDelayedStateRef.current = null;
+      applyIncomingState(pending);
+    };
+
     const unsubState = sync.onStateUpdate((state) => {
       setBanner("");
       if (state.phase === "result") {
@@ -1325,9 +1398,11 @@ export function TableScreen({
           clearTimeout(delayedStateTimerRef.current);
           delayedStateTimerRef.current = null;
         }
+        pendingDelayedStateRef.current = null;
         pendingPowerStateRef.current = null;
         powerTransitionDepthRef.current = 0;
         animatingRef.current = false;
+        clearFlightActive();
         applyIncomingState(state);
         return;
       }
@@ -1337,14 +1412,18 @@ export function TableScreen({
       }
       if (animatingRef.current) {
         if (delayedStateTimerRef.current) clearTimeout(delayedStateTimerRef.current);
+        pendingDelayedStateRef.current = state;
         const revealBeforeLandingMs = 36;
         const delay = Math.max(0, animationEndsAtRef.current - Date.now() - revealBeforeLandingMs);
         delayedStateTimerRef.current = setTimeout(() => {
-          applyIncomingState(state);
           delayedStateTimerRef.current = null;
+          const queued = pendingDelayedStateRef.current;
+          pendingDelayedStateRef.current = null;
+          if (queued) applyIncomingState(queued);
         }, delay);
         return;
       }
+      pendingDelayedStateRef.current = null;
       applyIncomingState(state);
     });
 
@@ -1393,6 +1472,7 @@ export function TableScreen({
         const modelMs = playV2?.motion.durationMs ?? playMotifMoment?.durationMs;
         const flightMs = modelMs !== undefined ? Math.min(900, Math.max(200, modelMs)) : A.dropFlight;
         animatingRef.current = true;
+        setFlightActive(1);
         timerStore.set(turnSecondsRef.current);
         animationEndsAtRef.current = Date.now() + flightMs;
         const dropRot = landing?.rotate ?? 0;
@@ -1404,48 +1484,21 @@ export function TableScreen({
           handZone?.setHiddenCard(cardIdx);
         }
 
-        if (playV2) {
-          void runMomentV2Ref.current(
-            { ...playV2, motion: { ...playV2.motion, durationMs: flightMs } },
-            [
-              {
-                card,
-                from: { zone: "hand", ui: playerIdx, index: cardIdx },
-                to: { zone: "deposit", ui: playerIdx, index: depositCount, cardId: card.id },
-              },
-            ],
-            { actorUi: playerIdx },
-          );
-        } else if (playMotifMoment) {
-          void runMomentRef.current(
-            { ...playMotifMoment, durationMs: flightMs },
-            {
-              actorUi: playerIdx,
-              cards: { ids: [card.id], snapshots: [card], fromIndexes: [cardIdx], toIndexes: [] },
-              mode: "move",
-              release: "landing",
-              tone: playStyle?.tone,
-            },
-          );
-        } else {
-          setFlights((f) => [
-            ...f,
-            {
-              key: flightKey,
-              card,
-              from,
-              to,
-              w: depW,
-              angle: fromDragRelease ? 0 : SEAT_ANGLE[seatEdge(playerIdx)],
-              dropRot,
-              isYou: playerIdx === 0,
-            },
-          ]);
-        }
-
-        timers.set(() => {
+        let flightCompleted = false;
+        let flightFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+        const finishFlight = () => {
+          if (flightCompleted) return;
+          flightCompleted = true;
+          if (flightFallbackTimer) {
+            timers.clear(flightFallbackTimer);
+            flightFallbackTimer = null;
+          }
           animatingRef.current = false;
-          if (!playMotifMoment && !playV2) setFlights((f) => f.filter((item) => item.key !== flightKey));
+          setFlightActive(-1);
+          if (!playMotifMoment && !playV2) {
+            flushDelayedState();
+            setFlights((f) => f.filter((item) => item.key !== flightKey));
+          }
           handZone?.setHiddenCard(null);
           if (pausedRef.current) return;
           if (playerIdx === 0) triggerHaptic("cardLand");
@@ -1465,7 +1518,52 @@ export function TableScreen({
               }, 460);
             }
           }
-        }, flightMs);
+        };
+
+        if (playV2) {
+          void runMomentV2Ref.current(
+            { ...playV2, motion: { ...playV2.motion, durationMs: flightMs } },
+            [
+              {
+                card,
+                from: { zone: "hand", ui: playerIdx, index: cardIdx },
+                to: { zone: "deposit", ui: playerIdx, index: depositCount, cardId: card.id },
+              },
+            ],
+            { actorUi: playerIdx },
+          );
+          flightFallbackTimer = timers.set(finishFlight, flightMs);
+        } else if (playMotifMoment) {
+          void runMomentRef.current(
+            { ...playMotifMoment, durationMs: flightMs },
+            {
+              actorUi: playerIdx,
+              cards: { ids: [card.id], snapshots: [card], fromIndexes: [cardIdx], toIndexes: [] },
+              mode: "move",
+              release: "landing",
+              tone: playStyle?.tone,
+            },
+          );
+          flightFallbackTimer = timers.set(finishFlight, flightMs);
+        } else {
+          setFlights((f) => [
+            ...f,
+            {
+              key: flightKey,
+              card,
+              from,
+              to,
+              w: depW,
+              angle: fromDragRelease ? 0 : SEAT_ANGLE[seatEdge(playerIdx)],
+              dropRot,
+              isYou: playerIdx === 0,
+              durationMs: flightMs,
+              onFinished: finishFlight,
+            },
+          ]);
+          // Sécurité si WAAPI indisponible (headless / SSR) : garde un filet sans concurrencer moveAnim.finished.
+          flightFallbackTimer = timers.set(finishFlight, flightMs + 60);
+        }
       } else {
         beginSpotlightExitRef.current();
       }
@@ -1577,6 +1675,7 @@ export function TableScreen({
         reactionTimerRef.current = null;
       }
       timers.clearAll();
+      clearFlightActive();
       setMomentOverlay(null);
       setTableReaction(null);
       setBanner("");
@@ -1596,7 +1695,9 @@ export function TableScreen({
       }
     });
 
-    const unsubSyncStatus = sync.onSyncStatus(setSyncStatus);
+    const unsubSyncStatus = sync.onSyncStatus((status) => {
+      startTransition(() => setSyncStatus(status));
+    });
 
     const unsubPower = sync.onPowerActivated((activation) => {
       if (pausedRef.current) return;
@@ -1618,10 +1719,12 @@ export function TableScreen({
       } else if (!mine && activation.used) {
         const actorIdx = uiIndexFromPowerUid(activation.activatedByUid);
         if (actorIdx !== null && actorIdx > 0) {
-          setOpponentPowerUses((prev) => {
-            const list = prev[actorIdx] ?? [];
-            if (list.includes(activation.cardId)) return prev;
-            return { ...prev, [actorIdx]: [...list, activation.cardId] };
+          startTransition(() => {
+            setOpponentPowerUses((prev) => {
+              const list = prev[actorIdx] ?? [];
+              if (list.includes(activation.cardId)) return prev;
+              return { ...prev, [actorIdx]: [...list, activation.cardId] };
+            });
           });
         }
       }
@@ -1699,6 +1802,7 @@ export function TableScreen({
       momentOverlayActiveRef.current = false;
       setMomentOverlay(null);
       if (delayedStateTimerRef.current) clearTimeout(delayedStateTimerRef.current);
+      pendingDelayedStateRef.current = null;
       pendingPowerStateRef.current = null;
       powerTransitionDepthRef.current = 0;
       timers.clearAll();
@@ -1715,6 +1819,7 @@ export function TableScreen({
     onNextRoundRef.current = () => {
       if (delayedStateTimerRef.current) clearTimeout(delayedStateTimerRef.current);
       delayedStateTimerRef.current = null;
+      pendingDelayedStateRef.current = null;
       if (roundIntroTimerRef.current) clearTimeout(roundIntroTimerRef.current);
       roundIntroTimerRef.current = null;
       if (dealSweepTimerRef.current) clearTimeout(dealSweepTimerRef.current);
@@ -1997,7 +2102,7 @@ export function TableScreen({
     players,
     playersRef,
     pausedRef,
-    tableRootRef,
+    tableRootRef: tableStageRef,
     fxCanvasRef,
     zoneRegistry,
     tableExp,
@@ -2019,24 +2124,36 @@ export function TableScreen({
     }
   }, [hypeStore, trickPlays.length, tableExp.hypeMeter]);
 
-  // Parallaxe 2.5D GPU via variables CSS sur tableRootRef (rect mis en cache + throttle rAF)
+  // Parallaxe 2.5D GPU ciblée : écrit --nj-px / --nj-py uniquement sur TableSurface et
+  // .parallaxLight (évite le recalcul de style de toute l'arborescence à chaque pointermove).
   useEffect(() => {
     const root = tableRootRef.current;
-    if (!root || !tableExp.parallax25D || liteMotion) return;
+    if (!root || !tableExp.parallax25D || liteMotion || waitForReveal || paused) return;
     let rect = root.getBoundingClientRect();
     let pendingX = 0;
     let pendingY = 0;
     let rafId: number | null = null;
+    let lastSurface: HTMLDivElement | null = tableSurfaceRef.current;
+    let lastLight: HTMLDivElement | null = parallaxLightRef.current;
     const updateRect = () => {
       rect = root.getBoundingClientRect();
     };
     const flush = () => {
       rafId = null;
       if (rect.width <= 0 || rect.height <= 0) return;
-      const nx = ((pendingX - rect.left) / rect.width - 0.5) * 2;
-      const ny = ((pendingY - rect.top) / rect.height - 0.5) * 2;
-      root.style.setProperty("--nj-px", nx.toFixed(2));
-      root.style.setProperty("--nj-py", ny.toFixed(2));
+      const nx = (((pendingX - rect.left) / rect.width - 0.5) * 2).toFixed(2);
+      const ny = (((pendingY - rect.top) / rect.height - 0.5) * 2).toFixed(2);
+      const surface = tableSurfaceRef.current;
+      if (surface) {
+        lastSurface = surface;
+        surface.style.setProperty("--nj-px", nx);
+      }
+      const light = parallaxLightRef.current;
+      if (light) {
+        lastLight = light;
+        light.style.setProperty("--nj-px", nx);
+        light.style.setProperty("--nj-py", ny);
+      }
     };
     const onMove = (e: PointerEvent) => {
       pendingX = e.clientX;
@@ -2049,10 +2166,11 @@ export function TableScreen({
       window.removeEventListener("resize", updateRect);
       root.removeEventListener("pointermove", onMove);
       if (rafId !== null) cancelAnimationFrame(rafId);
-      root.style.removeProperty("--nj-px");
-      root.style.removeProperty("--nj-py");
+      lastSurface?.style.removeProperty("--nj-px");
+      lastLight?.style.removeProperty("--nj-px");
+      lastLight?.style.removeProperty("--nj-py");
     };
-  }, [tableExp.parallax25D, liteMotion]);
+  }, [tableExp.parallax25D, liteMotion, waitForReveal, paused]);
 
   /* ═══════════════ RENDU TABLE — SALON ROYAL ÉPURÉ ═══════════════ */
   const isFinalTrick = trickNo >= cfg.cardsPerPlayer;
@@ -2060,7 +2178,8 @@ export function TableScreen({
   const showTableAmbiance = tableExp.parallax25D || tableExp.moodStates || tableExp.chipStack || tableExp.hypeMeter;
   const needFxCanvas =
     !isGameEnded &&
-    (premiumFxAllowed || tableExp.emoteThrow || tableExp.potTarget || tableExp.signatureFx || tableExp.hypeMeter || tableExp.moodStates);
+    !waitForReveal &&
+    (motionEnabled || tableExp.emoteThrow || tableExp.potTarget || tableExp.signatureFx || tableExp.hypeMeter || tableExp.moodStates);
   const suitIsRed = ledInfo?.color === "#c1292e";
   const hasPowersOnTable = equippedPowers.length > 0 && players.length > 0 && !roundIntro;
   const isTestPowerMode = equippedPowers.length > 3;
@@ -2125,35 +2244,182 @@ export function TableScreen({
         ref={tableRootRef}
         activeFx={activeTableFx}
         paused={paused}
+        standby={waitForReveal}
         motionMode={motion.mode}
         screenEffect={motionEnabled ? screenEffect : null}
         finalTrick={isFinalTrick}
         fastGpu={tableExp.skinTextures}
         ngataZoom={tableExp.ngataZoom}
       >
-        {/* Projecteur de tour piloté par SpotlightStore (0 re-rendu TableLayout sur tours bots) */}
-        <TurnSpotlightHost spotlightStore={spotlightStore} playerCount={n} isGameEnded={isGameEnded} />
+        {/* Plateau dédié aux secousses d'impact : HUD, modales et calques fixed restent hors transform */}
+        <div ref={tableStageRef} className={styles.tableStage}>
+          {/* Projecteur de tour piloté par SpotlightStore (0 re-rendu TableLayout sur tours bots) */}
+          <TurnSpotlightHost spotlightStore={spotlightStore} playerCount={n} isGameEnded={isGameEnded} />
 
-        {/* Table Ovale 3D sculptée en acajou, laiton & feutre émeraude (ou plateau WebP) */}
-        <TableSurface
-          inset={tableInset}
-          ceremony={motionEnabled && premiumFxAllowed && roundIntro}
-          finalTrick={isFinalTrick}
-          textured={tableExp.skinTextures || hasPersonalTableSkin}
-          portrait={portrait}
-          skinImageUrl={myCosmetics.tableSkin?.imageUrl ?? defaultTableSkinUrl}
-          parallax25D={tableExp.parallax25D && !liteMotion}
-        >
-          {tableExp.focusMode && ledSuit && (
-            <span
-              className={`${chatStyles.suitWatermark}${suitIsRed ? ` ${chatStyles.suitWatermarkRed}` : ""}`}
-              aria-hidden="true"
-            >
-              {ledSuit}
-            </span>
+          {/* Table Ovale 3D sculptée en acajou, laiton & feutre émeraude (ou plateau WebP) */}
+          <TableSurface
+            ref={tableSurfaceRef}
+            inset={tableInset}
+            ceremony={motionEnabled && premiumFxAllowed && roundIntro}
+            finalTrick={isFinalTrick}
+            textured={tableExp.skinTextures || hasPersonalTableSkin}
+            portrait={portrait}
+            skinImageUrl={myCosmetics.tableSkin?.imageUrl ?? defaultTableSkinUrl}
+            parallax25D={tableExp.parallax25D && !liteMotion}
+          >
+            {tableExp.focusMode && ledSuit && (
+              <span
+                className={`${chatStyles.suitWatermark}${suitIsRed ? ` ${chatStyles.suitWatermarkRed}` : ""}`}
+                aria-hidden="true"
+              >
+                {ledSuit}
+              </span>
+            )}
+            <TableGoldFlashHost overlayStore={overlayStore} enabled={motionEnabled && !liteMotion} />
+          </TableSurface>
+
+          {/* Pioche 3D centrée + médaillon Pot */}
+          <DeckZone
+            deckW={deckW}
+            pot={displayedPot}
+            ledSuit={ledSuit}
+            ledColor={ledInfo?.color}
+            motionStore={deckMotionStore}
+            shuffleDurationMs={deal.dealShuffleMs}
+            shufflePacketsMs={deal.dealShuffleSplit.packetsMs}
+            centerTop={tableCenterTop}
+            compactHeight={shortLandscape}
+            motionEnabled={motionEnabled}
+            premiumFxAllowed={premiumFxAllowed}
+            liteMotion={liteMotion}
+            portrait={portrait}
+          />
+
+          {/* Dépôts sur le feutre (dragStore abonné uniquement sur le siège 0) */}
+          {players.map((p, i) => {
+            const edge = seatEdge(i);
+            const active = trickPlays.some((tp) => tp.playerIdx === i);
+            const isLeaderDeposit = liveDominantIdx === i;
+            return (
+              <SeatDepositHost
+                key={"dep" + p.name}
+                dragStore={dragStore}
+                seatIdx={i}
+                isYou={p.isYou}
+                isYourTurn={isYourTurn}
+                deposit={p.deposit}
+                w={depW}
+                active={active}
+                isDominant={isLeaderDeposit}
+                effects={motionEnabled}
+                pos={depositPos(edge)}
+              />
+            );
+          })}
+
+          {/* Arches circulaires cosmétiques (chacune abonnée à SpotlightStore pour SON siège) */}
+          {players.length > 0 ? (
+            players.map((p, i) => {
+              const edge = seatEdge(i);
+              const isSelf = p.isYou;
+              const arcAsset = isSelf ? playerHandArcUrl : p.cosmetics?.handArc?.imageUrl ?? defaultHandArcUrl;
+              return (
+                <SeatHandArcHost
+                  key={`arc-${edge}-${p.name}`}
+                  spotlightStore={spotlightStore}
+                  seatIdx={i}
+                  isGameEnded={isGameEnded}
+                  edge={edge}
+                  width={isSelf ? handArcWidth : oppArcWidth}
+                  height={isSelf ? handArcHeight : oppArcHeight}
+                  dealing={phase === "dealing"}
+                  finalTrick={isFinalTrick}
+                  sideTop={sideEdgeTop}
+                  topPadPx={portrait ? 28 : 24}
+                  assetUrl={arcAsset}
+                  animated={motionEnabled && !liteMotion}
+                  motionEnabled={motionEnabled}
+                />
+              );
+            })
+          ) : (
+            <PlayerHandArc
+              edge="bottom"
+              width={handArcWidth}
+              height={handArcHeight}
+              active={false}
+              dealing={phase === "dealing"}
+              finalTrick={isFinalTrick}
+              assetUrl={playerHandArcUrl}
+              animated={motionEnabled && !liteMotion}
+              motionEnabled={motionEnabled}
+            />
           )}
-          <TableGoldFlashHost overlayStore={overlayStore} enabled={motionEnabled && !liteMotion} />
-        </TableSurface>
+
+          {/* Mains débordantes (chacune abonnée à SpotlightStore pour SON siège) */}
+          {players.map((p, i) => {
+            const edge = seatEdge(i);
+            const isSeatTargetable =
+              targetingCard != null && (!p.isYou || powerScriptOf(targetingCard).target.allowSelf === true);
+            const forceExpanded = p.isYou
+              ? Boolean(powerChoiceConfirm) || isSeatTargetable
+              : isSeatTargetable || orchestrator.heldSeats.includes(i);
+            return (
+              <SeatFanHost
+                key={"fan" + p.name}
+                spotlightStore={spotlightStore}
+                player={p}
+                seatIdx={i}
+                edge={edge}
+                anchor={fanAnchor(edge)}
+                isGameEnded={isGameEnded}
+                phase={phase}
+                roundIntro={roundIntro}
+                liteMotion={liteMotion}
+                motionEnabled={motionEnabled}
+                forceExpanded={forceExpanded}
+                playerHandTuckY={playerHandTuckY}
+                fanHb={fanHb}
+                cardW={p.isYou ? youW : botW}
+                playerCount={n}
+                dealing={motionEnabled && phase === "dealing" && !deal.dealMotif && !deal.dealV2}
+                dealPerCardMs={deal.dealPerCardMs}
+                dealFlightMs={deal.dealFlightMs}
+                dealStepMs={deal.dealStepMs}
+                dealLaunchMs={deal.dealLaunchesBySeat[i]}
+                dealOffsetMs={deal.dealShuffleMs}
+                legal={p.isYou ? yourLegal : null}
+                focusedCardIdx={p.isYou ? focusedCardIdx : null}
+                onCardClick={handleCardClick}
+                getDropRect={p.isYou ? getYourDropRect : undefined}
+                getDeckRect={getDeckRect}
+                onDragActive={p.isYou ? dragStore.set : undefined}
+                finalTrick={isFinalTrick}
+              />
+            );
+          })}
+
+          {/* Avatars + minuteurs */}
+          {players.map((p, i) => (
+            <TimerAvatar
+              key={"av" + p.name}
+              store={timerStore}
+              spotlightStore={spotlightStore}
+              player={p}
+              seatIdx={i}
+              isGameEnded={isGameEnded}
+              roundIntro={roundIntro}
+              liteMotion={liteMotion}
+              turnSeconds={turnSeconds}
+              size={p.isYou ? 44 : portrait ? 44 : 50}
+              compactHorizontal={p.isYou}
+              unlimitedTime={(isLocalSync && DEV.unlimitedTime) || gameState.unlimitedTurns === true}
+              opponentPowers={opponentPowersBySeat[i]}
+              style={avatarStylesBySeat[i]!}
+              motionEnabled={motionEnabled}
+            />
+          ))}
+        </div>
 
         {/* Top HUD épuré */}
         <TableTopHud
@@ -2190,23 +2456,6 @@ export function TableScreen({
           </div>
         )}
 
-        {/* Pioche 3D centrée + médaillon Pot */}
-        <DeckZone
-          deckW={deckW}
-          pot={displayedPot}
-          ledSuit={ledSuit}
-          ledColor={ledInfo?.color}
-          motionStore={deckMotionStore}
-          shuffleDurationMs={deal.dealShuffleMs}
-          shufflePacketsMs={deal.dealShuffleSplit.packetsMs}
-          centerTop={tableCenterTop}
-          compactHeight={shortLandscape}
-          motionEnabled={motionEnabled}
-          premiumFxAllowed={premiumFxAllowed}
-          liteMotion={liteMotion}
-          portrait={portrait}
-        />
-
         <TableBanner
           deckStore={deckMotionStore}
           overlayStore={overlayStore}
@@ -2214,131 +2463,6 @@ export function TableScreen({
           portrait={portrait}
           motionEnabled={motionEnabled}
         />
-
-        {/* Dépôts sur le feutre (dragStore abonné uniquement sur le siège 0) */}
-        {players.map((p, i) => {
-          const edge = seatEdge(i);
-          const active = trickPlays.some((tp) => tp.playerIdx === i);
-          const isLeaderDeposit = liveDominantIdx === i;
-          return (
-            <SeatDepositHost
-              key={"dep" + p.name}
-              dragStore={dragStore}
-              seatIdx={i}
-              isYou={p.isYou}
-              isYourTurn={isYourTurn}
-              deposit={p.deposit}
-              w={depW}
-              active={active}
-              isDominant={isLeaderDeposit}
-              effects={motionEnabled}
-              pos={depositPos(edge)}
-            />
-          );
-        })}
-
-        {/* Arches circulaires cosmétiques (chacune abonnée à SpotlightStore pour SON siège) */}
-        {players.length > 0 ? (
-          players.map((p, i) => {
-            const edge = seatEdge(i);
-            const isSelf = p.isYou;
-            const arcAsset = isSelf ? playerHandArcUrl : p.cosmetics?.handArc?.imageUrl ?? defaultHandArcUrl;
-            return (
-              <SeatHandArcHost
-                key={`arc-${edge}-${p.name}`}
-                spotlightStore={spotlightStore}
-                seatIdx={i}
-                isGameEnded={isGameEnded}
-                edge={edge}
-                width={isSelf ? handArcWidth : oppArcWidth}
-                height={isSelf ? handArcHeight : oppArcHeight}
-                dealing={phase === "dealing"}
-                finalTrick={isFinalTrick}
-                sideTop={sideEdgeTop}
-                topPadPx={portrait ? 28 : 24}
-                assetUrl={arcAsset}
-                animated={motionEnabled && !liteMotion}
-                motionEnabled={motionEnabled}
-              />
-            );
-          })
-        ) : (
-          <PlayerHandArc
-            edge="bottom"
-            width={handArcWidth}
-            height={handArcHeight}
-            active={false}
-            dealing={phase === "dealing"}
-            finalTrick={isFinalTrick}
-            assetUrl={playerHandArcUrl}
-            animated={motionEnabled && !liteMotion}
-            motionEnabled={motionEnabled}
-          />
-        )}
-
-        {/* Mains débordantes (chacune abonnée à SpotlightStore pour SON siège) */}
-        {players.map((p, i) => {
-          const edge = seatEdge(i);
-          const isSeatTargetable =
-            targetingCard != null && (!p.isYou || powerScriptOf(targetingCard).target.allowSelf === true);
-          const forceExpanded = p.isYou
-            ? Boolean(powerChoiceConfirm) || isSeatTargetable
-            : isSeatTargetable || orchestrator.heldSeats.includes(i);
-          return (
-            <SeatFanHost
-              key={"fan" + p.name}
-              spotlightStore={spotlightStore}
-              player={p}
-              seatIdx={i}
-              edge={edge}
-              anchor={fanAnchor(edge)}
-              isGameEnded={isGameEnded}
-              phase={phase}
-              roundIntro={roundIntro}
-              liteMotion={liteMotion}
-              motionEnabled={motionEnabled}
-              forceExpanded={forceExpanded}
-              playerHandTuckY={playerHandTuckY}
-              fanHb={fanHb}
-              cardW={p.isYou ? youW : botW}
-              playerCount={n}
-              dealing={motionEnabled && phase === "dealing" && !deal.dealMotif && !deal.dealV2}
-              dealPerCardMs={deal.dealPerCardMs}
-              dealFlightMs={deal.dealFlightMs}
-              dealStepMs={deal.dealStepMs}
-              dealLaunchMs={deal.dealLaunchesBySeat[i]}
-              dealOffsetMs={deal.dealShuffleMs}
-              legal={p.isYou ? yourLegal : null}
-              focusedCardIdx={p.isYou ? focusedCardIdx : null}
-              onCardClick={handleCardClick}
-              getDropRect={p.isYou ? getYourDropRect : undefined}
-              getDeckRect={getDeckRect}
-              onDragActive={p.isYou ? dragStore.set : undefined}
-              finalTrick={isFinalTrick}
-            />
-          );
-        })}
-
-        {/* Avatars + minuteurs */}
-        {players.map((p, i) => (
-          <TimerAvatar
-            key={"av" + p.name}
-            store={timerStore}
-            spotlightStore={spotlightStore}
-            player={p}
-            seatIdx={i}
-            isGameEnded={isGameEnded}
-            roundIntro={roundIntro}
-            liteMotion={liteMotion}
-            turnSeconds={turnSeconds}
-            size={p.isYou ? 44 : portrait ? 44 : 50}
-            compactHorizontal={p.isYou}
-            unlimitedTime={(isLocalSync && DEV.unlimitedTime) || gameState.unlimitedTurns === true}
-            opponentPowers={opponentPowersBySeat[i]}
-            style={avatarStylesBySeat[i]!}
-            motionEnabled={motionEnabled}
-          />
-        ))}
 
         {/* Ligne tactique 1 ligne */}
         {isYourTurnReady && (
@@ -2400,11 +2524,12 @@ export function TableScreen({
           />
         )}
 
-        {!isGameEnded && showTableAmbiance && (
+        {!isGameEnded && !waitForReveal && showTableAmbiance && (
           <TableAmbianceHost
             hypeStore={hypeStore}
             overlayStore={overlayStore}
             showParallax={tableExp.parallax25D && !liteMotion}
+            parallaxLightRef={parallaxLightRef}
             showMood={tableExp.moodStates}
             mood={tableMood}
             showChipStack={tableExp.chipStack}

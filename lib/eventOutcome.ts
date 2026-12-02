@@ -1,4 +1,5 @@
 import type { EventVersion, Reward } from "@/domain";
+import type { MatchEventOutcome } from "@/types/game";
 
 /* Calcul pur des conséquences d'une partie d'événement : compare la photo
    du parcours prise avant la partie au run réglé par le serveur. */
@@ -65,4 +66,33 @@ export function resolveEventOutcome(
     return { kind: "life_lost", stageIndex, losses };
   }
   return null;
+}
+
+/** Convertit un bilan autoritaire issu de `match.result.eventOutcomes` en `EventOutcome` UI. */
+export function eventOutcomeFromMatch(matchOutcome: MatchEventOutcome): EventOutcome {
+  if (matchOutcome.kind === "completed") {
+    return {
+      kind: "completed",
+      stageIndex: matchOutcome.stageIndex,
+      losses: matchOutcome.losses,
+      rewards: [...matchOutcome.rewards],
+      ...(matchOutcome.pointsGained ? { pointsGained: matchOutcome.pointsGained } : {}),
+      ...(matchOutcome.perfect ? { perfect: true } : {}),
+      ...(matchOutcome.seasonPoints ? { seasonPoints: matchOutcome.seasonPoints } : {}),
+    };
+  }
+  if (matchOutcome.kind === "advance") {
+    return {
+      kind: "advance",
+      stageIndex: matchOutcome.stageIndex,
+      losses: matchOutcome.losses,
+      rewards: [...matchOutcome.rewards],
+      ...(matchOutcome.pointsGained ? { pointsGained: matchOutcome.pointsGained } : {}),
+      ...(matchOutcome.seasonPoints ? { seasonPoints: matchOutcome.seasonPoints } : {}),
+    };
+  }
+  if (matchOutcome.kind === "eliminated") {
+    return { kind: "eliminated", stageIndex: matchOutcome.stageIndex, losses: matchOutcome.losses };
+  }
+  return { kind: "life_lost", stageIndex: matchOutcome.stageIndex, losses: matchOutcome.losses };
 }

@@ -18,6 +18,8 @@ interface TableLayoutProps {
   children: ReactNode;
   activeFx?: boolean;
   paused?: boolean;
+  /** Pré-montage derrière les portes de MatchLoadingScreen : reste peint mais fige les boucles CSS. */
+  standby?: boolean;
   motionMode: MotionProfileMode;
   screenEffect?: TableScreenEffect;
   turnEdge?: TableSeatEdge | null;
@@ -84,6 +86,7 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
     children,
     activeFx = false,
     paused = false,
+    standby = false,
     motionMode,
     screenEffect = null,
     turnEdge,
@@ -101,6 +104,7 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
         styles.root,
         activeFx && "nj-table-active-fx",
         paused && "nj-table-paused",
+        !paused && standby && "nj-table-standby",
         finalTrick && styles.finalTrickScene,
         fastGpu && styles.fastGpu,
         finalTrick && ngataZoom && styles.ngataZoomActive,
@@ -153,25 +157,29 @@ export const TableTurnSpotlight = memo(function TableTurnSpotlight({
   );
 });
 
-export const TableSurface = memo(function TableSurface({
-  inset,
-  ceremony = false,
-  finalTrick = false,
-  textured = false,
-  portrait = false,
-  skinImageUrl,
-  parallax25D = false,
-  className,
-  style,
-  children,
-  ...props
-}: TableSurfaceProps) {
+export const TableSurface = memo(forwardRef<HTMLDivElement, TableSurfaceProps>(function TableSurface(
+  {
+    inset,
+    ceremony = false,
+    finalTrick = false,
+    textured = false,
+    portrait = false,
+    skinImageUrl,
+    parallax25D = false,
+    className,
+    style,
+    children,
+    ...props
+  },
+  ref,
+) {
   if (textured) {
     const resolvedSrc =
       skinImageUrl?.trim() || (portrait ? "/assets/njambo/table-portrait.webp" : "/assets/njambo/table-oval.webp");
     return (
       <div
         {...props}
+        ref={ref}
         data-table-skin="textured"
         data-parallax-25d={parallax25D ? "true" : undefined}
         className={cx(
@@ -196,6 +204,7 @@ export const TableSurface = memo(function TableSurface({
   return (
     <div
       {...props}
+      ref={ref}
       data-parallax-25d={parallax25D ? "true" : undefined}
       className={cx(
         styles.surface,
@@ -222,7 +231,7 @@ export const TableSurface = memo(function TableSurface({
       </div>
     </div>
   );
-});
+}));
 
 export const TableStatusBar = memo(function TableStatusBar({ children, ariaLabel = "État de la manche" }: TableStatusBarProps) {
   return (

@@ -178,7 +178,9 @@ export function buildAllImportableCosmetics(): CosmeticDefinition[] {
   return out;
 }
 
-/** URL d'aperçu fiable pour tout cosmétique (y compris les packs d'assets natifs). */
+/** URL d'aperçu fiable pour tout cosmétique (y compris les packs d'assets natifs).
+ *  Pour un ensemble (`bundle`), retourne uniquement l'illustration personnalisée si définie
+ *  (sinon `null` pour laisser `CosmeticBundlePreview` composer la vignette automatiquement). */
 export function cosmeticPreviewUrl(cosmetic: Pick<CosmeticDefinition, "type" | "imageUrl" | "assetPackId">): string | null {
   if (cosmetic.imageUrl) return cosmetic.imageUrl;
   if (cosmetic.type === "power_pack" && cosmetic.assetPackId) {
@@ -194,7 +196,23 @@ export function cosmeticPreviewUrl(cosmetic: Pick<CosmeticDefinition, "type" | "
 }
 
 /** Résumé concis de l'effet visuel d'un cosmétique lorsqu'il est activé comme identité. */
-export function cosmeticIdentitySummary(cosmetic: Pick<CosmeticDefinition, "type" | "cardFace" | "powerBorder" | "assetPackId" | "emotes">): string {
+export function cosmeticIdentitySummary(
+  cosmetic: Pick<CosmeticDefinition, "type" | "cardFace" | "powerBorder" | "assetPackId" | "emotes" | "bundleItems">,
+  catalogById?: ReadonlyMap<string, CosmeticDefinition>,
+): string {
+  if (cosmetic.type === "bundle") {
+    const ids = cosmetic.bundleItems ?? [];
+    if (catalogById && ids.length > 0) {
+      const labels = ids
+        .map((id) => catalogById.get(id))
+        .filter((item): item is CosmeticDefinition => Boolean(item))
+        .map((item) => COSMETIC_TYPE_LABELS[item.type]);
+      if (labels.length > 0) {
+        return `${labels.length} pièces : ${labels.slice(0, 3).join(" + ")}${labels.length > 3 ? ` +${labels.length - 3}` : ""}`;
+      }
+    }
+    return ids.length > 0 ? `Ensemble · ${ids.length} pièces` : COSMETIC_TYPE_LABELS.bundle;
+  }
   if (cosmetic.type === "card_face" && cosmetic.cardFace) {
     const face = CARD_FACES.find((f) => f.id === cosmetic.cardFace?.face);
     return `Face 3→10 : ${face?.name ?? cosmetic.cardFace.face}${cosmetic.cardFace.fourColor ? " (4 couleurs)" : ""}`;
@@ -221,30 +239,40 @@ export function cosmeticIdentitySummary(cosmetic: Pick<CosmeticDefinition, "type
   return COSMETIC_TYPE_LABELS[cosmetic.type];
 }
 
-/** Prix boutique suggérés selon la rareté lors de la création rapide d'une offre Cosmétique en admin. */
-export function suggestedCosmeticPrices(rarity: CosmeticRarity): Price[] {
-  if (rarity === "legendaire") {
-    return [
-      { currency: "cauris", amount: 350 },
-      { currency: "nkap", amount: 18_000 },
-      { currency: "xaf", amount: 2_500 },
-    ];
-  }
-  if (rarity === "epique") {
-    return [
-      { currency: "cauris", amount: 180 },
-      { currency: "nkap", amount: 9_000 },
-      { currency: "xaf", amount: 1_500 },
-    ];
-  }
-  if (rarity === "rare") {
-    return [
-      { currency: "cauris", amount: 90 },
-      { currency: "nkap", amount: 4_500 },
-    ];
-  }
-  return [
-    { currency: "cauris", amount: 45 },
-    { currency: "nkap", amount: 2_000 },
-  ];
+/** Prix boutique suggérés selon la rareté (avec légère remise d'ensemble si `bundleCount >= 2`). */
+export function suggestedCosmeticPrices(rarity: CosmeticRarity, bundleCount = 1): Price[] {
+  const base: Price[] =
+    rarity === "legendaire"
+      ? [
+          { currency: "cauris", amount: 350 },
+          { currency: "nkap", amount: 18_000 },
+          { currency: "xaf", amount: 2_500 },
+        ]
+      : rarity === "epique"
+        ? [
+            { currency: "cauris", amount: 180 },
+            { currency: "nkap", amount: 9_000 },
+            { currency: "xaf", amount: 1_500 },
+          ]
+        : rarity === "rare"
+          ? [
+              { currency: "cauris", amount: 90 },
+              { currency: "nkap", amount: 4_500 },
+            ]
+          : [
+              { currency: "cauris", amount: 45 },
+              { currency: "nkap", amount: 2_000 },
+            ];
+  if (bundleCount < 2) return base;
+  // Remise d'ensemble progressive : ex. 2 pièces ×1.6, 3 pièces ×2.1, 4 pièces ×2.5…
+  const factor = Math.min(4, 1 + (bundleCount - 1) * 0.55);
+  return base.map((p) => ({
+    currency: p.currency,
+    amount:
+      p.currency === "nkap"
+        ? Math.max(500, Math.round((p.amount * factor) / 500) * 500)
+        : p.currency === "xaf"
+          ? Math.max(500, Math.round((p.amount * factor) / 100) * 100)
+          : Math.max(10, Math.round((p.amount * factor) / 5) * 5),
+  }));
 }

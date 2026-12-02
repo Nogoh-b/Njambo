@@ -252,12 +252,18 @@ const musicApi = {
   },
 };
 
+let activeBurstRaf: number | null = null;
+
 const fxApi = {
   burst(_preset: string, anchor?: Element | null) {
     const canvas = runtimeState.canvas;
     if (!canvas || typeof window === "undefined") return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    if (activeBurstRaf !== null) {
+      cancelAnimationFrame(activeBurstRaf);
+      activeBurstRaf = null;
+    }
 
     const dpr = window.devicePixelRatio || 1;
     canvas.width = window.innerWidth * dpr;
@@ -302,12 +308,13 @@ const fxApi = {
       }
       ctx.globalAlpha = 1;
       if (alive && frame < 45) {
-        requestAnimationFrame(step);
+        activeBurstRaf = requestAnimationFrame(step);
       } else {
+        activeBurstRaf = null;
         ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
       }
     };
-    requestAnimationFrame(step);
+    activeBurstRaf = requestAnimationFrame(step);
   },
   ambient() {
     return () => {};

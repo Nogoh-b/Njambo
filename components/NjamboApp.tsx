@@ -26,7 +26,7 @@ import { useMomentPreviewFromUrl, useMotifCatalogLoader, useStylePreviewFromUrl 
 import { SettingsProvider, useSettings } from "@/contexts/SettingsContext";
 import { PerformanceHud } from "@/components/perf/PerformanceHud";
 import { markPerformance } from "@/lib/performanceMetrics";
-import { schedulePostSplashPreload } from "@/lib/idlePreload";
+import { acquireIdlePreloadPause, schedulePostSplashPreload } from "@/lib/idlePreload";
 import { SCENE_IMPORTS, peekScene } from "@/lib/scenePreload";
 import { navCommitted, navDone } from "@/lib/navPerf";
 import { EconomyProvider, useInventory } from "@/contexts/EconomyContext";
@@ -42,7 +42,7 @@ import {
   updateActiveGameMatchId,
 } from "@/lib/navigation";
 import { devEquippedPowers } from "@/config/devConfig";
-import { LobbyProvider, useLobby } from "@/contexts/LobbyContext";
+import { LobbyProvider, useLobbySession } from "@/contexts/LobbyContext";
 import { AuthProvider, useAuth } from "@/hooks/useAuth";
 import { MenuScreen } from "@/components/scenes/MenuScreen";
 import type { BotDifficulty, GameMode, PowerCardId, Result, RoomDoc, RoomPlayer } from "@/types/game";
@@ -129,6 +129,8 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
     cfg,
     eventDetailId,
     setEventDetailId,
+    eventReturn,
+    setEventReturn,
     restoredRoomId,
     clearRestoredRoomId,
     exitToast,
@@ -178,7 +180,7 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
     activeRoomHint,
     refreshActiveRoomHint,
     leaveRoom,
-  } = useLobby();
+  } = useLobbySession();
   const { user, loading: authLoading } = useAuth();
   // Dos de carte équipé (phase 5) appliqué à toutes les cartes face cachée.
   const myCosmetics = useMyCosmetics(true);
@@ -216,8 +218,10 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
   const [eventRunId, setEventRunId] = useState<string | null>(null);
   /** eventId de l'événement en cours (pour le thème de l'overlay de file). */
   const [eventId, setEventId] = useState<string | null>(null);
-  /** True tant qu'un événement PvP cherche des adversaires (overlay de file). */
+  /** True tant qu'un événement PvP cherche des adversaires (interface d'attente AVANT la table). */
   const [eventMatchmaking, setEventMatchmaking] = useState(false);
+  /** True juste après la complétion d'une file PvP (ouverture de table rapide). */
+  const [eventPvpEntry, setEventPvpEntry] = useState(false);
   /** Infos de l'étape courante pour l'overlay de file et l'écran de chargement. */
   const [eventStageLabel, setEventStageLabel] = useState<string>("");
   const [eventRequiredPlayers, setEventRequiredPlayers] = useState<number>(4);
@@ -248,6 +252,7 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
   const tableBackRef = useRef<(() => "stay" | "handled") | null>(null);
   const resultBackRef = useRef<(() => boolean) | null>(null);
   const lobbyBackRef = useRef<(() => "stay" | "handled") | null>(null);
+  const matchmakingBackRef = useRef<(() => "stay" | "handled") | null>(null);
   const tableRestoreAttemptedRef = useRef(false);
   const lobbyRestoreAttemptedRef = useRef<string | null>(null);
 
@@ -333,6 +338,13 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
     if (!revealed) return;
     schedulePostSplashPreload();
   }, [revealed, scene]);
+
+  /* Suspend le préchargement post-splash (chunks + décodages audio/images des autres écrans)
+     pendant un chargement de partie, une partie active ou une file PvP. */
+  useEffect(() => {
+    if (!gameActive && !matchLoading && !eventMatchmaking && scene !== "table") return;
+    return acquireIdlePreloadPause("active-match");
+  }, [eventMatchmaking, gameActive, matchLoading, scene]);
 
   useEffect(() => {
     if (!user) return;
@@ -503,33 +515,95 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
     runId: string,
     mode: "pve" | "pvp" = "pve",
     evtId: string = "",
-    stage0?: { title: string; playerCount: number },
+    stage0?: { title: string; playerCount: number; currentMatchId?: string | null },
     options?: { replace?: boolean; resuming?: boolean; reconnectId?: string | null },
   ) => {
     const stageTitle = stage0?.title ?? "";
-    const requiredPlayers = stage0?.playerCount ?? 4;
+    const requiredPlayers = Math.max(2, stage0?.playerCount ?? 4);
+    const existingMatchId = options?.reconnectId ?? stage0?.currentMatchId ?? null;
+    const needsMatchmaking = mode === "pvp" && !existingMatchId;
+
     setGameMode("event");
     setEventRunId(runId);
     setEventId(evtId || null);
+    if (evtId) setEventDetailId(evtId);
     setGameMise(0);
-    setGameBotCount(3);
+    setGameBotCount(Math.max(1, requiredPlayers - 1));
     setEventStageLabel(stageTitle);
     setEventRequiredPlayers(requiredPlayers);
-    setEventMatchmaking(mode === "pvp");
+    setEventPvpEntry(false);
+
+    if (needsMatchmaking) {
+      // PvP : l'interface d'attente s'affiche AVANT d'entrer dans la table.
+      // La table ne s'ouvre qu'une fois tous les joueurs réunis (handleEventMatchReady).
+      setEventMatchmaking(true);
+      setGameResult(null);
+      setMatchLoading(false);
+      setTableMounted(false);
+      setTableUnlocked(false);
+      setGameActive(false);
+      saveActiveGameSession({
+        mode: "event",
+        mise: 0,
+        botCount: Math.max(1, requiredPlayers - 1),
+        difficulty: "normal",
+        eventRunId: runId,
+        eventId: evtId || null,
+        eventMatchmaking: true,
+        eventStageLabel: stageTitle,
+        eventRequiredPlayers: requiredPlayers,
+        matchId: null,
+      });
+      return;
+    }
+
+    setEventMatchmaking(false);
     saveActiveGameSession({
       mode: "event",
       mise: 0,
-      botCount: 3,
+      botCount: Math.max(1, requiredPlayers - 1),
       difficulty: "normal",
       eventRunId: runId,
       eventId: evtId || null,
-      eventMatchmaking: mode === "pvp",
+      eventMatchmaking: false,
       eventStageLabel: stageTitle,
       eventRequiredPlayers: requiredPlayers,
-      matchId: options?.reconnectId ?? null,
+      matchId: existingMatchId,
     });
-    enterTable(options);
-  }, [enterTable]);
+    enterTable({ ...options, reconnectId: existingMatchId });
+  }, [enterTable, setEventDetailId]);
+
+  const handleEventMatchReady = useCallback((matchId: string) => {
+    setEventMatchmaking(false);
+    setEventPvpEntry(true);
+    saveActiveGameSession({
+      mode: "event",
+      mise: 0,
+      botCount: Math.max(1, eventRequiredPlayers - 1),
+      difficulty: "normal",
+      eventRunId,
+      eventId,
+      eventMatchmaking: false,
+      eventStageLabel,
+      eventRequiredPlayers,
+      matchId,
+    });
+    enterTable({ reconnectId: matchId });
+  }, [enterTable, eventId, eventRequiredPlayers, eventRunId, eventStageLabel]);
+
+  const handleEventMatchmakingAbort = useCallback((reason?: string) => {
+    setEventMatchmaking(false);
+    setEventPvpEntry(false);
+    clearActiveGameSession();
+    if (reason === "cancelled" || reason === "no_match") {
+      setEventReturn(null);
+    }
+    const targetEventId = eventId ?? eventDetailId;
+    if (scene === "table") {
+      if (targetEventId) navigateTo("event_detail", { replace: true, eventDetailId: targetEventId });
+      else navigateTo("events", { replace: true });
+    }
+  }, [eventDetailId, eventId, navigateTo, scene, setEventReturn]);
 
   const handleResumeGame = useCallback(async () => {
     const room = currentRoom?.status === "playing" ? currentRoom : await resumeActiveRoom();
@@ -618,11 +692,16 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
         return;
       }
       if (saved.eventId) setEventDetailId(saved.eventId);
+      if (saved.eventMatchmaking && !saved.matchId) {
+        // Rechargement pendant la file d'attente : revenir sur la fiche et rouvrir l'interface d'attente.
+        if (saved.eventId) navigateTo("event_detail", { replace: true, eventDetailId: saved.eventId });
+        else navigateTo("events", { replace: true });
+      }
       handleEventStart(
         saved.eventRunId,
         saved.eventMatchmaking ? "pvp" : "pve",
         saved.eventId ?? "",
-        { title: saved.eventStageLabel ?? "", playerCount: saved.eventRequiredPlayers ?? 4 },
+        { title: saved.eventStageLabel ?? "", playerCount: saved.eventRequiredPlayers ?? 4, currentMatchId: saved.matchId ?? null },
         { replace: true, resuming: true, reconnectId: saved.matchId ?? null },
       );
       return;
@@ -678,13 +757,31 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
     markPerformance("result");
     setGameResult(result);
     if (gameMode === "bot") updateActiveGameMatchId(null);
-  }, [gameMode]);
+    if (gameMode === "event" && result.eventOutcome) {
+      const ev = result.eventOutcome;
+      const targetEventId = ev.eventId || eventId || eventDetailId || "";
+      if (targetEventId) {
+        setEventId(targetEventId);
+        setEventDetailId(targetEventId);
+        setEventReturn({
+          runId: ev.runId,
+          eventId: targetEventId,
+          stageIndex: ev.stageIndex,
+          losses: ev.won ? ev.losses : Math.max(0, ev.losses - 1),
+          score: eventReturn?.score,
+          rank: eventReturn?.rank ?? null,
+          takenAt: Date.now(),
+          matchOutcome: ev,
+        });
+      }
+    }
+  }, [eventDetailId, eventId, eventReturn?.rank, eventReturn?.score, gameMode, setEventDetailId, setEventReturn]);
 
   const handleNextRound = useCallback(() => {
     nextRoundRef.current?.();
   }, []);
 
-  const handleMenu = useCallback(() => {
+  const resetActiveGameState = useCallback(() => {
     clearActiveGameSession();
     tableRestoreAttemptedRef.current = false;
     setGameResult(null);
@@ -695,17 +792,29 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
     setResumingMatch(false);
     setReconnectMatchId(null);
     setEventMatchmaking(false);
+    setEventPvpEntry(false);
     setAcademyScene(null);
     setAcademyRun(null);
     setAcademyFinal(false);
     nextRoundRef.current = null;
     if (currentRoom) void leaveRoom().finally(() => refreshActiveRoomHint());
-    if (gameMode === "event" && eventDetailId) {
-      navigateTo("event_detail", { replace: true, eventDetailId });
+  }, [currentRoom, leaveRoom, refreshActiveRoomHint]);
+
+  const handleReturnToEvent = useCallback(() => {
+    const targetEventId = gameResult?.eventOutcome?.eventId || eventId || eventDetailId;
+    resetActiveGameState();
+    if (targetEventId) {
+      setEventDetailId(targetEventId);
+      navigateTo("event_detail", { replace: true, eventDetailId: targetEventId });
       return;
     }
+    navigateTo("events", { replace: true });
+  }, [eventDetailId, eventId, gameResult?.eventOutcome?.eventId, navigateTo, resetActiveGameState, setEventDetailId]);
+
+  const handleMenu = useCallback(() => {
+    resetActiveGameState();
     navigateTo("menu", { replace: true, resetStack: true });
-  }, [navigateTo, currentRoom, leaveRoom, refreshActiveRoomHint, gameMode, eventDetailId]);
+  }, [navigateTo, resetActiveGameState]);
 
   /** « Continuer » en fin de scène : étape suivante sur la même table, ou retour (hub ou menu). */
   const handleAcademyDone = useCallback((outcome?: SceneOutcome, then?: "equip") => {
@@ -749,15 +858,20 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
     setGameActive(false);
     setResumingMatch(false);
     setReconnectMatchId(null);
-    if (gameMode === "event" && eventDetailId) {
-      navigateTo("event_detail", { replace: true, eventDetailId });
+    setEventMatchmaking(false);
+    setEventPvpEntry(false);
+    const targetEventId = eventId ?? eventDetailId;
+    if (gameMode === "event" && targetEventId) {
+      setEventDetailId(targetEventId);
+      navigateTo("event_detail", { replace: true, eventDetailId: targetEventId });
       return;
     }
-    navigateTo(gameMode === "bot" ? "bot_setup" : "menu", { replace: true });
-  }, [eventDetailId, gameMode, navigateTo]);
+    navigateTo(gameMode === "event" ? "events" : gameMode === "bot" ? "bot_setup" : "menu", { replace: true });
+  }, [eventDetailId, eventId, gameMode, navigateTo, setEventDetailId]);
 
   /* Interception propre du bouton Retour (navigateur / matériel Android Capacitor / in-app) :
-     - Sur ResultScreen / Revanche : revient au résultat puis quitte proprement.
+     - Sur ResultScreen / Revanche : revient au résultat puis quitte proprement (vers l'événement en mode event).
+     - Pendant l'interface d'attente PvP : quitte la file proprement vers l'événement.
      - Pendant MatchLoadingScreen : demande confirmation avant d'annuler le lancement.
      - Sur TableScreen en cours : ferme une modale ou ouvre « Quitter la partie ? ».
      - Sur LobbyScreen : demande confirmation si d'autres joueurs attendent, puis quitte la salle. */
@@ -767,11 +881,13 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
         const stayedOnResult = resultBackRef.current?.() ?? false;
         return stayedOnResult ? "stay" : "handled";
       }
+      if (eventMatchmaking) {
+        return matchmakingBackRef.current?.() ?? "stay";
+      }
       if (gameActive && matchLoading) {
         return loadingBackRef.current?.() ?? "stay";
       }
       if (gameActive || scene === "table") {
-        if (eventMatchmaking) return "stay";
         return tableBackRef.current?.() ?? "stay";
       }
       if (scene === "lobby") {
@@ -823,7 +939,7 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
       case "play": return <PlayHubScreen onBotStart={handleBotStart} />;
       case "shop": return <ShopScreen />;
       case "events": return <EventsScreen />;
-      case "event_detail": return <EventDetailScreen onStart={handleEventStart} />;
+      case "event_detail": return <EventDetailScreen onStart={handleEventStart} waitingInMatchmaking={eventMatchmaking} />;
       case "season": return <SeasonScreen />;
       case "wallet": return <WalletScreen />;
       case "minigames": return <MiniGamesScreen />;
@@ -912,8 +1028,8 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
             equippedPowers={myEquippedPowers}
             participants={[myCosmetics]}
             resuming={resumingMatch}
-            minDisplayMs={5000}
-            maxWaitMs={isRoomMode || eventMatchmaking ? 9000 : 10000}
+            minDisplayMs={eventPvpEntry ? 1800 : 5000}
+            maxWaitMs={isRoomMode || eventPvpEntry ? 8000 : 10000}
             onPreMountTable={() => setTableMounted(true)}
             onUnlockGame={() => {
               setTableMounted(true);
@@ -950,7 +1066,7 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
             onRoundRestart={() => {
               setGameResult(null);
             }}
-            onMenu={handleMenu}
+            onMenu={gameMode === "event" ? handleReturnToEvent : handleMenu}
             onNextRoundRef={nextRoundRef}
             onBackRequestRef={tableBackRef}
             paused={Boolean(gameResult)}
@@ -974,17 +1090,18 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
           />
         )}
 
-        {/* Écran de file d'attente — au-dessus de la table tant qu'un événement
-            PvP n'a pas de groupe (currentMatchId absent du run). */}
-        {gameActive && tableUnlocked && !matchLoading && eventMatchmaking && eventRunId && eventId && (
+        {/* Interface d'attente de joueurs PvP — affichée AVANT d'entrer dans la table.
+            L'entrée dans la table ne se déclenche qu'une fois le groupe complet. */}
+        {eventMatchmaking && !gameActive && eventRunId && eventId && (
           <EventMatchmakingOverlay
             key={`mm-${eventRunId}`}
             runId={eventRunId}
             eventId={eventId}
             stageTitle={eventStageLabel}
             requiredPlayers={eventRequiredPlayers}
-            onMatchStart={() => setEventMatchmaking(false)}
-            onAbort={() => setEventMatchmaking(false)}
+            onMatchStart={handleEventMatchReady}
+            onAbort={handleEventMatchmakingAbort}
+            onBackRequestRef={matchmakingBackRef}
           />
         )}
 
@@ -996,6 +1113,7 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
             mise={gameMise}
             onNext={handleNextRound}
             onMenu={handleMenu}
+            onReturnToEvent={gameMode === "event" ? handleReturnToEvent : undefined}
             canNext={gameMode !== "event" && !!profile && profile.balance >= gameMise}
             nextRequiresConsensus={gameMode === "online" || gameMode === "friends"}
             onBackRequestRef={resultBackRef}
@@ -1042,7 +1160,7 @@ export default function NjamboApp({ revealed = true }: { revealed?: boolean }) {
       <EconomyProvider>
         <SettingsProvider>
           <GameProvider>
-            <MotionProfileProvider clientOnly>
+            <MotionProfileProvider clientOnly revealed={revealed}>
               <LobbyProvider>
                 <SceneRouter revealed={revealed} />
               </LobbyProvider>

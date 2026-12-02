@@ -882,11 +882,11 @@
   pointer-events: none;
   z-index: 0;
   opacity: 0.72;
-  will-change: transform;
   contain: strict;
 }
 
 .motionFull.loopsReady:not(.pagePaused) .tableSunburst {
+  will-change: transform;
   animation: slowSpin 42s linear infinite;
 }
 

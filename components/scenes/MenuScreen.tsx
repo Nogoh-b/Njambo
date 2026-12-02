@@ -185,6 +185,7 @@ const ResourcePillButton = memo(function ResourcePillButton({
   onClick,
   progress,
   motionMode,
+  dormant = false,
 }: {
   kind: HomeResourceKind;
   asset: string;
@@ -197,8 +198,10 @@ const ResourcePillButton = memo(function ResourcePillButton({
   onClick: () => void;
   progress?: number;
   motionMode: HomeMotionMode;
+  dormant?: boolean;
 }) {
   const motionFeatures = HOME_MOTION_FEATURES[motionMode];
+  const reactionsActive = motionFeatures.reactions && !dormant;
   const previousRef = useRef<number | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [feedback, setFeedback] = useState<{ direction: "gain" | "spend"; delta: number; key: number } | null>(null);
@@ -210,6 +213,14 @@ const ResourcePillButton = memo(function ResourcePillButton({
     }
     const previous = previousRef.current;
     previousRef.current = numericValue;
+    if (!reactionsActive) {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
+      setFeedback((current) => (current ? null : current));
+      return;
+    }
     const change = getHomeResourceChange(kind, previous, numericValue, motionMode);
     if (!change) return;
     if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
@@ -218,7 +229,7 @@ const ResourcePillButton = memo(function ResourcePillButton({
       setFeedback(null);
       feedbackTimerRef.current = null;
     }, 850);
-  }, [kind, motionMode, numericValue]);
+  }, [kind, motionMode, numericValue, reactionsActive]);
 
   useEffect(() => () => {
     if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
@@ -246,7 +257,7 @@ const ResourcePillButton = memo(function ResourcePillButton({
       </span>
       <span className={styles.resourceBody}>
         <span className={styles.resourceValRow}>
-          <AnimatedResourceValue value={numericValue} fallback={value} format={formatValue} enabled={motionFeatures.reactions} />
+          <AnimatedResourceValue value={numericValue} fallback={value} format={formatValue} enabled={reactionsActive} />
           {feedback && (
             <span key={feedback.key} className={styles.resourceDelta} aria-hidden="true">
               {feedback.delta > 0 ? "+" : "−"}{formatValue(Math.abs(feedback.delta))}
@@ -554,6 +565,9 @@ export const MenuScreen = memo(function MenuScreen({
       );
       return;
     }
+    // Menu gardé monté sous une autre scène : on coupe les snapshots temps réel
+    // tout en conservant les derniers compteurs en mémoire (zéro flash au retour).
+    if (dormant) return;
     return listenSocialCounts(user.uid, (next) => {
       setSocialCounts((prev) =>
         prev.notifications === next.notifications &&
@@ -563,17 +577,18 @@ export const MenuScreen = memo(function MenuScreen({
           : next,
       );
     });
-  }, [user?.uid]);
+  }, [dormant, user?.uid]);
 
   useEffect(() => {
     if (!user?.uid) {
       setOnlineProfile((prev) => (prev === null ? prev : null));
       return;
     }
+    if (dormant) return;
     return listenPlayer(user.uid, (next) => {
       setOnlineProfile((prev) => (sameOnlineProfile(prev, next) ? prev : next));
     });
-  }, [user?.uid]);
+  }, [dormant, user?.uid]);
 
   const displayProfile = useMemo(() => ({
     name: onlineProfile?.name ?? user?.name ?? profile.name,
@@ -806,6 +821,7 @@ export const MenuScreen = memo(function MenuScreen({
             tone="teal"
             progress={economyPending || isGuest ? undefined : energyProgress}
             motionMode={motionMode}
+            dormant={dormant || !revealed}
             onClick={openWallet}
           />
           <ResourcePillButton
@@ -818,6 +834,7 @@ export const MenuScreen = memo(function MenuScreen({
             fullValue={economyPending || isGuest ? undefined : displayProfile.balance.toLocaleString("fr-FR")}
             tone="gold"
             motionMode={motionMode}
+            dormant={dormant || !revealed}
             onClick={openWallet}
           />
           <ResourcePillButton
@@ -830,6 +847,7 @@ export const MenuScreen = memo(function MenuScreen({
             fullValue={economyPending || isGuest ? undefined : displayProfile.cauris.toLocaleString("fr-FR")}
             tone="pink"
             motionMode={motionMode}
+            dormant={dormant || !revealed}
             onClick={openWallet}
           />
         </section>

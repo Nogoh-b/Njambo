@@ -10,6 +10,7 @@ import {
 } from "@/lib/firestoreClient";
 import { db } from "@/lib/firebase";
 import { callBackend } from "@/lib/backend";
+import type { Reward } from "@/domain/catalog";
 import type { MatchHistoryEntry, OnlinePlayerProfile, PlayerStats } from "@/types/game";
 
 function normalizeStats(raw: unknown): PlayerStats {
@@ -38,7 +39,10 @@ function normalizePlayer(id: string, raw: Record<string, unknown>): OnlinePlayer
 function normalizeMatch(id: string, raw: Record<string, unknown>): MatchHistoryEntry {
   return {
     id,
-    mode: raw.mode === "online" || raw.mode === "friends" || raw.mode === "bot" ? raw.mode : "bot",
+    mode:
+      raw.mode === "online" || raw.mode === "friends" || raw.mode === "bot" || raw.mode === "event"
+        ? raw.mode
+        : "bot",
     stake: typeof raw.stake === "number" ? raw.stake : 0,
     gain: typeof raw.gain === "number" ? raw.gain : 0,
     won: raw.won === true,
@@ -47,6 +51,11 @@ function normalizeMatch(id: string, raw: Record<string, unknown>): MatchHistoryE
     resultType: raw.resultType === "instant" || raw.resultType === "lastTrick" ? raw.resultType : "lastTrick",
     doubles: raw.doubles === true,
     roomId: typeof raw.roomId === "string" ? raw.roomId : undefined,
+    eventTitle: typeof raw.eventTitle === "string" && raw.eventTitle.trim() ? raw.eventTitle : undefined,
+    stageTitle: typeof raw.stageTitle === "string" && raw.stageTitle.trim() ? raw.stageTitle : undefined,
+    eventWonPrize: typeof raw.eventWonPrize === "boolean" ? raw.eventWonPrize : undefined,
+    eventGrandPrize: typeof raw.eventGrandPrize === "boolean" ? raw.eventGrandPrize : undefined,
+    eventRewards: Array.isArray(raw.eventRewards) ? (raw.eventRewards as Reward[]) : undefined,
     createdAt: typeof raw.createdAt === "number" ? raw.createdAt : 0,
   };
 }

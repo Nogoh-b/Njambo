@@ -32,7 +32,7 @@ import {
   type AdminPaymentOrdersResponse,
   type BisoPayConnectionTestResult,
 } from "./adminApi";
-import { formatDateTime } from "./adminUi";
+import { AdminModal, AdminPanel, formatDateTime } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 type TabId = "rates" | "bisopay" | "orders";
@@ -108,6 +108,7 @@ export function PaymentsAdmin() {
     symbol: "",
     xafPerUnit: 600,
   });
+  const [addCurrencyOpen, setAddCurrencyOpen] = useState(false);
 
   const [testResult, setTestResult] = useState<BisoPayConnectionTestResult | null>(null);
   const [testingEnv, setTestingEnv] = useState<PaymentEnvironment | null>(null);
@@ -214,6 +215,7 @@ export function PaymentsAdmin() {
     setPricing((prev) => ({ ...prev, currencies: [...prev.currencies, added] }));
     setPricingDirty(true);
     setNewCurrency({ code: "", label: "", symbol: "", xafPerUnit: 600 });
+    setAddCurrencyOpen(false);
     setNotice(null);
   };
 
@@ -399,10 +401,11 @@ export function PaymentsAdmin() {
       {/* ═══════════════ ONGLET 1 : ÉQUIVALENCES & DEVISES ═══════════════ */}
       {tab === "rates" && (
         <>
-          <section className={styles.panel}>
-            <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 10 }}>
-              <h2 style={{ margin: 0 }}>Étalon central du jeu (base Koris)</h2>
-              <div className={styles.row}>
+          <AdminPanel
+            title="Étalon central du jeu (base Koris)"
+            subtitle="Définis la règle de référence : les offres boutique en mode « Auto (Koris) » et le bouton de calcul rapide dérivent automatiquement le Nkap, le XAF et toutes les autres devises de cette base."
+            actions={
+              <>
                 <button
                   type="button"
                   className={`${styles.btn} ${styles.small}`}
@@ -419,21 +422,16 @@ export function PaymentsAdmin() {
                 </button>
                 <button
                   type="button"
-                  className={`${styles.btn} ${styles.primary}`}
+                  className={`${styles.btn} ${styles.small} ${styles.primary}`}
                   disabled={busy || Boolean(pricingError)}
                   onClick={() => void savePricing()}
                 >
                   {busy ? "Enregistrement…" : "Enregistrer les équivalences"}
                 </button>
-              </div>
-            </div>
-
-            <p className={styles.hint} style={{ marginTop: 0 }}>
-              Définis la règle de référence : les offres boutique en mode « Auto (Koris) » et le bouton de calcul rapide
-              dérivent automatiquement le Nkap, le XAF et toutes les autres devises de cette base.
-            </p>
-
-            <div className={styles.grid3} style={{ marginTop: 12 }}>
+              </>
+            }
+          >
+            <div className={styles.grid3}>
               <label className={styles.field}>
                 <span>Base Koris (X Koris)</span>
                 <input
@@ -486,10 +484,9 @@ export function PaymentsAdmin() {
               </div>
             </div>
             {pricingError && <p className={styles.fieldError}>{pricingError}</p>}
-          </section>
+          </AdminPanel>
 
-          <section className={styles.panel}>
-            <h2>Simulateur instantané</h2>
+          <AdminPanel title="Simulateur instantané">
             <div className={styles.row} style={{ marginBottom: 12 }}>
               <label className={styles.field} style={{ width: 200 }}>
                 <span>Tester pour combien de Koris ?</span>
@@ -528,15 +525,21 @@ export function PaymentsAdmin() {
                 </div>
               ))}
             </div>
-          </section>
+          </AdminPanel>
 
-          <section className={styles.panel}>
-            <h2>Devises mondiales &amp; règles d’arrondi</h2>
-            <p className={styles.hint} style={{ marginTop: 0 }}>
-              En Phase 1, BisoPay encaisse nativement en <strong>XAF</strong> (CEMAC) et <strong>XOF</strong> (UEMOA).
-              Les joueurs hors zone FCFA voient le prix dans leur devise locale (EUR, USD, CAD, GBP…) et règlent par
-              Carte ou PayPal BisoPay avec conversion automatique.
-            </p>
+          <AdminPanel
+            title={`Devises mondiales & règles d’arrondi (${pricing.currencies.length})`}
+            subtitle={<>En Phase 1, BisoPay encaisse nativement en <strong>XAF</strong> (CEMAC) et <strong>XOF</strong> (UEMOA). Les joueurs hors zone FCFA voient le prix dans leur devise locale (EUR, USD, CAD, GBP…) et règlent par Carte ou PayPal BisoPay avec conversion automatique.</>}
+            actions={
+              <button
+                type="button"
+                className={`${styles.btn} ${styles.small} ${styles.primary}`}
+                onClick={() => setAddCurrencyOpen(true)}
+              >
+                + Ajouter une devise
+              </button>
+            }
+          >
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
@@ -670,45 +673,59 @@ export function PaymentsAdmin() {
                 </tbody>
               </table>
             </div>
+          </AdminPanel>
 
-            <h3>Ajouter une devise</h3>
-            <div className={styles.row}>
-              <input
-                className={styles.inlineSelect}
-                style={{ width: 90 }}
-                placeholder="Code (CHF)"
-                value={newCurrency.code}
-                onChange={(e) => setNewCurrency((prev) => ({ ...prev, code: e.target.value.toUpperCase() }))}
-              />
-              <input
-                className={styles.inlineSelect}
-                style={{ width: 170, fontWeight: 500 }}
-                placeholder="Nom (Franc suisse)"
-                value={newCurrency.label}
-                onChange={(e) => setNewCurrency((prev) => ({ ...prev, label: e.target.value }))}
-              />
-              <input
-                className={styles.inlineSelect}
-                style={{ width: 90 }}
-                placeholder="Symbole"
-                value={newCurrency.symbol}
-                onChange={(e) => setNewCurrency((prev) => ({ ...prev, symbol: e.target.value }))}
-              />
-              <input
-                type="number"
-                step="0.1"
-                min="0.01"
-                className={styles.inlineSelect}
-                style={{ width: 130 }}
-                placeholder="XAF / unité"
-                value={newCurrency.xafPerUnit}
-                onChange={(e) => setNewCurrency((prev) => ({ ...prev, xafPerUnit: Number(e.target.value) || 1 }))}
-              />
-              <button type="button" className={`${styles.btn} ${styles.small}`} onClick={addCurrency}>
-                + Ajouter
-              </button>
+          <AdminModal
+            open={addCurrencyOpen}
+            onClose={() => setAddCurrencyOpen(false)}
+            size="md"
+            title="Ajouter une devise"
+            subtitle="La devise est convertie automatiquement à partir du XAF (devise pivot)."
+            footer={
+              <>
+                <button type="button" className={styles.btn} onClick={() => setAddCurrencyOpen(false)}>Annuler</button>
+                <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={addCurrency}>+ Ajouter la devise</button>
+              </>
+            }
+          >
+            <div className={styles.grid2}>
+              <label className={styles.field}>
+                <span>Code ISO (3–5 lettres)</span>
+                <input
+                  autoFocus
+                  placeholder="ex. CHF, MAD, NGN"
+                  value={newCurrency.code}
+                  onChange={(e) => setNewCurrency((prev) => ({ ...prev, code: e.target.value.toUpperCase() }))}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>Libellé</span>
+                <input
+                  placeholder="ex. Franc suisse"
+                  value={newCurrency.label}
+                  onChange={(e) => setNewCurrency((prev) => ({ ...prev, label: e.target.value }))}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>Symbole</span>
+                <input
+                  placeholder="ex. CHF, DH"
+                  value={newCurrency.symbol}
+                  onChange={(e) => setNewCurrency((prev) => ({ ...prev, symbol: e.target.value }))}
+                />
+              </label>
+              <label className={styles.field}>
+                <span>Taux : 1 unité = ? XAF</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.01"
+                  value={newCurrency.xafPerUnit}
+                  onChange={(e) => setNewCurrency((prev) => ({ ...prev, xafPerUnit: Number(e.target.value) || 1 }))}
+                />
+              </label>
             </div>
-          </section>
+          </AdminModal>
         </>
       )}
 
@@ -722,24 +739,20 @@ export function PaymentsAdmin() {
             </div>
           )}
 
-          <section className={styles.panel}>
-            <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 12 }}>
-              <div>
-                <h2 style={{ margin: 0 }}>Mode actif &amp; réglages généraux BisoPay</h2>
-                <p className={styles.hint} style={{ margin: "4px 0 0" }}>
-                  Les clés secrètes (<code>sk_test_</code>, <code>sk_live_</code> et secrets webhook) sont chiffrées en
-                  AES-256-GCM côté serveur et ne sont jamais exposées au navigateur.
-                </p>
-              </div>
+          <AdminPanel
+            title="Mode actif & réglages généraux BisoPay"
+            subtitle={<>Les clés secrètes (<code>sk_test_</code>, <code>sk_live_</code> et secrets webhook) sont chiffrées en AES-256-GCM côté serveur et ne sont jamais exposées au navigateur.</>}
+            actions={
               <button
                 type="button"
-                className={`${styles.btn} ${styles.primary}`}
+                className={`${styles.btn} ${styles.small} ${styles.primary}`}
                 disabled={busy}
                 onClick={handleSaveBisoPayClick}
               >
                 {busy ? "Enregistrement…" : "Enregistrer la configuration"}
               </button>
-            </div>
+            }
+          >
 
             <div className={styles.grid2}>
               <div className={styles.stageCard} style={{ marginTop: 0 }}>
@@ -871,13 +884,14 @@ export function PaymentsAdmin() {
                 </p>
               </div>
             </div>
-          </section>
+          </AdminPanel>
 
           <div className={styles.grid2} style={{ marginTop: 14 }}>
             {/* Bloc SANDBOX */}
-            <section className={styles.panel} style={{ marginTop: 0 }}>
-              <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 10 }}>
-                <h2 style={{ margin: 0 }}>Clés Sandbox (Test)</h2>
+            <AdminPanel
+              title="Clés Sandbox (Test)"
+              style={{ marginTop: 0 }}
+              actions={
                 <button
                   type="button"
                   className={`${styles.btn} ${styles.small}`}
@@ -886,7 +900,8 @@ export function PaymentsAdmin() {
                 >
                   {testingEnv === "sandbox" ? "Test en cours…" : "Tester Sandbox"}
                 </button>
-              </div>
+              }
+            >
 
               <div style={{ display: "grid", gap: 10 }}>
                 <label className={styles.field}>
@@ -941,12 +956,13 @@ export function PaymentsAdmin() {
                   />
                 </label>
               </div>
-            </section>
+            </AdminPanel>
 
             {/* Bloc LIVE */}
-            <section className={styles.panel} style={{ marginTop: 0 }}>
-              <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 10 }}>
-                <h2 style={{ margin: 0 }}>Clés Live (Production)</h2>
+            <AdminPanel
+              title="Clés Live (Production)"
+              style={{ marginTop: 0 }}
+              actions={
                 <button
                   type="button"
                   className={`${styles.btn} ${styles.small}`}
@@ -955,7 +971,8 @@ export function PaymentsAdmin() {
                 >
                   {testingEnv === "live" ? "Test en cours…" : "Tester Live"}
                 </button>
-              </div>
+              }
+            >
 
               <div style={{ display: "grid", gap: 10 }}>
                 <label className={styles.field}>
@@ -1010,12 +1027,11 @@ export function PaymentsAdmin() {
                   />
                 </label>
               </div>
-            </section>
+            </AdminPanel>
           </div>
 
           {testResult && (
-            <section className={styles.panel}>
-              <h2>Résultat du test de connexion ({testResult.requestedEnvironment.toUpperCase()})</h2>
+            <AdminPanel title={`Résultat du test de connexion (${testResult.requestedEnvironment.toUpperCase()})`} style={{ marginTop: 14 }}>
               {testResult.ok ? (
                 <div className={`${styles.notice} ${styles.ok}`} style={{ marginBottom: 0 }}>
                   Connexion BisoPay réussie en <strong>{testResult.latencyMs} ms</strong> · Environnement renvoyé :{" "}
@@ -1028,14 +1044,14 @@ export function PaymentsAdmin() {
                   Échec de connexion ({testResult.latencyMs} ms) : <strong>{testResult.error}</strong>
                 </div>
               )}
-            </section>
+            </AdminPanel>
           )}
 
-          <section className={styles.panel}>
-            <h2>Numéros de test BisoPay (Sandbox uniquement)</h2>
-            <p className={styles.hint} style={{ marginTop: 0 }}>
-              Les 2 derniers chiffres déterminent le scénario. Exemple pour le Cameroun (MTN MoMo / Orange Money) :
-            </p>
+          <AdminPanel
+            title="Numéros de test BisoPay (Sandbox uniquement)"
+            subtitle="Les 2 derniers chiffres déterminent le scénario. Exemple pour le Cameroun (MTN MoMo / Orange Money) :"
+            style={{ marginTop: 14 }}
+          >
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
@@ -1060,20 +1076,21 @@ export function PaymentsAdmin() {
                 </tbody>
               </table>
             </div>
-          </section>
+          </AdminPanel>
         </>
       )}
 
       {/* ═══════════════ ONGLET 3 : TRANSACTIONS ═══════════════ */}
       {tab === "orders" && (
         <>
-          <section className={styles.panel}>
-            <div className={styles.row} style={{ justifyContent: "space-between", marginBottom: 10 }}>
-              <h2 style={{ margin: 0 }}>Revenus réels (LIVE) vs Tests (SANDBOX)</h2>
+          <AdminPanel
+            title="Revenus réels (LIVE) vs Tests (SANDBOX)"
+            actions={
               <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => void loadOrders()}>
                 Actualiser
               </button>
-            </div>
+            }
+          >
             {ordersData && (
               <div className={styles.kpis}>
                 <div className={styles.kpi}>
@@ -1102,9 +1119,9 @@ export function PaymentsAdmin() {
                 </div>
               </div>
             )}
-          </section>
+          </AdminPanel>
 
-          <section className={styles.panel}>
+          <AdminPanel title={`Journal des transactions (${ordersData?.orders.length ?? 0})`}>
             <div className={styles.row} style={{ marginBottom: 12 }}>
               <div className={styles.filters} style={{ marginBottom: 0 }}>
                 {(["all", "live", "sandbox"] as const).map((env) => (
@@ -1235,7 +1252,7 @@ export function PaymentsAdmin() {
                 </table>
               </div>
             )}
-          </section>
+          </AdminPanel>
         </>
       )}
 

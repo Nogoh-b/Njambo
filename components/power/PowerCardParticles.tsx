@@ -13,6 +13,7 @@
 
 import { memo, useEffect, useRef } from "react";
 import type { PowerBorderId, PowerBorderParticlesMode } from "@/domain/powerBorders";
+import { getTopOpenModalId, subscribeOpenModalStack } from "@/lib/modalStack";
 import type { PowerCategory, PowerRarity } from "@/types/game";
 import { CATEGORY_MOTIF_PALETTE, RARITY_METAL_PALETTE } from "./PowerCardMotif";
 
@@ -701,29 +702,49 @@ export const PowerCardParticles = memo(function PowerCardParticles({
       window.addEventListener("resize", onWindowResize, { passive: true });
     }
 
+    const isOccludedByModal = (): boolean => {
+      const topModalId = getTopOpenModalId();
+      if (!topModalId) return false;
+      const hostModal = canvas.closest?.("[data-game-modal-id]") as HTMLElement | null;
+      return hostModal?.dataset.gameModalId !== topModalId;
+    };
+
+    let occluded = isOccludedByModal();
+    const syncRunnerState = () => {
+      if (visible && !occluded) {
+        if (lastW < 16 || lastH < 16) syncSize();
+        registerRunner(runner);
+      } else {
+        unregisterRunner(runner);
+      }
+    };
+
     let observer: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== "undefined") {
       observer = new IntersectionObserver(
         (entries) => {
           visible = entries.some((entry) => entry.isIntersecting);
-          if (visible) {
-            if (lastW < 16 || lastH < 16) syncSize();
-            registerRunner(runner);
-          } else {
-            unregisterRunner(runner);
-          }
+          syncRunnerState();
         },
         { rootMargin: "40px" },
       );
       observer.observe(canvas);
     }
 
-    registerRunner(runner);
+    const unsubscribeModal = subscribeOpenModalStack(() => {
+      const nextOccluded = isOccludedByModal();
+      if (nextOccluded === occluded) return;
+      occluded = nextOccluded;
+      syncRunnerState();
+    });
+
+    syncRunnerState();
 
     return () => {
       resizeObserver?.disconnect();
       window.removeEventListener("resize", onWindowResize);
       observer?.disconnect();
+      unsubscribeModal();
       unregisterRunner(runner);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     };

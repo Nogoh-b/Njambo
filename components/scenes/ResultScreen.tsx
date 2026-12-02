@@ -13,6 +13,7 @@ import { useLobby } from "@/contexts/LobbyContext";
 import { useOptionalEconomy } from "@/contexts/EconomyContext";
 
 import { NKAP } from "@/data/mock";
+import { rewardVisual } from "@/lib/eventRewards";
 import { getNextRoundPresentation, getResultReasonLabels } from "@/lib/gamePresentation";
 import { useGsapTimeline, useMotionProfile } from "@/lib/motion";
 import { resolveRankProgress } from "@/lib/playerRank";
@@ -34,6 +35,8 @@ export interface ResultScreenProps {
   mise: number;
   onNext: () => void;
   onMenu: () => void;
+  /** En mode événement : retour direct vers la fiche de l'événement (parcours). */
+  onReturnToEvent?: () => void;
   canNext: boolean;
   nextRequiresConsensus?: boolean;
   onBackRequestRef?: { current: (() => boolean) | null };
@@ -75,7 +78,14 @@ function bare(value: number): string {
   return Math.max(0, Math.round(value)).toLocaleString("fr-FR");
 }
 
-function getHeroTitle(result: Result): string {
+function getHeroTitle(result: Result, gameMode?: GameMode): string {
+  const ev = result.eventOutcome;
+  if (gameMode === "event" && ev) {
+    if (ev.kind === "completed") return ev.perfect ? "Parcours Parfait !" : "Grand Prix Remporté !";
+    if (ev.kind === "advance") return "Table Remportée !";
+    if (ev.kind === "eliminated") return "Éliminé du Parcours";
+    return "Table Perdue";
+  }
   const win = result.winner;
   if (result.series && result.series.total > 1) {
     return win.isYou ? "Série Remportée !" : `${win.name} prend la série`;
@@ -88,6 +98,20 @@ function getHeroTitle(result: Result): string {
 }
 
 function getHeroSubtitle(result: Result, gameMode: GameMode | undefined): string {
+  const ev = result.eventOutcome;
+  if (gameMode === "event" && ev) {
+    const livesLeft = Math.max(0, ev.allowedLosses - ev.losses);
+    if (ev.kind === "completed") {
+      return `${ev.eventTitle} · ${ev.totalStages}/${ev.totalStages} tables — Grand Prix remporté !`;
+    }
+    if (ev.kind === "advance") {
+      return `${ev.stageTitle} (${ev.stageOrder}/${ev.totalStages}) validée · Prix remporté !`;
+    }
+    if (ev.kind === "eliminated") {
+      return `${ev.stageTitle} (${ev.stageOrder}/${ev.totalStages}) · Plus aucune vie — Prix non remporté`;
+    }
+    return `${ev.stageTitle} (${ev.stageOrder}/${ev.totalStages}) · −1 vie (${livesLeft}/${ev.allowedLosses} restante${livesLeft > 1 ? "s" : ""}) — Aucun prix`;
+  }
   const win = result.winner;
   if (result.series && result.series.total > 1) {
     return win.isYou
@@ -112,7 +136,7 @@ function getHeroSubtitle(result: Result, gameMode: GameMode | undefined): string
       : `${win.name} pose le 3 au dernier tour · Pénalité ×2`;
   }
   if (gameMode === "event") {
-    return win.isYou ? "Étape d'événement validée" : "Manche d'événement terminée";
+    return win.isYou ? "Étape d'événement validée · Prix remporté !" : "Manche perdue · Aucun prix remporté";
   }
   return win.isYou ? "Dernier pli dominé à la table" : `${win.name} prend le dernier pli`;
 }
@@ -219,6 +243,7 @@ export function ResultScreen({
   mise,
   onNext,
   onMenu,
+  onReturnToEvent,
   canNext,
   nextRequiresConsensus = false,
   onBackRequestRef,
@@ -278,11 +303,15 @@ export function ResultScreen({
         setShowRematchScreen(false);
         return true;
       }
-      onMenu();
+      if (gameMode === "event" && onReturnToEvent) {
+        onReturnToEvent();
+      } else {
+        onMenu();
+      }
       return false;
     };
     return () => { onBackRequestRef.current = null; };
-  }, [onBackRequestRef, onMenu, showRematchScreen]);
+  }, [gameMode, onBackRequestRef, onMenu, onReturnToEvent, showRematchScreen]);
 
   useEffect(() => {
     if (!user?.uid) return undefined;
@@ -355,8 +384,24 @@ export function ResultScreen({
   const myBalanceAfter = myPlayer?.balance ?? 0;
   const myBalanceBefore = Math.max(0, myBalanceAfter - myNetDelta);
 
+  const eventOutcome = gameMode === "event" ? result.eventOutcome ?? null : null;
+  const isEventMode = gameMode === "event";
+  const eventLivesLeft = eventOutcome ? Math.max(0, eventOutcome.allowedLosses - eventOutcome.losses) : 0;
+  const eventClearedCount = eventOutcome
+    ? (eventOutcome.kind === "completed"
+      ? eventOutcome.totalStages
+      : eventOutcome.kind === "advance"
+        ? eventOutcome.stageIndex + 1
+        : eventOutcome.stageIndex)
+    : 0;
+  const eventProgressPct = eventOutcome && eventOutcome.totalStages > 0
+    ? Math.min(100, Math.round((eventClearedCount / eventOutcome.totalStages) * 100))
+    : 0;
+
   const hasCrowns = Boolean(effectiveSettlement.some((entry) => entry.crownsBefore !== undefined));
-  const modeLabel = getModeLabel(gameMode, hasCrowns);
+  const modeLabel = isEventMode && eventOutcome
+    ? `${eventOutcome.eventTitle} · Table ${eventOutcome.stageOrder}/${eventOutcome.totalStages}`
+    : getModeLabel(gameMode, hasCrowns);
 
   /* Progression de rang (couronnes de la manche en classé, ou rang courant du profil en fallback). */
   const myCrownsBefore = mySettlement?.crownsBefore ?? economyCtx?.rank.crowns ?? 1_000;
@@ -365,6 +410,7 @@ export function ResultScreen({
   const rankBefore = useMemo(() => resolveRankProgress(myCrownsBefore), [myCrownsBefore]);
   const rankAfter = useMemo(() => resolveRankProgress(myCrownsAfter), [myCrownsAfter]);
   const isSeriesMatch = Boolean(result.series && result.series.total > 1);
+  const showEventProgressTile = Boolean(isEventMode && eventOutcome && !hasCrowns && !isSeriesMatch);
 
   /* Encart pouvoir / bonus sous le séparateur de la tuile Trésor Nkap. */
   const treasureCallout = useMemo(() => {
@@ -396,7 +442,7 @@ export function ResultScreen({
     return null;
   }, [mySettlement?.doubleBlocked, mySettlement?.doublePenalty, result.doubles, result.refund, result.type, win.isYou]);
 
-  const heroTitle = getHeroTitle(result);
+  const heroTitle = getHeroTitle(result, gameMode);
   const heroSubtitle = getHeroSubtitle(result, gameMode);
   const ruleExplanation = getRuleExplanation(result);
 
@@ -605,7 +651,7 @@ export function ResultScreen({
     }
 
     /* Jauge circulaire SVG de Rang animée (Blason Chef exact) */
-    if (rankRingRef.current && !isSeriesMatch) {
+    if (rankRingRef.current && !isSeriesMatch && !showEventProgressTile) {
       const ring = rankRingRef.current;
       const startPct = hasCrowns ? rankBefore.progressPct : Math.max(8, rankAfter.progressPct - 14);
       const endPct = rankAfter.progressPct;
@@ -737,6 +783,7 @@ export function ResultScreen({
     rankBefore.progressPct,
     rankAfter.progressPct,
     isSeriesMatch,
+    showEventProgressTile,
     coinBudget,
     potTotal,
     seats,
@@ -780,8 +827,10 @@ export function ResultScreen({
   };
 
   const finalRingOffset = RING_CIRCUMFERENCE * (1 - rankAfter.progressPct / 100);
+  const eventRingOffset = RING_CIRCUMFERENCE * (1 - eventProgressPct / 100);
   const seriesScores = result.series?.scores ?? [];
-  const showFriendlyBanner = potTotal <= 0 && myNetDelta === 0;
+  const showFriendlyBanner = !isEventMode && potTotal <= 0 && myNetDelta === 0;
+  const handleReturnEvent = onReturnToEvent ?? onMenu;
 
   const main = (
     <div className={styles.blasonRoot}>
@@ -829,69 +878,159 @@ export function ResultScreen({
         </p>
       </header>
 
-      {/* ── Acte 2 : Grille Bento Vivante (Trésor Nkap · Coup Décisif · Rang Radial) ── */}
+      {/* ── Acte 2 : Grille Bento Vivante (Trésor / Prix Événement · Coup Décisif · Rang / Parcours) ── */}
       <div className={styles.bento}>
-        {/* Tuile 1 : Trésor Nkap */}
+        {/* Tuile 1 : Prix Événement OU Trésor Nkap */}
         <div
           ref={treasureTileRef}
           className={`${styles.tile} ${styles.tileTreasure}${win.isYou ? ` ${styles.tileTreasureWin}` : ` ${styles.tileTreasureLoss}`}`}
         >
-          <div className={styles.treasureRow}>
-            <div className={styles.treasureLeft}>
-              <span className={styles.tileKicker}>
-                {showFriendlyBanner ? "Partie amicale" : "Trésor Nkap"}
-              </span>
-              <div className={styles.treasureValueRow}>
-                {showFriendlyBanner ? (
-                  <span className={styles.friendlyBadge}>
-                    <CrownGlyph size={16} />
-                    <span>{win.isYou ? "Ngata · Victoire" : "Ngata · Honneur"}</span>
+          {isEventMode ? (
+            <div className={styles.eventPrizeBox} aria-live="polite">
+              <div className={styles.eventPrizeHeader}>
+                <span className={styles.tileKicker}>
+                  {eventOutcome ? `Prix · ${eventOutcome.stageTitle}` : "Prix de l'événement"}
+                </span>
+                <span
+                  className={`${styles.prizeVerdictPill} ${
+                    win.isYou
+                      ? eventOutcome?.grandPrizeWon
+                        ? styles.verdictGrandPrize
+                        : styles.verdictWon
+                      : styles.verdictLost
+                  }`}
+                >
+                  {win.isYou
+                    ? eventOutcome?.grandPrizeWon
+                      ? "🏆 Grand Prix remporté"
+                      : "✓ Prix remporté"
+                    : eventOutcome?.kind === "eliminated"
+                      ? "✕ Éliminé · Non remporté"
+                      : "✕ Prix non remporté"}
+                </span>
+              </div>
+
+              {win.isYou ? (
+                <>
+                  {eventOutcome && eventOutcome.rewards.length > 0 ? (
+                    <ul className={styles.eventRewardsList} aria-label="Récompenses remportées">
+                      {eventOutcome.rewards.map((reward, idx) => {
+                        const vis = rewardVisual(reward);
+                        return (
+                          <li key={`${reward.type}-${idx}`} className={styles.eventRewardChip}>
+                            <GameImage
+                              src={vis.src}
+                              unoptimized={vis.src.startsWith("http")}
+                              alt=""
+                              width={22}
+                              height={22}
+                              draggable={false}
+                            />
+                            <strong>+ {vis.label}</strong>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className={styles.eventPrizeNote}>
+                      {potTotal > 0
+                        ? `Table validée · + ${NKAP(potTotal)} remportés`
+                        : "Table validée · Récompense déjà obtenue ou sans lot"}
+                    </p>
+                  )}
+
+                  {eventOutcome && ((eventOutcome.pointsGained ?? 0) > 0 || (eventOutcome.seasonPoints ?? 0) > 0 || eventOutcome.perfect) && (
+                    <div className={styles.eventBonusMeta}>
+                      {eventOutcome.perfect && <span className={styles.eventBonusTag}>★ Parcours parfait</span>}
+                      {(eventOutcome.pointsGained ?? 0) > 0 && (
+                        <span className={styles.eventBonusTag}>+{eventOutcome.pointsGained} pts classement</span>
+                      )}
+                      {(eventOutcome.seasonPoints ?? 0) > 0 && (
+                        <span className={styles.eventBonusTag}>+{eventOutcome.seasonPoints} pts saison</span>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className={styles.eventLossSummary}>
+                  <p className={styles.eventLossText}>
+                    {eventOutcome?.kind === "eliminated"
+                      ? `Aucun prix gagné · Plus aucune vie restante sur ce parcours.`
+                      : eventOutcome
+                        ? `Aucun prix gagné sur cette manche · Il te reste ${eventLivesLeft}/${eventOutcome.allowedLosses} vie${eventLivesLeft > 1 ? "s" : ""}.`
+                        : "Aucun prix gagné sur cette manche."}
+                  </p>
+                  {eventOutcome && eventOutcome.stageRewards.length > 0 && (
+                    <div className={styles.eventMissedRow} aria-label="Prix non remporté">
+                      <span className={styles.eventMissedLabel}>Prix en jeu manqué :</span>
+                      <span className={styles.eventMissedItems}>
+                        {eventOutcome.stageRewards.map((reward) => rewardVisual(reward).label).join(" + ")}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className={styles.treasureRow}>
+                <div className={styles.treasureLeft}>
+                  <span className={styles.tileKicker}>
+                    {showFriendlyBanner ? "Partie amicale" : "Trésor Nkap"}
                   </span>
-                ) : (
-                  <>
-                    <GameImage
-                      src={NKAP_COIN_SRC}
-                      alt=""
-                      width={26}
-                      height={26}
-                      className={styles.treasureCoin}
-                      draggable={false}
-                    />
-                    <span
-                      ref={netDeltaRef}
-                      className={`${styles.treasureValue}${myNetDelta >= 0 ? ` ${styles.valPositive}` : ` ${styles.valNegative}`}`}
-                    >
-                      {signedCompact(myNetDelta)}
-                    </span>
-                  </>
+                  <div className={styles.treasureValueRow}>
+                    {showFriendlyBanner ? (
+                      <span className={styles.friendlyBadge}>
+                        <CrownGlyph size={16} />
+                        <span>{win.isYou ? "Ngata · Victoire" : "Ngata · Honneur"}</span>
+                      </span>
+                    ) : (
+                      <>
+                        <GameImage
+                          src={NKAP_COIN_SRC}
+                          alt=""
+                          width={26}
+                          height={26}
+                          className={styles.treasureCoin}
+                          draggable={false}
+                        />
+                        <span
+                          ref={netDeltaRef}
+                          className={`${styles.treasureValue}${myNetDelta >= 0 ? ` ${styles.valPositive}` : ` ${styles.valNegative}`}`}
+                        >
+                          {signedCompact(myNetDelta)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {!showFriendlyBanner && (
+                  <div className={styles.treasureRight}>
+                    {myBalanceAfter > 0 && (
+                      <>
+                        <span className={styles.balanceLabel}>Solde total</span>
+                        <strong ref={balanceRef} className={styles.balanceValue}>
+                          {bare(myBalanceAfter)}
+                        </strong>
+                      </>
+                    )}
+                    {potTotal > 0 && (
+                      <span className={styles.potMeta}>Pot {bare(potTotal)}</span>
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
 
-            {!showFriendlyBanner && (
-              <div className={styles.treasureRight}>
-                {myBalanceAfter > 0 && (
-                  <>
-                    <span className={styles.balanceLabel}>Solde total</span>
-                    <strong ref={balanceRef} className={styles.balanceValue}>
-                      {bare(myBalanceAfter)}
-                    </strong>
-                  </>
-                )}
-                {potTotal > 0 && (
-                  <span className={styles.potMeta}>Pot {bare(potTotal)}</span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {treasureCallout && (
-            <div className={`${styles.callout}${win.isYou ? ` ${styles.calloutWin}` : ` ${styles.calloutLoss}`}`}>
-              <span aria-hidden="true">✦</span>
-              <span>
-                <strong>{treasureCallout.title}</strong> · {treasureCallout.detail}
-              </span>
-            </div>
+              {treasureCallout && (
+                <div className={`${styles.callout}${win.isYou ? ` ${styles.calloutWin}` : ` ${styles.calloutLoss}`}`}>
+                  <span aria-hidden="true">✦</span>
+                  <span>
+                    <strong>{treasureCallout.title}</strong> · {treasureCallout.detail}
+                  </span>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -954,7 +1093,7 @@ export function ResultScreen({
           </div>
         </button>
 
-        {/* Tuile 3 : Jauge Radiale de Rang (couronne + % au centre, exact Blason Chef) */}
+        {/* Tuile 3 : Parcours d'événement (si hors classé) OU Jauge Radiale de Rang */}
         <div ref={rankTileRef} className={`${styles.tile} ${styles.tileRank}`}>
           {isSeriesMatch && result.series ? (
             <>
@@ -968,6 +1107,62 @@ export function ResultScreen({
                 ))}
               </div>
               <span className={styles.rankLabel}>Score final</span>
+            </>
+          ) : showEventProgressTile && eventOutcome ? (
+            <>
+              <div className={styles.rankTop}>
+                <span className={styles.tileKicker}>Parcours</span>
+                <span className={styles.eventLivesInline} aria-label={`${eventLivesLeft} vies sur ${eventOutcome.allowedLosses}`}>
+                  {Array.from({ length: eventOutcome.allowedLosses }, (_, idx) => (
+                    <span
+                      key={idx}
+                      className={idx < eventLivesLeft ? styles.evGemOn : styles.evGemOff}
+                      aria-hidden="true"
+                    >
+                      ♦
+                    </span>
+                  ))}
+                </span>
+              </div>
+
+              <div className={styles.ringWrap} aria-label={`Progression ${eventClearedCount} sur ${eventOutcome.totalStages} tables`}>
+                <svg className={styles.ringSvg} width="66" height="66" viewBox="0 0 66 66" aria-hidden="true">
+                  <circle className={styles.ringBg} cx="33" cy="33" r={RING_RADIUS} />
+                  <circle
+                    className={`${styles.ringProgress}${win.isYou ? ` ${styles.ringWin}` : ` ${styles.ringLoss}`}`}
+                    cx="33"
+                    cy="33"
+                    r={RING_RADIUS}
+                    strokeDasharray={RING_CIRCUMFERENCE.toFixed(1)}
+                    strokeDashoffset={eventRingOffset.toFixed(1)}
+                  />
+                </svg>
+                <div className={styles.ringCenter}>
+                  <CrownGlyph size={18} color={win.isYou ? "#ffd86b" : "#9ad4cc"} />
+                  <span className={styles.ringPct}>
+                    {eventClearedCount}/{eventOutcome.totalStages}
+                  </span>
+                </div>
+              </div>
+
+              <div className={styles.rankFoot}>
+                <strong className={styles.rankLabel}>
+                  {eventOutcome.kind === "completed"
+                    ? "Grand Prix !"
+                    : eventOutcome.kind === "advance"
+                      ? `Table ${eventOutcome.stageOrder + 1} débloquée`
+                      : eventOutcome.kind === "eliminated"
+                        ? "Éliminé"
+                        : `${eventLivesLeft} vie${eventLivesLeft > 1 ? "s" : ""} restante${eventLivesLeft > 1 ? "s" : ""}`}
+                </strong>
+                <span className={styles.rankNext}>
+                  {eventOutcome.kind === "completed"
+                    ? "Parcours accompli"
+                    : eventOutcome.kind === "eliminated"
+                      ? "Parcours terminé"
+                      : eventOutcome.eventTitle}
+                </span>
+              </div>
             </>
           ) : (
             <>
@@ -1073,9 +1268,11 @@ export function ResultScreen({
                       {signedCompact(displayDelta)}
                     </span>
                   ) : seat.isWinner ? (
-                    <span className={`${styles.seatDelta} ${styles.seatDeltaUp}`}>Ngata</span>
+                    <span className={`${styles.seatDelta} ${styles.seatDeltaUp}`}>
+                      {isEventMode ? "Gagné" : "Ngata"}
+                    </span>
                   ) : (
-                    <span className={styles.seatDeltaMuted}>—</span>
+                    <span className={styles.seatDeltaMuted}>{isEventMode ? "Perdu" : "—"}</span>
                   )}
                 </div>
               );
@@ -1127,11 +1324,28 @@ export function ResultScreen({
               type="button"
               data-nj-skin="none"
               className={`${styles.ctaPrimary}${win.isYou ? ` ${styles.ctaPrimaryWin}` : ` ${styles.ctaPrimaryRevive}`}`}
-              onClick={onMenu}
-              aria-label="Retour au parcours de l'événement"
+              onClick={handleReturnEvent}
+              aria-label="Revenir dans l'événement"
             >
               <span className={styles.ctaGlyph} aria-hidden="true">→</span>
-              <span>{win.isYou ? "Voir ma progression" : "Retour au parcours"}</span>
+              <span>
+                {eventOutcome?.kind === "completed"
+                  ? "Retour à l'événement · Grand Prix"
+                  : win.isYou
+                    ? "Retour à l'événement"
+                    : "Revenir à l'événement"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-nj-skin="none"
+              className={styles.ctaSecondary}
+              onClick={onMenu}
+              aria-label="Quitter la table et revenir au menu"
+            >
+              <span className={styles.ctaGlyph} aria-hidden="true">⌂</span>
+              <span>Menu</span>
             </button>
           </ResultActions>
         ) : (

@@ -12,6 +12,8 @@ export interface EventCountdownProps {
   className?: string;
   /** Diffère le démarrage des boucles décoratives (reflet, halo, pulse) après l'entrée de l'écran. */
   loopsReady?: boolean;
+  /** Met en pause l'abonnement 1 Hz et les animations quand l'écran est recouvert par un overlay. */
+  paused?: boolean;
   /** Déclenché une fois quand l'horloge franchit startsAt ou endsAt. */
   onBoundaryReached?: () => void;
 }
@@ -106,10 +108,11 @@ export const EventCountdown = memo(function EventCountdown({
   variant = "card",
   className,
   loopsReady = true,
+  paused = false,
   onBoundaryReached,
 }: EventCountdownProps) {
   const motionProfile = useMotionProfile();
-  const pageActive = usePageActive();
+  const pageActive = usePageActive() && !paused;
   const [staticMountNow] = useState<number>(() => Date.now());
   const initiallyEnded = endsAt <= staticMountNow;
   const subscribed = !initiallyEnded && pageActive;

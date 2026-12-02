@@ -26,7 +26,7 @@ import {
 import { lastCardDoubles, nextTrickSeat } from "../../engine/rules";
 import { applyTrickPowerRewards, consumeNextCardModifiers } from "../../engine/power/rewards";
 import { buildEngineGameState, loadEngineState, persistEngineState, redactActivationForBroadcast } from "./powerCommands";
-import type { Card as EngineCard, PowerCardActivation, PowerCardId, TurnDirection } from "../../types/game";
+import type { Card as EngineCard, MatchEventOutcome, PowerCardActivation, PowerCardId, TurnDirection } from "../../types/game";
 
 type MatchMode = "bot" | "online" | "friends" | "event";
 type Suit = "♥" | "♦" | "♣" | "♠";
@@ -164,6 +164,8 @@ function matchCost(mode: MatchMode) {
 const PLAY_ANIM_MS = GAME_CONFIG.anim.replayBotThinkMax + GAME_CONFIG.anim.dropFlight + GAME_CONFIG.anim.landSettle + GAME_CONFIG.anim.botAfterPlay;
 const TRICK_PAUSE_MS = GAME_CONFIG.anim.trickPause;
 const SERVER_DELIVERY_MARGIN_MS = 2_000;
+/** Temps d'ouverture de table en événement PvP (confirmation « Table complète ! » + ouverture des portes). */
+const PVP_EVENT_ENTRY_BUDGET_MS = 5_000;
 /** Miroir de la fenêtre "dealing" client (AuthoritativeGameSync.beginDealingWindow), au rythme de la donne de la partie. */
 function dealBudgetMs(playerCount: number, rules?: Pick<MatchTableRules, "dealShuffleMs" | "dealRotateMs" | "dealPerCardMs" | "dealFlightMs"> | null) {
   const timing = dealTimingOf(rules, {
@@ -277,6 +279,15 @@ export async function startMatchHandler(request: CallableRequest<unknown>) {
     let eventRunIds: Record<string, string> = {};
     let eventStake = 0;
     let eventRanked = false;
+    let eventIsPvp = false;
+    let completeEventMatchmaking: {
+      stageIndex: number;
+      playersFound: number;
+      playersRequired: number;
+      players: Array<{ uid: string; name: string; emoji: string }>;
+      complete: true;
+      updatedAt: number;
+    } | null = null;
     /* Règles de la table d'événement (phase 4) : modificateurs, boss, IA. */
     let tableRules: StageMatchRules | null = null;
     let eventQueueRef: DocumentReference | null = null;
@@ -325,6 +336,7 @@ export async function startMatchHandler(request: CallableRequest<unknown>) {
         eventRunSnaps = [ownRunSnap];
         eventRunIds = { [uid]: eventRunId };
       } else {
+        eventIsPvp = true;
         const requiredPlayers = Math.max(2, Math.min(4, Number(stage.playerCount ?? 4)));
         eventQueueRef = db.doc(`event_matchmaking/${version.eventId}_v${version.revision}_s${stageIndex}`);
         const queueSnap = await transaction.get(eventQueueRef);
@@ -343,8 +355,25 @@ export async function startMatchHandler(request: CallableRequest<unknown>) {
         });
         const entries = [...validQueued, { uid, runId: eventRunId, joinedAt: now }];
         if (entries.length < requiredPlayers) {
+          const waitingPlayerSnaps = await Promise.all(entries.map((entry) => transaction.get(db.doc(`players/${entry.uid}`))));
+          const waitingPlayers = entries.map((entry, index) => ({
+            uid: entry.uid,
+            name: String(waitingPlayerSnaps[index]?.get("name") ?? "Joueur"),
+            emoji: String(waitingPlayerSnaps[index]?.get("emoji") ?? "🎴"),
+          }));
+          const matchmakingState = {
+            stageIndex,
+            playersFound: entries.length,
+            playersRequired: requiredPlayers,
+            players: waitingPlayers,
+            complete: false,
+            updatedAt: now,
+          };
           transaction.set(eventQueueRef, { eventId: version.eventId, revision: version.revision, stageIndex, entries, updatedAt: now }, { merge: false });
-          return { waiting: true, status: "matchmaking", runId: eventRunId, playersFound: entries.length, playersRequired: requiredPlayers };
+          entries.forEach((entry) => {
+            transaction.update(db.doc(`event_runs/${entry.runId}`), { matchmaking: matchmakingState, updatedAt: now });
+          });
+          return { waiting: true, status: "matchmaking", runId: eventRunId, playersFound: entries.length, playersRequired: requiredPlayers, players: waitingPlayers };
         }
         const group = entries.slice(0, requiredPlayers);
         eventQueueEntries = entries.slice(requiredPlayers);
@@ -359,6 +388,14 @@ export async function startMatchHandler(request: CallableRequest<unknown>) {
           bot: false,
           crowns: Number(playerSnaps[index].get("crowns") ?? 1_000),
         }));
+        completeEventMatchmaking = {
+          stageIndex,
+          playersFound: requiredPlayers,
+          playersRequired: requiredPlayers,
+          players: participants.map((participant) => ({ uid: participant.uid, name: participant.name, emoji: participant.emoji })),
+          complete: true,
+          updatedAt: now,
+        };
         eventRunIds = Object.fromEntries(group.map((entry) => [entry.uid, entry.runId]));
         const runAttempts = group.map((entry, index) => `${entry.runId}:${Number(eventRunSnaps[index].get("matchesPlayed") ?? 0)}`).sort();
         const groupId = stableId("event-group", version.eventId, String(version.revision), String(stageIndex), ...runAttempts).slice(0, 40);
@@ -486,7 +523,7 @@ export async function startMatchHandler(request: CallableRequest<unknown>) {
       leaderIndex: 0, turnIndex: 0, trickNumber: 0, trickPlays: [], deposits: {},
       handCounts: Object.fromEntries(participants.map((participant) => [participant.uid, 5])),
       equippedPowerCounts,
-      turnId, turnStartedAt: now, actionDeadlineAt: turnDeadline({ unlimitedTurns }, now + SERVER_DELIVERY_MARGIN_MS + dealBudgetMs(participants.length, gameplay) + turnSeconds * 1_000),
+      turnId, turnStartedAt: now, actionDeadlineAt: turnDeadline({ unlimitedTurns }, now + SERVER_DELIVERY_MARGIN_MS + (eventIsPvp ? PVP_EVENT_ENTRY_BUDGET_MS : 0) + dealBudgetMs(participants.length, gameplay) + turnSeconds * 1_000),
       rules: {
         powersDisabled, turnSeconds, matchCount, maxEquippedPowers: gameplay.maxEquippedPowers,
         dealShuffleMs: gameplay.dealShuffleMs, dealRotateMs: gameplay.dealRotateMs,
@@ -526,7 +563,9 @@ export async function startMatchHandler(request: CallableRequest<unknown>) {
     eventRunRefs.forEach((ref, index) => transaction.update(ref, {
       status: "active", firstMatchId: eventRunSnaps[index].get("firstMatchId") ?? matchId,
       ticketStatus: eventRunSnaps[index].get("ticketStatus") === "reserved" ? "consumed" : eventRunSnaps[index].get("ticketStatus"),
-      currentMatchId: matchId, matchesPlayed: Number(eventRunSnaps[index].get("matchesPlayed") ?? 0) + 1, updatedAt: now,
+      currentMatchId: matchId, matchesPlayed: Number(eventRunSnaps[index].get("matchesPlayed") ?? 0) + 1,
+      ...(completeEventMatchmaking ? { matchmaking: completeEventMatchmaking } : { matchmaking: null }),
+      updatedAt: now,
     }));
     return publicState(matchId, match, hands.get(uid) ?? [], equippedByUid.get(uid) ?? []);
   });
@@ -942,11 +981,6 @@ export async function performGameAction(
           },
           updatedAt: now,
         }, { merge: true });
-        transaction.create(db.doc(`users/${participant.uid}/matches/${matchId}`), {
-          id: matchId, mode: match.mode, stake: Number(match.stakeNkap ?? 0), gain,
-          won, winnerName: participants[finalWinnerIndex].name, playersCount: participants.length,
-          resultType: "lastTrick", doubles: doubled, roomId: match.roomId ?? null, createdAt: now,
-        });
       });
     }
 
@@ -1091,6 +1125,7 @@ export async function performGameAction(
       return { seasonPointsEarned: Number(eventRunSnaps[index].get("seasonPointsEarned") ?? 0) + gained, lastSeasonPoints: gained };
     };
 
+    const eventOutcomesByUid: Record<string, MatchEventOutcome> = {};
     if (finished && eventRunSnaps.length > 0) {
       const winnerUid = participants[finalWinnerIndex].uid;
       realParticipants.forEach((participant, index) => {
@@ -1099,30 +1134,75 @@ export async function performGameAction(
         const eventInventoryRef = eventInventoryRefs[index];
         const eventInventorySnap = eventInventorySnaps[index];
         if (!eventRunSnap?.exists || !eventRunRef || !eventInventoryRef || !eventInventorySnap) return;
-        const version = eventRunSnap.get("versionSnapshot") as {
-          mode: "pve" | "pvp";
-          allowedLosses: number;
-          stages: Array<{ id: string; reward: Reward[]; rewardRepeatable: boolean }>;
-          finalReward: Reward[];
-        };
+        const version = normalizeEventVersion(eventRunSnap.get("versionSnapshot"));
         const stageIndex = Number(eventRunSnap.get("stageIndex") ?? 0);
+        const stage = version.stages[stageIndex];
+        const totalStages = version.stages.length;
+        const allowedLosses = Number(version.allowedLosses ?? 3);
         const losses = Number(eventRunSnap.get("losses") ?? 0);
+        const runId = runIdsByUid[participant.uid] ?? eventRunSnap.id;
+        const eventId = version.eventId || String(eventRunSnap.get("eventId") ?? "");
+        const stageOrder = stage?.order ?? stageIndex + 1;
+        const stageTitle = stage?.title ?? `Table ${stageOrder}`;
+        const stageRewards = [...(stage?.reward ?? [])];
+
+        // Un joueur PvP ayant déjà abandonné plus tôt dans ce match a déjà reçu sa défaite : ne pas le pénaliser deux fois.
+        const alreadySettledOnAbandon = eliminated.has(participant.uid) && eventRunSnap.get("currentMatchId") !== matchId;
+        if (alreadySettledOnAbandon) {
+          eventOutcomesByUid[participant.uid] = {
+            eventId,
+            eventTitle: version.title,
+            runId,
+            mode: version.mode,
+            won: false,
+            kind: String(eventRunSnap.get("status")) === "eliminated" ? "eliminated" : "life_lost",
+            stageIndex,
+            stageOrder,
+            stageTitle,
+            totalStages,
+            losses,
+            allowedLosses,
+            rewards: [],
+            stageRewards,
+            grandPrizeWon: false,
+          };
+          return;
+        }
+
         if (participant.uid !== winnerUid) {
-          const progress = resolveEventProgress({ mode: version.mode, won: false, stageIndex, stageCount: version.stages.length, losses, allowedLosses: Number(version.allowedLosses ?? 3) });
+          const progress = resolveEventProgress({ mode: version.mode, won: false, stageIndex, stageCount: totalStages, losses, allowedLosses });
           transaction.update(eventRunRef, {
             losses: progress.losses,
             status: progress.status,
             currentMatchId: null,
+            matchmaking: null,
             // Début de la fenêtre « sauver une vie » (phase 4).
             ...(progress.status === "eliminated" ? { eliminatedAt: now } : {}),
             updatedAt: now,
           });
+          eventOutcomesByUid[participant.uid] = {
+            eventId,
+            eventTitle: version.title,
+            runId,
+            mode: version.mode,
+            won: false,
+            kind: progress.status === "eliminated" ? "eliminated" : "life_lost",
+            stageIndex,
+            stageOrder,
+            stageTitle,
+            totalStages,
+            losses: progress.losses,
+            allowedLosses,
+            rewards: [],
+            stageRewards,
+            grandPrizeWon: false,
+          };
           return;
         }
 
-        const stage = version.stages[stageIndex];
-        const isFinal = stageIndex >= version.stages.length - 1;
-        const progress = resolveEventProgress({ mode: version.mode, won: true, stageIndex, stageCount: version.stages.length, losses, allowedLosses: Number(version.allowedLosses ?? 3) });
+        if (!stage) return;
+        const isFinal = stageIndex >= totalStages - 1;
+        const progress = resolveEventProgress({ mode: version.mode, won: true, stageIndex, stageCount: totalStages, losses, allowedLosses });
         const claimed = [...(eventRunSnap.get("claimedRewardKeys") ?? [])] as string[];
         const stageKey = `stage:${stage.id}`;
         const rewards = (!stage.rewardRepeatable && claimed.includes(stageKey)) ? [] : [...stage.reward];
@@ -1131,7 +1211,7 @@ export async function performGameAction(
         /* Parcours parfait (phase 4) : aucune vie perdue ni rachetée. */
         const perfect = isFinal && isPerfectRun({ losses, revivesUsed: Number(eventRunSnap.get("revivesUsed") ?? 0) });
         if (perfect && !claimed.includes("perfect")) {
-          rewards.push(...normalizeEventVersion(eventRunSnap.get("versionSnapshot")).perfectRun.reward);
+          rewards.push(...version.perfectRun.reward);
           claimed.push("perfect");
         }
         const beforeRewards = economyFrom(economySnaps[index].data(), now);
@@ -1139,6 +1219,11 @@ export async function performGameAction(
         let nextEconomy = beforeRewards;
         let nextInventory = eventInventorySnap.data() ?? {};
         for (const reward of rewards) ({ economy: nextEconomy, inventory: nextInventory } = applyReward(nextEconomy, nextInventory, reward, now));
+        const lbUpdate = leaderboardUpdate(index, progress, losses) as { score?: number; scoreBreakdown?: unknown };
+        const sUpdate = seasonUpdate(index, stage as { seasonPoints?: number }) as { seasonPointsEarned?: number; lastSeasonPoints?: number };
+        const previousScore = Number(eventRunSnap.get("score") ?? 0);
+        const pointsGained = lbUpdate.score !== undefined ? Math.max(0, Number(lbUpdate.score) - previousScore) : 0;
+        const seasonPoints = Number(sUpdate.lastSeasonPoints ?? 0);
         transaction.set(db.doc(`economies/${participant.uid}`), nextEconomy, { merge: false });
         transaction.set(eventInventoryRef, { ...nextInventory, updatedAt: now }, { merge: false });
         transaction.update(eventRunRef, {
@@ -1146,17 +1231,63 @@ export async function performGameAction(
           status: progress.status,
           claimedRewardKeys: claimed,
           currentMatchId: null,
+          matchmaking: null,
           completedAt: isFinal ? now : null,
           ...(perfect ? { perfect: true } : {}),
-          ...leaderboardUpdate(index, progress, losses),
-          ...seasonUpdate(index, stage as { seasonPoints?: number }),
+          ...lbUpdate,
+          ...sUpdate,
           updatedAt: now,
         });
-        const runId = runIdsByUid[participant.uid];
         ledger(transaction, participant.uid, stableId(participant.uid, "event-reward", runId, stageKey), "settleEventStage", {
           nkap: nextEconomy.nkap - beforeRewards.nkap,
           cauris: nextEconomy.cauris - beforeRewards.cauris,
         }, nextEconomy, now, { eventRunId: runId, stageIndex, rewards });
+        eventOutcomesByUid[participant.uid] = {
+          eventId,
+          eventTitle: version.title,
+          runId,
+          mode: version.mode,
+          won: true,
+          kind: isFinal ? "completed" : "advance",
+          stageIndex,
+          stageOrder,
+          stageTitle,
+          totalStages,
+          losses,
+          allowedLosses,
+          rewards,
+          stageRewards,
+          grandPrizeWon: isFinal,
+          ...(perfect ? { perfect: true } : {}),
+          ...(pointsGained > 0 ? { pointsGained } : {}),
+          ...(seasonPoints > 0 ? { seasonPoints } : {}),
+        };
+      });
+    }
+
+    if (result && Object.keys(eventOutcomesByUid).length > 0) {
+      (result as Record<string, unknown>).eventOutcomes = eventOutcomesByUid;
+    }
+
+    if (finished) {
+      const winnerUid = participants[finalWinnerIndex].uid;
+      realParticipants.forEach((participant) => {
+        const won = participant.uid === winnerUid;
+        const gain = won ? pot : 0;
+        const evOutcome = eventOutcomesByUid[participant.uid];
+        transaction.create(db.doc(`users/${participant.uid}/matches/${matchId}`), {
+          id: matchId, mode: match.mode, stake: Number(match.stakeNkap ?? 0), gain,
+          won, winnerName: participants[finalWinnerIndex].name, playersCount: participants.length,
+          resultType: "lastTrick", doubles: doubled, roomId: match.roomId ?? null,
+          ...(evOutcome ? {
+            eventTitle: evOutcome.eventTitle,
+            stageTitle: evOutcome.stageTitle,
+            eventWonPrize: evOutcome.won && evOutcome.rewards.length > 0,
+            eventGrandPrize: evOutcome.grandPrizeWon,
+            eventRewards: evOutcome.rewards,
+          } : {}),
+          createdAt: now,
+        });
       });
     }
 
@@ -1285,7 +1416,26 @@ export async function abandonMatchHandler(request: CallableRequest<unknown>) {
     const eventRunIds = (matchSnap.get("eventRunIds") ?? {}) as Record<string, string>;
     const eventRunId = eventRunIds[uid] ?? matchSnap.get("eventRunId");
     const isEvent = matchSnap.get("mode") === "event";
-    if (isEvent || match.mode === "bot") {
+    const realParticipantCount = participants.filter((participant) => !participant.bot).length;
+    const applyQuitterEventLoss = (runRef: DocumentReference | null, runSnap: DocumentSnapshot | null) => {
+      if (!runRef || !runSnap?.exists) return;
+      const losses = Number(runSnap.get("losses") ?? 0) + 1;
+      const maxLosses = Number(runSnap.get("versionSnapshot.allowedLosses") ?? 3);
+      // PvP : le run doit rester « matchmaking » pour être accepté dans la
+      // file de l'étape suivante (startMatch filtre sur ce statut).
+      const playable = runSnap.get("versionSnapshot.mode") === "pvp" ? "matchmaking" : "active";
+      const eliminatedNow = losses >= maxLosses;
+      transaction.update(runRef, {
+        losses,
+        status: eliminatedNow ? "eliminated" : playable,
+        currentMatchId: null,
+        matchmaking: null,
+        ...(eliminatedNow ? { eliminatedAt: now } : {}),
+        updatedAt: now,
+      });
+    };
+
+    if (match.mode === "bot" || (isEvent && realParticipantCount <= 1)) {
       let runRef: DocumentReference | null = null;
       let runSnap: DocumentSnapshot | null = null;
       if (eventRunId) {
@@ -1293,15 +1443,7 @@ export async function abandonMatchHandler(request: CallableRequest<unknown>) {
         runSnap = await transaction.get(runRef);
       }
       transaction.update(matchRef, { status: "forfeit", forfeitedBy: uid, forfeitedAt: now, updatedAt: now });
-      if (runRef && runSnap) {
-        const losses = Number(runSnap.get("losses") ?? 0) + 1;
-        const maxLosses = Number(runSnap.get("versionSnapshot.allowedLosses") ?? 3);
-        // PvP : le run doit rester « matchmaking » pour être accepté dans la
-        // file de l'étape suivante (startMatch filtre sur ce statut).
-        const playable = runSnap.get("versionSnapshot.mode") === "pvp" ? "matchmaking" : "active";
-        const eliminatedNow = losses >= maxLosses;
-        transaction.update(runRef, { losses, status: eliminatedNow ? "eliminated" : playable, currentMatchId: null, ...(eliminatedNow ? { eliminatedAt: now } : {}), updatedAt: now });
-      }
+      applyQuitterEventLoss(runRef, runSnap);
       return { matchId, status: "forfeit", eliminated: true };
     }
 
@@ -1350,7 +1492,11 @@ export async function abandonMatchHandler(request: CallableRequest<unknown>) {
 
     const remainingTrickComplete = activeParticipants.every((participant) => filteredTrickPlays.some((play) => play.uid === participant.uid));
     if (remainingTrickComplete) {
-      const roomSnap = roomId ? await transaction.get(db.doc(`rooms/${roomId}`)) : null;
+      const quitterRunRef = isEvent && typeof eventRunId === "string" ? db.doc(`event_runs/${eventRunId}`) : null;
+      const [roomSnap, quitterRunSnap] = await Promise.all([
+        roomId ? transaction.get(db.doc(`rooms/${roomId}`)) : Promise.resolve(null),
+        quitterRunRef ? transaction.get(quitterRunRef) : Promise.resolve(null),
+      ]);
       const actor = activeParticipants[0];
       const state = await performGameAction(transaction, now, matchId, {
         ...match,
@@ -1364,7 +1510,12 @@ export async function abandonMatchHandler(request: CallableRequest<unknown>) {
         actionSeed: stableId(matchId, "abandon-trick", uid, String(now)),
         skipInitialPlay: true,
       });
-      if (state.match.status === "playing") removeQuitterFromRoom(roomSnap);
+      if (state.match.status === "playing") {
+        removeQuitterFromRoom(roomSnap);
+        applyQuitterEventLoss(quitterRunRef, quitterRunSnap);
+      } else if (state.match.status === "between_rounds") {
+        applyQuitterEventLoss(quitterRunRef, quitterRunSnap);
+      }
       return {
         matchId,
         status: state.match.status,
@@ -1383,10 +1534,13 @@ export async function abandonMatchHandler(request: CallableRequest<unknown>) {
       })
       : currentTurnSeat;
 
-    if (roomId) {
-      const roomSnap = await transaction.get(db.doc(`rooms/${roomId}`));
-      removeQuitterFromRoom(roomSnap);
-    }
+    const quitterRunRef = isEvent && typeof eventRunId === "string" ? db.doc(`event_runs/${eventRunId}`) : null;
+    const [roomSnap, quitterRunSnap] = await Promise.all([
+      roomId ? transaction.get(db.doc(`rooms/${roomId}`)) : Promise.resolve(null),
+      quitterRunRef ? transaction.get(quitterRunRef) : Promise.resolve(null),
+    ]);
+    if (roomSnap) removeQuitterFromRoom(roomSnap);
+    applyQuitterEventLoss(quitterRunRef, quitterRunSnap);
 
     const nextTurnId = stableId(matchId, "turn", "abandon", uid, String(now)).slice(0, 24);
     const handCounts = { ...((match.handCounts as Record<string, number> | undefined) ?? {}), [uid]: 0 };

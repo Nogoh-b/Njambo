@@ -19,6 +19,7 @@ import type { AnimCue, PowerModule, PowerScript } from "@/engine/power/types";
 import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import { playPowerSound } from "@/lib/powerSounds";
 import type { Card } from "@/types/game";
+import { AdminPanel } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 type EditedCard = Pick<PowerModule, "def" | "script">;
@@ -157,11 +158,11 @@ export function PowerSandbox({ card, hasIssues }: { card: EditedCard; hasIssues:
   const addedEffects = outcome ? (outcome.after.state.activePowerEffects ?? []).slice((outcome.before.state.activePowerEffects ?? []).length) : [];
 
   return (
-    <section className={styles.panel} data-power-sandbox>
-      <p className={styles.hint} style={{ marginTop: 0 }}>
-        La carte telle qu’elle est à l’écran (même non enregistrée) est jouée sur une table locale avec le vrai moteur du jeu.
-        Rien n’est envoyé au serveur. Les étapes à choix prennent automatiquement les premières cartes admissibles.
-      </p>
+    <AdminPanel
+      title="Bac à sable"
+      subtitle="La carte telle qu’elle est à l’écran (même non enregistrée) est jouée sur une table locale avec le vrai moteur du jeu. Rien n’est envoyé au serveur."
+    >
+      <div data-power-sandbox>
       {hasIssues && <div className={`${styles.notice} ${styles.error}`}>La carte a des erreurs de validation : le résultat peut différer du jeu une fois corrigée.</div>}
       <div className={styles.row} style={{ alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
         <label className={styles.field} style={{ maxWidth: 120 }}>
@@ -244,6 +245,7 @@ export function PowerSandbox({ card, hasIssues }: { card: EditedCard; hasIssues:
           </div>
         </div>
       </div>
-    </section>
+      </div>
+    </AdminPanel>
   );
 }

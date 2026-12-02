@@ -17,7 +17,7 @@ import {
 import { adminApi, adminErrorText, issuesFromError, type AdminEventStats, type AdminEventSummary } from "./adminApi";
 import { ImageField } from "./ImageField";
 import { RewardPicker, rewardSummary } from "./RewardPicker";
-import { LifecycleBadge, PREVIEW_MESSAGE, formatDateTime } from "./adminUi";
+import { AdminPanel, LifecycleBadge, PREVIEW_MESSAGE, formatDateTime } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 type TabKey = "general" | "entry" | "stages" | "rewards" | "leaderboard" | "notifications" | "challenges" | "preview" | "stats";
@@ -171,7 +171,7 @@ export function EventEditor({ initial, summary, isNew, onClose, onChanged }: {
       </div>
 
       {tab === "general" && (
-        <section className={styles.panel}>
+        <AdminPanel title="Informations générales, affiche & ambiance">
           <div className={styles.grid2}>
             <Field label="Identifiant" error={errorFor("eventId")} hint={isNew ? "Définitif : sert d'adresse et de clé du classement." : "Non modifiable."}>
               <input value={event.eventId} disabled={!isNew} onChange={(e) => patch({ eventId: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })} />
@@ -216,11 +216,11 @@ export function EventEditor({ initial, summary, isNew, onClose, onChanged }: {
               </select>
             </Field>
           </div>
-        </section>
+        </AdminPanel>
       )}
 
       {tab === "entry" && (
-        <section className={styles.panel}>
+        <AdminPanel title="Entrée, vies & rachat">
           <div className={styles.grid2}>
             <Field label="Ticket d’entrée" hint="Un ticket couvre tout le parcours, jusqu’à l’élimination.">
               <select value={event.ticketTier} onChange={(e) => patch({ ticketTier: e.target.value as EventVersion["ticketTier"] })}>
@@ -247,24 +247,23 @@ export function EventEditor({ initial, summary, isNew, onClose, onChanged }: {
             </div>
           )}
           <PhaseHint phase={4} />
-        </section>
+        </AdminPanel>
       )}
 
       {tab === "stages" && <StagesTab event={event} setStages={setStages} patchStage={patchStage} errorFor={errorFor} />}
 
       {tab === "rewards" && (
-        <section className={styles.panel}>
-          <h2>Grand prix (parcours terminé)</h2>
+        <AdminPanel title="Grand prix (parcours terminé)">
           <RewardPicker path="finalReward" value={event.finalReward} errorFor={errorFor} onChange={(finalReward) => patch({ finalReward })} />
           <h3>Bonus « parcours parfait » (aucune vie perdue)</h3>
           <p className={styles.hint} style={{ marginTop: 0 }}>Astuce : ajoutez une récompense « Cosmétique » (ex. un badge) pour marquer les parcours parfaits sur le profil.</p>
           <RewardPicker path="perfectRun.reward" value={event.perfectRun.reward} errorFor={errorFor} onChange={(reward) => patch({ perfectRun: { ...event.perfectRun, reward } })} />
           <PhaseHint phase={4} />
-        </section>
+        </AdminPanel>
       )}
 
       {tab === "leaderboard" && (
-        <section className={styles.panel}>
+        <AdminPanel title="Classement & récompenses par rang">
           <Check checked={event.leaderboard.enabled} onChange={(enabled) => patch({ leaderboard: { ...event.leaderboard, enabled } })}>Classement et récompenses par rang</Check>
           {event.leaderboard.enabled && (
             <>
@@ -296,13 +295,13 @@ export function EventEditor({ initial, summary, isNew, onClose, onChanged }: {
             </>
           )}
           <PhaseHint phase={2} />
-        </section>
+        </AdminPanel>
       )}
 
       {tab === "notifications" && <NotificationsTab event={event} patch={patch} errorFor={errorFor} />}
 
       {tab === "challenges" && (
-        <section className={styles.panel}>
+        <AdminPanel title="Défis entre amis">
           <Check checked={event.friendChallenges.enabled} onChange={(enabled) => patch({ friendChallenges: { ...event.friendChallenges, enabled } })}>Autoriser les défis entre amis sur cet événement</Check>
           {event.friendChallenges.enabled && (
             <>
@@ -311,7 +310,7 @@ export function EventEditor({ initial, summary, isNew, onClose, onChanged }: {
             </>
           )}
           <PhaseHint phase={7} />
-        </section>
+        </AdminPanel>
       )}
 
       {tab === "preview" && <PreviewTab event={event} />}
@@ -319,10 +318,9 @@ export function EventEditor({ initial, summary, isNew, onClose, onChanged }: {
       {tab === "stats" && event.leaderboard.enabled && <LiveLeaderboard eventId={event.eventId} />}
 
       {tab !== "preview" && tab !== "stats" && issues.length > 0 && (
-        <section className={styles.panel}>
-          <h2>À corriger avant publication ({issues.length})</h2>
+        <AdminPanel title={`À corriger avant publication (${issues.length})`}>
           <ul className={styles.issues}>{issues.map((issue) => <li key={issue.path + issue.message}><code>{issue.path}</code> — {issue.message}</li>)}</ul>
-        </section>
+        </AdminPanel>
       )}
 
       {publishOpen && <PublishDialog busy={busy} startsAt={event.startsAt} onCancel={() => setPublishOpen(false)} onPublish={(at) => void publish(at)} />}
@@ -372,7 +370,7 @@ function StagesTab({ event, setStages, patchStage, errorFor }: {
   };
 
   return (
-    <section className={styles.panel}>
+    <AdminPanel title={`Tables du parcours (${event.stages.length})`}>
       {errorFor("stages") && <div className={`${styles.notice} ${styles.error}`}>{errorFor("stages")}</div>}
       {event.stages.map((stage, index) => {
         const base = `stages.${index}`;
@@ -449,7 +447,7 @@ function StagesTab({ event, setStages, patchStage, errorFor }: {
         );
       })}
       <button type="button" className={styles.btn} style={{ marginTop: 12 }} disabled={event.stages.length >= 20} onClick={addStage}>+ Ajouter une table</button>
-    </section>
+    </AdminPanel>
   );
 }
 
@@ -469,7 +467,7 @@ function NotificationsTab({ event, patch, errorFor }: {
     patch({ notifications: [...event.notifications, { id: `notif_${k}`, trigger: "opening", title: event.title.slice(0, 60), body: "L’événement est ouvert, viens jouer !", audience: "all" }] });
   };
   return (
-    <section className={styles.panel}>
+    <AdminPanel title={`Notifications programmées (${event.notifications.length})`}>
       <p className={styles.hint} style={{ marginTop: 0 }}>Campagnes push + in-app créées à la publication. <PhaseHint phase={3} /></p>
       {event.notifications.map((notification, index) => {
         const base = `notifications.${index}`;
@@ -507,7 +505,7 @@ function NotificationsTab({ event, patch, errorFor }: {
         );
       })}
       <button type="button" className={styles.btn} style={{ marginTop: 10 }} onClick={add}>+ Notification</button>
-    </section>
+    </AdminPanel>
   );
 }
 
@@ -528,15 +526,14 @@ function PreviewTab({ event }: { event: EventVersion }) {
     frame.current?.contentWindow?.postMessage({ type: PREVIEW_MESSAGE, event }, window.location.origin);
   }, [ready, event]);
   return (
-    <section className={styles.panel}>
+    <AdminPanel title="Aperçu en direct">
       <div className={styles.previewWrap}>
         <div className={styles.phone}><iframe ref={frame} src="/admin/apercu" title="Aperçu joueur" /></div>
         <div style={{ maxWidth: 320 }}>
-          <h2>Aperçu en direct</h2>
-          <p className={styles.hint}>C’est le vrai écran « détail de l’événement » du jeu, alimenté par la fiche en cours d’édition (même non enregistrée). Les boutons y sont désactivés.</p>
+          <p className={styles.hint} style={{ marginTop: 0 }}>C’est le vrai écran « détail de l’événement » du jeu, alimenté par la fiche en cours d’édition (même non enregistrée). Les boutons y sont désactivés.</p>
         </div>
       </div>
-    </section>
+    </AdminPanel>
   );
 }
 
@@ -550,13 +547,12 @@ function StatsTab({ eventId, stages }: { eventId: string; stages: EventStage[] }
     adminApi.stats(eventId).then(setStats).catch((cause) => setError(adminErrorText(cause)));
   }, [eventId]);
   useEffect(load, [load]);
-  if (error) return <section className={styles.panel}><div className={`${styles.notice} ${styles.error}`}>{error}</div></section>;
-  if (!stats) return <section className={styles.panel}><p className={styles.hint}>Chargement…</p></section>;
+  if (error) return <AdminPanel title="Participation"><div className={`${styles.notice} ${styles.error}`}>{error}</div></AdminPanel>;
+  if (!stats) return <AdminPanel title="Participation"><p className={styles.hint}>Chargement…</p></AdminPanel>;
   const max = Math.max(1, stats.funnel[0] ?? 0);
   const labels = [...stages.map((stage, i) => `${i + 1}. ${stage.title}`), "Grand prix"];
   return (
-    <section className={styles.panel}>
-      <div className={styles.row} style={{ marginBottom: 12 }}><h2 style={{ margin: 0 }}>Participation</h2><span className={styles.spacer} /><button type="button" className={`${styles.btn} ${styles.small}`} onClick={load}>Actualiser</button></div>
+    <AdminPanel title="Participation" actions={<button type="button" className={`${styles.btn} ${styles.small}`} onClick={load}>Actualiser</button>}>
       <div className={styles.kpis}>
         <div className={styles.kpi}><span>Joueurs</span><strong>{stats.players}</strong></div>
         <div className={styles.kpi}><span>Parcours</span><strong>{stats.runs}</strong></div>
@@ -584,7 +580,7 @@ function StatsTab({ eventId, stages }: { eventId: string; stages: EventStage[] }
           })}
         </div>
       )}
-    </section>
+    </AdminPanel>
   );
 }
 
@@ -606,13 +602,11 @@ function LiveLeaderboard({ eventId }: { eventId: string }) {
   }, [eventId]);
   useEffect(load, [load]);
   return (
-    <section className={styles.panel}>
-      <div className={styles.row} style={{ marginBottom: 12 }}>
-        <h2 style={{ margin: 0 }}>Classement {data?.settledAt ? `final (réglé le ${formatDateTime(data.settledAt)})` : "en direct"}</h2>
-        <span className={styles.spacer} />
-        {data && <span className={styles.hint}>{data.participants} participant(s)</span>}
-        <button type="button" className={`${styles.btn} ${styles.small}`} onClick={load}>Actualiser</button>
-      </div>
+    <AdminPanel
+      title={`Classement ${data?.settledAt ? `final (réglé le ${formatDateTime(data.settledAt)})` : "en direct"}`}
+      badge={data ? <span className={styles.hint}>{data.participants} participant(s)</span> : undefined}
+      actions={<button type="button" className={`${styles.btn} ${styles.small}`} onClick={load}>Actualiser</button>}
+    >
       {error && <div className={`${styles.notice} ${styles.error}`}>{error}</div>}
       {!data ? <p className={styles.hint}>Chargement…</p> : data.top.length === 0 ? <p className={styles.hint}>Personne n’a encore marqué de points.</p> : (
         <div className={styles.tableWrap}>
@@ -637,7 +631,7 @@ function LiveLeaderboard({ eventId }: { eventId: string }) {
           </table>
         </div>
       )}
-    </section>
+    </AdminPanel>
   );
 }
 

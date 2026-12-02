@@ -17,6 +17,7 @@ import { useAcademyRewards } from "@/hooks/useAcademyRewards";
 import { backendCallable } from "@/lib/backendCallable";
 import { generateSecureId } from "@/lib/cryptoUtils";
 import { adminErrorText } from "./adminApi";
+import { AdminPanel } from "./adminUi";
 import { RewardPicker } from "./RewardPicker";
 import styles from "./AdminConsole.module.css";
 
@@ -48,13 +49,10 @@ export function AcademyRewardsPanel() {
   };
 
   return (
-    <section className={styles.panel}>
-      <h2>Récompenses de l’Académie</h2>
-      <p>
-        Données une seule fois par compte, à la fin de chaque chapitre. Nkap (jusqu’à {ACADEMY_REWARD_LIMITS.nkap}),
-        Koris (jusqu’à {ACADEMY_REWARD_LIMITS.cauris}) ou carte Pouvoir, {ACADEMY_REWARD_LIMITS.perChapter} au plus par chapitre.
-        Un invité reçoit les siennes en créant son compte.
-      </p>
+    <AdminPanel
+      title="Récompenses de l’Académie"
+      subtitle={`Données une seule fois par compte, à la fin de chaque chapitre. Nkap (jusqu’à ${ACADEMY_REWARD_LIMITS.nkap}), Koris (jusqu’à ${ACADEMY_REWARD_LIMITS.cauris}) ou carte Pouvoir, ${ACADEMY_REWARD_LIMITS.perChapter} au plus par chapitre. Un invité reçoit les siennes en créant son compte.`}
+    >
       {ACADEMY_REWARD_CHAPTERS.map((chapter) => (
         <div key={chapter} className={styles.field}>
           <span>{CHAPTER_LABELS[chapter]}</span>
@@ -71,6 +69,6 @@ export function AcademyRewardsPanel() {
         {busy ? "Enregistrement…" : "Enregistrer les récompenses"}
       </button>
       {message && <p role="status">{message}</p>}
-    </section>
+    </AdminPanel>
   );
 }

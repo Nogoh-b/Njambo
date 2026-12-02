@@ -3,41 +3,13 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useMotionProfile } from "@/lib/motion";
+import { getOpenModalIndex, getTopOpenModalId, popOpenModal, pushOpenModal, subscribeOpenModalStack } from "@/lib/modalStack";
 import { registerModalBackHandler } from "@/lib/navigation";
 import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import styles from "./GameModal.module.css";
 
 export type GameModalTone = "gold" | "teal" | "pink" | "palm";
 export type GameModalSize = "sm" | "md" | "lg";
-
-const openModalStack: string[] = [];
-const stackListeners = new Set<() => void>();
-
-function emitStack() {
-  stackListeners.forEach((listener) => listener());
-}
-
-function subscribeStack(listener: () => void) {
-  stackListeners.add(listener);
-  return () => {
-    stackListeners.delete(listener);
-  };
-}
-
-function pushModal(id: string) {
-  if (!openModalStack.includes(id)) {
-    openModalStack.push(id);
-    emitStack();
-  }
-}
-
-function popModal(id: string) {
-  const idx = openModalStack.indexOf(id);
-  if (idx !== -1) {
-    openModalStack.splice(idx, 1);
-    emitStack();
-  }
-}
 
 interface GameModalProps {
   open: boolean;
@@ -105,17 +77,17 @@ export function GameModal({
 
   useEffect(() => {
     if (!open) return;
-    pushModal(titleId);
+    pushOpenModal(titleId);
     const unregisterBack = registerModalBackHandler(titleId, () => onCloseRef.current());
     return () => {
       unregisterBack();
-      popModal(titleId);
+      popOpenModal(titleId);
     };
   }, [open, titleId]);
 
   const stackIndex = useSyncExternalStore(
-    subscribeStack,
-    () => openModalStack.indexOf(titleId),
+    subscribeOpenModalStack,
+    () => getOpenModalIndex(titleId),
     () => -1,
   );
 
@@ -123,7 +95,8 @@ export function GameModal({
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (openModalStack.length > 0 && openModalStack[openModalStack.length - 1] !== titleId) return;
+      const topId = getTopOpenModalId();
+      if (topId && topId !== titleId) return;
       onClose();
     };
     window.addEventListener("keydown", onKeyDown);
@@ -138,6 +111,7 @@ export function GameModal({
   return createPortal(
     <div
       key={titleId}
+      data-game-modal-id={titleId}
       className={`${styles.backdrop}${motionClass}`}
       style={{ zIndex }}
       role="presentation"

@@ -8,14 +8,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  COSMETIC_SLOT,
   COSMETIC_TYPE_FOR_SLOT,
+  COSMETIC_TYPE_LABELS,
+  cosmeticSlotFor,
   countStoredCollectionItems,
+  isBundleFullyEquipped,
+  resolveBundleComponents,
   type CosmeticDefinition,
   type CosmeticSlot,
   type PlayerCosmetics,
 } from "@/domain";
 import { PlayCard } from "@/components/cards/PlayCard";
+import { CosmeticBundlePreview, CosmeticPieceThumb } from "@/components/cosmetics/CosmeticBundlePreview";
 import { useEconomy } from "@/contexts/EconomyContext";
 import { useCosmeticIdentityConfig } from "@/hooks/useCosmeticIdentityConfig";
 import { useDefaultCosmetics } from "@/hooks/useDefaultCosmetics";
@@ -29,6 +33,7 @@ import { CollectionItems } from "./CollectionItems";
 import styles from "./CosmeticCollection.module.css";
 
 type CollectionSection = "items" | "cosmetics";
+type CollectionTabKey = "bundles" | CosmeticSlot;
 
 const ALL_SLOTS: Array<{ slot: CosmeticSlot; label: string; empty: string }> = [
   { slot: "cardFace", label: "Face carte", empty: "Face globale (défaut)" },
@@ -75,7 +80,7 @@ export function CosmeticCollection({
   const [section, setSection] = useState<CollectionSection>(initialSection);
   const [owned, setOwned] = useState<CosmeticDefinition[] | null>(null);
   const [equipped, setEquipped] = useState<PlayerCosmetics>({});
-  const [slot, setSlot] = useState<CosmeticSlot>("cardFace");
+  const [selectedTab, setSelectedTab] = useState<CollectionTabKey>("cardFace");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -83,16 +88,30 @@ export function CosmeticCollection({
   const storedCounts = useMemo(() => countStoredCollectionItems(inventory), [inventory]);
   const animateOn = motionProfile.allowEntranceCascade;
 
+  const ownedById = useMemo(() => {
+    const map = new Map<string, CosmeticDefinition>();
+    for (const item of owned ?? []) map.set(item.id, item);
+    return map;
+  }, [owned]);
+
+  const ownedBundles = useMemo(
+    () => (owned ?? []).filter((item) => item.type === "bundle"),
+    [owned],
+  );
+
   const visibleSlots = useMemo(() => {
     if (!identityConfig.enabled) return [];
     return ALL_SLOTS.filter((entry) => identityConfig.enabledTypes.includes(COSMETIC_TYPE_FOR_SLOT[entry.slot]));
   }, [identityConfig]);
 
   // Si l'onglet actif n'est plus autorisé par l'admin, bascule sur le premier onglet actif.
-  const activeSlot: CosmeticSlot =
-    visibleSlots.some((entry) => entry.slot === slot)
-      ? slot
-      : (visibleSlots[0]?.slot ?? "cardBack");
+  const activeTab: CollectionTabKey =
+    selectedTab === "bundles" && ownedBundles.length > 0
+      ? "bundles"
+      : visibleSlots.some((entry) => entry.slot === selectedTab)
+        ? (selectedTab as CosmeticSlot)
+        : (ownedBundles.length > 0 ? "bundles" : (visibleSlots[0]?.slot ?? "cardBack"));
+  const activeSlot: CosmeticSlot = activeTab === "bundles" ? (visibleSlots[0]?.slot ?? "cardBack") : activeTab;
 
   const load = useCallback(async () => {
     try {
@@ -127,7 +146,30 @@ export function CosmeticCollection({
     }
   };
 
-  const items = (owned ?? []).filter((item) => COSMETIC_SLOT[item.type] === activeSlot);
+  const equipBundle = async (bundle: CosmeticDefinition, unequip: boolean) => {
+    setBusy(bundle.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await backendCallable<Record<string, unknown>, { equipped: PlayerCosmetics; appliedCount?: number }>("equipCosmetic")({
+        bundleId: bundle.id,
+        unequip,
+      });
+      setEquipped(result.data.equipped);
+      const count = result.data.appliedCount ?? bundle.bundleItems?.length ?? 0;
+      setNotice(
+        unequip
+          ? `Ensemble « ${bundle.name} » retiré (${count} emplacement${count > 1 ? "s" : ""} remis par défaut).`
+          : `Ensemble « ${bundle.name} » équipé sur ${count} emplacement${count > 1 ? "s" : ""} !`,
+      );
+    } catch {
+      setError("Impossible d’appliquer cet ensemble cosmétique pour le moment.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const items = (owned ?? []).filter((item) => cosmeticSlotFor(item.type) === activeSlot);
   const current = equipped[activeSlot]?.id ?? null;
 
   const activeIdentityEntries = useMemo(() => {
@@ -221,7 +263,7 @@ export function CosmeticCollection({
                             data-nj-skin="none"
                             type="button"
                             className={styles.identityChip}
-                            onClick={() => setSlot(entry.slot)}
+                            onClick={() => setSelectedTab(entry.slot)}
                           >
                             <span>{entry.label} :</span>
                             <strong>{item.name}</strong>
@@ -233,8 +275,21 @@ export function CosmeticCollection({
                 )}
 
                 <div className={styles.tabs} role="tablist">
+                  {ownedBundles.length > 0 && (
+                    <button
+                      data-nj-skin="none"
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "bundles"}
+                      className={`${styles.tab} ${styles.bundleTab}`}
+                      onClick={() => { setSelectedTab("bundles"); setNotice(null); }}
+                    >
+                      <span>✦ Ensembles</span>
+                      <span className={styles.count}>{ownedBundles.length}</span>
+                    </button>
+                  )}
                   {visibleSlots.map((entry) => {
-                    const count = (owned ?? []).filter((item) => COSMETIC_SLOT[item.type] === entry.slot).length;
+                    const count = (owned ?? []).filter((item) => cosmeticSlotFor(item.type) === entry.slot).length;
                     const isEquipped = Boolean(equipped[entry.slot]);
                     return (
                       <button
@@ -242,9 +297,9 @@ export function CosmeticCollection({
                         data-nj-skin="none"
                         type="button"
                         role="tab"
-                        aria-selected={activeSlot === entry.slot}
+                        aria-selected={activeTab === entry.slot}
                         className={styles.tab}
-                        onClick={() => { setSlot(entry.slot); setNotice(null); }}
+                        onClick={() => { setSelectedTab(entry.slot); setNotice(null); }}
                       >
                         <span>{isEquipped ? "✦ " : ""}{entry.label}</span>
                         {count > 0 && <span className={styles.count}>{count}</span>}
@@ -258,6 +313,76 @@ export function CosmeticCollection({
 
                 {owned === null ? (
                   <p className={styles.hint}>Chargement de ton identité cosmétique…</p>
+                ) : activeTab === "bundles" ? (
+                  <div className={styles.bundleGrid}>
+                    {ownedBundles.map((bundle) => {
+                      const pieces = resolveBundleComponents(bundle, ownedById);
+                      const fullyActive = isBundleFullyEquipped(bundle, equipped, ownedById, identityConfig);
+                      const isBusy = busy === bundle.id;
+                      return (
+                        <article
+                          key={bundle.id}
+                          className={`${styles.bundleCard} ${styles[`rarity_${bundle.rarity}`]}${fullyActive ? ` ${styles.bundleCardActive}` : ""}`}
+                        >
+                          <div className={styles.bundleTop}>
+                            <CosmeticBundlePreview
+                              items={pieces}
+                              customImageUrl={bundle.imageUrl}
+                              preferComposite
+                              title={bundle.name}
+                              rarity={bundle.rarity}
+                              size="md"
+                            />
+                            <div className={styles.bundleHeadCopy}>
+                              <div className={styles.bundleMetaRow}>
+                                <span className={styles.bundleRarityPill}>{RARITY_LABELS[bundle.rarity]}</span>
+                                {fullyActive && <span className={styles.bundleActivePill}>★ Actif</span>}
+                              </div>
+                              <strong>{bundle.name}</strong>
+                              {bundle.description && <p>{bundle.description}</p>}
+                            </div>
+                          </div>
+
+                          <div className={styles.bundlePiecesList}>
+                            {pieces.map((piece) => {
+                              const pieceSlot = cosmeticSlotFor(piece.type);
+                              const pieceActive = Boolean(pieceSlot && equipped[pieceSlot]?.id === piece.id);
+                              return (
+                                <button
+                                  key={piece.id}
+                                  data-nj-skin="none"
+                                  type="button"
+                                  className={`${styles.bundlePieceChip}${pieceActive ? ` ${styles.bundlePieceActive}` : ""}`}
+                                  onClick={() => { if (pieceSlot) setSelectedTab(pieceSlot); }}
+                                  title={`Ouvrir l'onglet ${COSMETIC_TYPE_LABELS[piece.type]}`}
+                                >
+                                  <CosmeticPieceThumb item={piece} size={22} />
+                                  <span>
+                                    <small>{COSMETIC_TYPE_LABELS[piece.type]}</small>
+                                    <b>{piece.name}</b>
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <button
+                            data-nj-skin="none"
+                            type="button"
+                            disabled={Boolean(busy)}
+                            className={`${styles.bundleEquipBtn}${fullyActive ? ` ${styles.bundleUnequipBtn}` : ""}`}
+                            onClick={() => void equipBundle(bundle, fullyActive)}
+                          >
+                            {isBusy
+                              ? "Application…"
+                              : fullyActive
+                                ? "Retirer l’ensemble"
+                                : `Tout équiper (${pieces.length} pièce${pieces.length > 1 ? "s" : ""})`}
+                          </button>
+                        </article>
+                      );
+                    })}
+                  </div>
                 ) : (
                   <div className={styles.grid}>
                     <button
@@ -372,7 +497,7 @@ export function CosmeticCollection({
                   </div>
                 )}
 
-                {owned !== null && items.length === 0 && (
+                {owned !== null && activeTab !== "bundles" && items.length === 0 && (
                   <p className={styles.hint}>
                     Aucun cosmétique de cette catégorie pour l’instant. Récupère-en dans la <strong>Boutique</strong> ou lors des <strong>Événements du Ter</strong> pour personnaliser ton identité !
                   </p>

@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { COSMETIC_TYPE_LABELS, type CosmeticDefinition } from "@/domain";
 import { adminApi, adminErrorText, loadCosmeticCatalog, type AdminPlayerDetail, type AdminPlayerHit } from "./adminApi";
-import { formatDateTime } from "./adminUi";
+import { AdminModal, AdminPanel, formatDateTime } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 const RUN_STATUS: Record<string, string> = {
@@ -20,6 +20,8 @@ export function PlayersAdmin() {
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [grant, setGrant] = useState({ tier: "bronze", amount: 1, reason: "" });
   const [gift, setGift] = useState({ cosmeticId: "", reason: "" });
+  const [ticketModalOpen, setTicketModalOpen] = useState(false);
+  const [giftModalOpen, setGiftModalOpen] = useState(false);
   const [catalog, setCatalog] = useState<CosmeticDefinition[]>([]);
   useEffect(() => { if (player) void loadCosmeticCatalog().then(setCatalog); }, [player]);
 
@@ -45,7 +47,7 @@ export function PlayersAdmin() {
     <div>
       <div className={styles.pageHead}><div><h1>Joueurs</h1><p>Support : retrouver un joueur, voir ses parcours, réparer une situation.</p></div></div>
       {notice && <div className={`${styles.notice} ${styles[notice.kind]}`}>{notice.text}</div>}
-      <section className={styles.panel}>
+      <AdminPanel title="Rechercher un joueur">
         <form className={styles.row} onSubmit={(e) => { e.preventDefault(); if (query.trim()) void act(async () => { setHits((await adminApi.searchPlayers(query.trim())).players); }); }}>
           <label className={styles.field} style={{ flex: 1 }}>
             <span>Nom (début), e-mail ou identifiant</span>
@@ -62,42 +64,91 @@ export function PlayersAdmin() {
             ))}
           </div>
         ))}
-      </section>
+      </AdminPanel>
 
       {player && (
         <>
-          <section className={styles.panel}>
-            <div className={styles.row}><h2 style={{ margin: 0 }}>{player.emoji} {player.name}</h2><code className={styles.hint}>{player.uid}</code>{player.email && <span className={styles.hint}>{player.email}</span>}<span className={styles.spacer} /><button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => void load(player.uid)}>Actualiser</button></div>
-            <div className={styles.kpis} style={{ marginTop: 12 }}>
+          <AdminPanel
+            title={`${player.emoji} ${player.name}`}
+            subtitle={<><code>{player.uid}</code>{player.email ? ` · ${player.email}` : ""}</>}
+            actions={
+              <>
+                <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => setTicketModalOpen(true)}>+ Donner des tickets</button>
+                <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => setGiftModalOpen(true)}>+ Offrir un cosmétique</button>
+                <button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => void load(player.uid)}>Actualiser</button>
+              </>
+            }
+          >
+            <div className={styles.kpis}>
               <div className={styles.kpi}><span>Nkap</span><strong>{player.nkap.toLocaleString("fr-FR")}</strong></div>
               <div className={styles.kpi}><span>Koris</span><strong>{player.cauris}</strong></div>
               <div className={styles.kpi}><span>Couronnes</span><strong>{player.crowns}</strong></div>
               <div className={styles.kpi}><span>Tickets bronze / argent / or</span><strong>{player.tickets.bronze} / {player.tickets.argent} / {player.tickets.or}</strong></div>
             </div>
-            <h3>Donner des tickets</h3>
-            <form className={styles.row} onSubmit={(e) => { e.preventDefault(); void act(async () => {
-              const result = await adminApi.grantTicket(player.uid, grant.tier, grant.amount, grant.reason.trim());
-              setPlayer({ ...player, tickets: { ...player.tickets, ...result.tickets } });
-              setGrant({ ...grant, reason: "" });
-              return `${grant.amount} ticket(s) ${grant.tier} crédité(s).`;
-            }); }}>
-              <label className={styles.field}><span>Palier</span><select value={grant.tier} onChange={(e) => setGrant({ ...grant, tier: e.target.value })}><option value="bronze">Bronze</option><option value="argent">Argent</option><option value="or">Or</option></select></label>
-              <label className={styles.field}><span>Nombre</span><input type="number" min={1} max={10} value={grant.amount} onChange={(e) => setGrant({ ...grant, amount: Math.min(10, Math.max(1, Math.floor(Number(e.target.value) || 1))) })} style={{ width: 80 }} /></label>
-              <label className={styles.field} style={{ flex: 1 }}><span>Motif</span><input value={grant.reason} maxLength={200} onChange={(e) => setGrant({ ...grant, reason: e.target.value })} placeholder="ex. ticket perdu suite à un bug" /></label>
-              <button type="submit" className={styles.btn} disabled={busy || !grant.reason.trim()} style={{ alignSelf: "end" }}>Créditer</button>
+            {player.cosmetics.length > 0 && (
+              <p className={styles.hint} style={{ marginTop: 12, marginBottom: 0 }}>
+                Cosmétiques possédés : {player.cosmetics.map((id) => catalog.find((item) => item.id === id)?.name ?? id).join(", ")}
+              </p>
+            )}
+          </AdminPanel>
+
+          <AdminModal
+            open={ticketModalOpen}
+            onClose={() => setTicketModalOpen(false)}
+            preventClose={busy}
+            size="md"
+            title={`Donner des tickets à ${player.name}`}
+            subtitle="Geste support consigné dans le journal d’audit."
+          >
+            <form
+              style={{ display: "grid", gap: 12 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act(async () => {
+                  const result = await adminApi.grantTicket(player.uid, grant.tier, grant.amount, grant.reason.trim());
+                  setPlayer({ ...player, tickets: { ...player.tickets, ...result.tickets } });
+                  setGrant({ ...grant, reason: "" });
+                  setTicketModalOpen(false);
+                  return `${grant.amount} ticket(s) ${grant.tier} crédité(s).`;
+                });
+              }}
+            >
+              <div className={styles.grid2}>
+                <label className={styles.field}><span>Palier</span><select value={grant.tier} onChange={(e) => setGrant({ ...grant, tier: e.target.value })}><option value="bronze">Bronze</option><option value="argent">Argent</option><option value="or">Or</option></select></label>
+                <label className={styles.field}><span>Nombre</span><input type="number" min={1} max={10} value={grant.amount} onChange={(e) => setGrant({ ...grant, amount: Math.min(10, Math.max(1, Math.floor(Number(e.target.value) || 1))) })} /></label>
+              </div>
+              <label className={styles.field}><span>Motif</span><input value={grant.reason} maxLength={200} onChange={(e) => setGrant({ ...grant, reason: e.target.value })} placeholder="ex. ticket perdu suite à un bug" /></label>
+              <div className={styles.row} style={{ justifyContent: "flex-end" }}>
+                <button type="button" className={styles.btn} disabled={busy} onClick={() => setTicketModalOpen(false)}>Annuler</button>
+                <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={busy || !grant.reason.trim()}>Créditer</button>
+              </div>
             </form>
-            <h3>Offrir un cosmétique</h3>
-            <p className={styles.hint} style={{ marginTop: 0 }}>
-              Il arrive dans la collection du joueur, qui l&apos;équipe lui-même. Même un cosmétique inactif peut être offert (pratique pour tester un style d&apos;animation).
-            </p>
-            <form className={styles.row} data-testid="grant-cosmetic" onSubmit={(e) => { e.preventDefault(); void act(async () => {
-              const result = await adminApi.grantCosmetic(player.uid, gift.cosmeticId, gift.reason.trim());
-              const name = catalog.find((item) => item.id === gift.cosmeticId)?.name ?? gift.cosmeticId;
-              setPlayer({ ...player, cosmetics: result.cosmetics });
-              setGift({ cosmeticId: "", reason: "" });
-              return `« ${name} » offert : il est dans la collection du joueur.`;
-            }); }}>
-              <label className={styles.field} style={{ minWidth: 220 }}><span>Cosmétique</span>
+          </AdminModal>
+
+          <AdminModal
+            open={giftModalOpen}
+            onClose={() => setGiftModalOpen(false)}
+            preventClose={busy}
+            size="md"
+            title={`Offrir un cosmétique à ${player.name}`}
+            subtitle="Arrive directement dans la collection du joueur (même un cosmétique inactif peut être offert pour tester)."
+          >
+            <form
+              style={{ display: "grid", gap: 12 }}
+              data-testid="grant-cosmetic"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act(async () => {
+                  const result = await adminApi.grantCosmetic(player.uid, gift.cosmeticId, gift.reason.trim());
+                  const name = catalog.find((item) => item.id === gift.cosmeticId)?.name ?? gift.cosmeticId;
+                  setPlayer({ ...player, cosmetics: result.cosmetics });
+                  setGift({ cosmeticId: "", reason: "" });
+                  setGiftModalOpen(false);
+                  return `« ${name} » offert : il est dans la collection du joueur.`;
+                });
+              }}
+            >
+              <label className={styles.field}><span>Cosmétique</span>
                 <select value={gift.cosmeticId} onChange={(e) => setGift({ ...gift, cosmeticId: e.target.value })}>
                   <option value="">Choisir…</option>
                   {(Object.keys(COSMETIC_TYPE_LABELS) as Array<CosmeticDefinition["type"]>).map((type) => {
@@ -113,15 +164,15 @@ export function PlayersAdmin() {
                   })}
                 </select>
               </label>
-              <label className={styles.field} style={{ flex: 1 }}><span>Motif</span><input value={gift.reason} maxLength={200} onChange={(e) => setGift({ ...gift, reason: e.target.value })} placeholder="ex. test du style « Braise »" /></label>
-              <button type="submit" className={styles.btn} disabled={busy || !gift.cosmeticId || !gift.reason.trim()} style={{ alignSelf: "end" }}>Offrir</button>
+              <label className={styles.field}><span>Motif</span><input value={gift.reason} maxLength={200} onChange={(e) => setGift({ ...gift, reason: e.target.value })} placeholder="ex. test du style « Braise »" /></label>
+              <div className={styles.row} style={{ justifyContent: "flex-end" }}>
+                <button type="button" className={styles.btn} disabled={busy} onClick={() => setGiftModalOpen(false)}>Annuler</button>
+                <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={busy || !gift.cosmeticId || !gift.reason.trim()}>Offrir</button>
+              </div>
             </form>
-            {player.cosmetics.length > 0 && (
-              <p className={styles.hint}>Possédés : {player.cosmetics.map((id) => catalog.find((item) => item.id === id)?.name ?? id).join(", ")}</p>
-            )}
-          </section>
-          <section className={styles.panel}>
-            <h2>Parcours d’événement</h2>
+          </AdminModal>
+
+          <AdminPanel title={`Parcours d’événement (${player.runs.length})`}>
             {player.runs.length === 0 ? <p className={styles.hint}>Aucun parcours.</p> : (
               <div className={styles.tableWrap}>
                 <table className={styles.table}>
@@ -154,7 +205,7 @@ export function PlayersAdmin() {
                 </table>
               </div>
             )}
-          </section>
+          </AdminPanel>
         </>
       )}
     </div>

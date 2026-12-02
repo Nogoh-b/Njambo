@@ -15,9 +15,19 @@ import {
   FxEngine,
   type FxImpactEvent,
   type FxPoint,
+  type FxPowerBurstInput,
   type FxProjectile,
   type FxProjectileInput,
 } from "./fxEngine";
+
+export type FxPowerTone = "gold" | "pink" | "teal" | "cobalt";
+
+const POWER_LAUNCH_PALETTES: Record<FxPowerTone, readonly string[]> = {
+  gold: ["#f2bb45", "#fff3cc", "#ff9e2c"],
+  pink: ["#ff5b82", "#ffd2de", "#ff8da8"],
+  teal: ["#1de4be", "#c9fff4", "#38bdf8"],
+  cobalt: ["#6fa8ff", "#d9e8ff", "#38bdf8"],
+};
 
 export interface TableFxCanvasHandle {
   launch: (input: FxProjectileInput) => FxProjectile | null;
@@ -26,6 +36,9 @@ export interface TableFxCanvasHandle {
   spawnCardBurst: (x: number, y: number, color?: string) => void;
   spawnShockwave: (x: number, y: number, color?: string, maxR?: number) => void;
   spawnDrumWaves: (x: number, y: number, color?: string) => void;
+  spawnPowerLaunch: (tone: FxPowerTone, balanced?: boolean) => void;
+  spawnPowerBurst: (input: FxPowerBurstInput) => void;
+  spawnSpark: (x: number, y: number, color?: string) => void;
   clear: () => void;
 }
 
@@ -36,6 +49,14 @@ interface TableFxCanvasProps {
   enableSignatureFx?: boolean;
   enableEmbers?: boolean;
   onImpact?: (event: FxImpactEvent) => void;
+}
+
+/** Plafond DPR du canvas FX plein écran : 1,5 réduit de ~44 % le fill-rate Retina/mobile sans perte visible. */
+export const MAX_FX_CANVAS_DPR = 1.5;
+
+export function resolveFxCanvasDpr(devicePixelRatio: number | undefined, lite: boolean): number {
+  const safeDpr = Number.isFinite(devicePixelRatio) && (devicePixelRatio ?? 0) > 0 ? (devicePixelRatio as number) : 1;
+  return Math.min(safeDpr, lite ? 1 : MAX_FX_CANVAS_DPR);
 }
 
 const EMOJI_SPRITE_CACHE = new Map<string, HTMLCanvasElement>();
@@ -87,7 +108,7 @@ export const TableFxCanvas = forwardRef<TableFxCanvasHandle, TableFxCanvasProps>
     const canvas = canvasRef.current;
     if (!canvas || typeof window === "undefined") return;
     const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, lite ? 1 : 2);
+    const dpr = resolveFxCanvasDpr(window.devicePixelRatio, lite);
     const w = Math.max(1, rect.width);
     const h = Math.max(1, rect.height);
     dprRef.current = dpr;
@@ -181,7 +202,7 @@ export const TableFxCanvas = forwardRef<TableFxCanvasHandle, TableFxCanvasProps>
       }
     }
 
-    // 3. Ondes de choc
+    // 3. Ondes de choc & halos de pouvoir
     for (const sw of engine.shockwaves) {
       ctx.globalAlpha = Math.max(0, sw.life * 0.85);
       ctx.strokeStyle = sw.color;
@@ -189,6 +210,32 @@ export const TableFxCanvas = forwardRef<TableFxCanvasHandle, TableFxCanvasProps>
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
       ctx.stroke();
+    }
+    if (engine.halos.length > 0) {
+      for (const halo of engine.halos) {
+        const alpha = halo.life > 0.8 ? (1 - halo.life) / 0.2 : Math.max(0, halo.life / 0.8);
+        if (halo.ring) {
+          ctx.save();
+          ctx.globalAlpha = alpha * 0.82;
+          ctx.strokeStyle = halo.color;
+          ctx.lineWidth = 2;
+          if (halo.dashed) ctx.setLineDash([6, 5]);
+          ctx.beginPath();
+          ctx.arc(halo.x, halo.y, halo.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          const grad = ctx.createRadialGradient(halo.x, halo.y, 0, halo.x, halo.y, Math.max(1, halo.r));
+          grad.addColorStop(0, halo.color);
+          grad.addColorStop(0.55, halo.color);
+          grad.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.globalAlpha = alpha * 0.34;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(halo.x, halo.y, halo.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     // 4. Projectiles d'émojis en vol (sprites offscreen mis en cache)
@@ -215,8 +262,14 @@ export const TableFxCanvas = forwardRef<TableFxCanvasHandle, TableFxCanvasProps>
       }
     }
 
-    // 5. Particules d'éclat / traînée
+    // 5. Particules d'éclat / traînée / salves de pouvoir
+    let usingLighter = false;
     for (const pt of engine.particles) {
+      const wantLighter = Boolean(pt.additive && !pt.glyph);
+      if (wantLighter !== usingLighter) {
+        ctx.globalCompositeOperation = wantLighter ? "lighter" : "source-over";
+        usingLighter = wantLighter;
+      }
       ctx.globalAlpha = Math.max(0, pt.life);
       if (pt.glyph) {
         const sprite = getEmojiSprite(pt.glyph, 15, dpr);
@@ -229,13 +282,50 @@ export const TableFxCanvas = forwardRef<TableFxCanvasHandle, TableFxCanvasProps>
           ctx.textBaseline = "middle";
           ctx.fillText(pt.glyph, pt.x, pt.y);
         }
+      } else if (pt.shape === "streak") {
+        const ang = pt.angle ?? Math.atan2(pt.vy, pt.vx);
+        const half = pt.r * 2.1;
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = Math.max(1.2, pt.r * 0.45);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(pt.x - Math.cos(ang) * half, pt.y - Math.sin(ang) * half);
+        ctx.lineTo(pt.x + Math.cos(ang) * half, pt.y + Math.sin(ang) * half);
+        ctx.stroke();
+      } else if (pt.shape === "diamond" || pt.shape === "star") {
+        const rad = pt.r * (0.55 + pt.life * 0.45);
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        ctx.rotate(pt.angle ?? 0);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        if (pt.shape === "diamond") {
+          ctx.moveTo(0, -rad);
+          ctx.lineTo(rad, 0);
+          ctx.lineTo(0, rad);
+          ctx.lineTo(-rad, 0);
+        } else {
+          const inner = rad * 0.36;
+          ctx.moveTo(0, -rad);
+          ctx.lineTo(inner, -inner);
+          ctx.lineTo(rad, 0);
+          ctx.lineTo(inner, inner);
+          ctx.lineTo(0, rad);
+          ctx.lineTo(-inner, inner);
+          ctx.lineTo(-rad, 0);
+          ctx.lineTo(-inner, -inner);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       } else {
         ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, pt.r * (0.55 + pt.life * 0.45), 0, Math.PI * 2);
         ctx.fill();
       }
     }
+    if (usingLighter) ctx.globalCompositeOperation = "source-over";
 
     // 6. Braises dorées d'ambiance (Ngata / Hype Overdrive, coupées en lite)
     if (engine.embers.length > 0) {
@@ -335,6 +425,23 @@ export const TableFxCanvas = forwardRef<TableFxCanvasHandle, TableFxCanvasProps>
     },
     spawnDrumWaves(x, y, color = "#ffcf40") {
       engineRef.current?.spawnDrumWaves(x, y, color);
+      ensureRunning();
+    },
+    spawnPowerLaunch(tone, balanced = false) {
+      const engine = engineRef.current;
+      if (!engine) return;
+      if (sizeRef.current.w === 0) resize();
+      const { w, h } = sizeRef.current;
+      const palette = POWER_LAUNCH_PALETTES[tone] ?? POWER_LAUNCH_PALETTES.gold;
+      engine.spawnPowerLaunch(w / 2, h / 2, palette, balanced ? 22 : 34, Math.min(w, h) * 0.42);
+      ensureRunning();
+    },
+    spawnPowerBurst(input) {
+      engineRef.current?.spawnPowerBurst(input);
+      ensureRunning();
+    },
+    spawnSpark(x, y, color = "#f2bb45") {
+      engineRef.current?.spawnSpark(x, y, color);
       ensureRunning();
     },
     clear() {

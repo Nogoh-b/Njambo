@@ -3,13 +3,20 @@ import {
   COSMETIC_SLOT,
   COSMETIC_TYPES,
   DEFAULT_COSMETIC_IDENTITY_CONFIG,
+  DEFAULT_ECONOMY,
+  allCosmeticIdsInOffer,
+  applyRewardToInventory,
+  cosmeticSlotFor,
   equippedCopy,
   filterPlayerCosmeticsByConfig,
+  isBundleFullyEquipped,
   isCosmeticTypeEnabled,
   primaryCosmeticReward,
   readCosmeticIdentityConfig,
   readPlayerCosmetics,
+  resolveBundleComponents,
   validateCosmetic,
+  validateCosmeticBundleItems,
   validateCosmeticIdentityConfig,
   validateShopOffer,
   type CosmeticDefinition,
@@ -99,7 +106,9 @@ describe("identité cosmétique joueur complète (13 types administrables)", () 
     const equipped: Record<string, unknown> = {};
     for (const sample of samples) {
       expect(validateCosmetic(sample), sample.id).toEqual([]);
-      equipped[COSMETIC_SLOT[sample.type]] = equippedCopy(sample);
+      const slot = cosmeticSlotFor(sample.type);
+      expect(slot).toBeTruthy();
+      if (slot) equipped[slot] = equippedCopy(sample);
     }
 
     const parsed = readPlayerCosmetics(equipped);
@@ -208,5 +217,117 @@ describe("identité cosmétique joueur complète (13 types administrables)", () 
     expect(validateShopOffer(offer)).toBeNull();
     expect(primaryCosmeticReward(offer)?.cosmeticId).toBe("face_acajou_ivoire");
     expect(validateShopOffer({ ...offer, rewards: [{ type: "nkap" as const, amount: 100 }] })).toBeTruthy();
+  });
+
+  it("valide, débloque et équipe un ensemble cosmétique (mélange dos + face + arche + plateau)", () => {
+    expect(COSMETIC_TYPES).toContain("bundle");
+    expect(cosmeticSlotFor("bundle")).toBeNull();
+    expect(COSMETIC_SLOT.card_back).toBe("cardBack");
+
+    const back: CosmeticDefinition = {
+      id: "dos_royal_mboa",
+      type: "card_back",
+      name: "Dos Royal",
+      imageUrl: "/assets/njambo/books/card-back-256.webp",
+      rarity: "rare",
+      published: true,
+    };
+    const face: CosmeticDefinition = {
+      id: "face_acajou_mboa",
+      type: "card_face",
+      name: "Face Acajou",
+      rarity: "epique",
+      published: true,
+      cardFace: { face: "acajou_ivoire", fourColor: false },
+    };
+    const arc: CosmeticDefinition = {
+      id: "arche_soleil_mboa",
+      type: "hand_arc",
+      name: "Arche Soleil",
+      imageUrl: "/assets/njambo/table/hand-arc-2a.webp",
+      rarity: "epique",
+      published: true,
+    };
+    const back2: CosmeticDefinition = {
+      ...back,
+      id: "dos_royal_2",
+      name: "Dos Royal 2",
+    };
+
+    const bundle: CosmeticDefinition = {
+      id: "set_royal_mboa",
+      type: "bundle",
+      name: "Set Royal du Mboa",
+      description: "Dos, face et arche coordonnés.",
+      rarity: "legendaire",
+      published: true,
+      bundleItems: [back.id, face.id, arc.id],
+    };
+
+    const catalog = new Map<string, CosmeticDefinition>([
+      [back.id, back],
+      [face.id, face],
+      [arc.id, arc],
+      [back2.id, back2],
+      [bundle.id, bundle],
+    ]);
+
+    expect(validateCosmetic(bundle)).toEqual([]);
+    expect(validateCosmeticBundleItems(bundle, catalog)).toEqual([]);
+    // Refuse un ensemble avec moins de 2 pièces
+    expect(validateCosmetic({ ...bundle, bundleItems: [back.id] }).length).toBeGreaterThan(0);
+    // Refuse deux pièces du même type (ex. 2 dos de cartes)
+    expect(validateCosmeticBundleItems({ ...bundle, bundleItems: [back.id, back2.id] }, catalog).length).toBeGreaterThan(0);
+    // Refuse l'auto-référence et l'imbrication
+    expect(validateCosmetic({ ...bundle, bundleItems: [back.id, bundle.id] }).length).toBeGreaterThan(0);
+
+    // Résolution des pièces + résumé + prix d'ensemble
+    const resolved = resolveBundleComponents(bundle, catalog);
+    expect(resolved.map((p) => p.id)).toEqual([back.id, face.id, arc.id]);
+    expect(cosmeticIdentitySummary(bundle, catalog)).toContain("3 pièces");
+    expect(cosmeticIdentitySummary(bundle, catalog)).toContain("Dos de carte");
+    const singleCauris = suggestedCosmeticPrices("epique", 1).find((p) => p.currency === "cauris")!.amount;
+    const bundleCauris = suggestedCosmeticPrices("epique", 3).find((p) => p.currency === "cauris")!.amount;
+    expect(bundleCauris).toBeGreaterThan(singleCauris);
+
+    // Attribution de récompense : débloque l'ensemble ET toutes ses pièces, et compense en Koris si tout est déjà possédé
+    const reward = {
+      type: "cosmetic" as const,
+      cosmeticId: bundle.id,
+      rarity: bundle.rarity,
+      name: bundle.name,
+      bundleItems: bundle.bundleItems,
+    };
+    const firstGrant = applyRewardToInventory(DEFAULT_ECONOMY, { cosmetics: [back.id] }, reward, 1_000);
+    expect(firstGrant.inventory.cosmetics).toEqual(expect.arrayContaining([bundle.id, back.id, face.id, arc.id]));
+    expect(firstGrant.economy.cauris).toBe(DEFAULT_ECONOMY.cauris);
+
+    const dupGrant = applyRewardToInventory(firstGrant.economy, firstGrant.inventory, reward, 2_000);
+    expect(dupGrant.economy.cauris).toBeGreaterThan(firstGrant.economy.cauris);
+
+    // Offre Boutique d'ensemble : validation + allCosmeticIdsInOffer
+    const bundleOffer = {
+      id: "cos_set_royal_mboa",
+      type: "cosmetic" as const,
+      title: bundle.name,
+      description: bundle.description ?? "",
+      badge: "Ensemble · 3 pièces",
+      prices: suggestedCosmeticPrices(bundle.rarity, 3),
+      rewards: [reward],
+      published: true,
+      revision: 1,
+    };
+    expect(validateShopOffer(bundleOffer)).toBeNull();
+    expect(allCosmeticIdsInOffer(bundleOffer)).toEqual([bundle.id, back.id, face.id, arc.id]);
+
+    // Détection d'équipement complet de l'ensemble
+    const partialEquipped = readPlayerCosmetics({ cardBack: equippedCopy(back), cardFace: equippedCopy(face) });
+    expect(isBundleFullyEquipped(bundle, partialEquipped, catalog)).toBe(false);
+    const fullEquipped = readPlayerCosmetics({
+      cardBack: equippedCopy(back),
+      cardFace: equippedCopy(face),
+      handArc: equippedCopy(arc),
+    });
+    expect(isBundleFullyEquipped(bundle, fullEquipped, catalog)).toBe(true);
   });
 });

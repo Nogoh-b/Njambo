@@ -231,6 +231,12 @@
   color: #fff0a8;
 }
 
+.modeEvent {
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.24), rgba(255, 207, 64, 0.2));
+  border: 1px solid rgba(232, 165, 255, 0.52);
+  color: #f4d6ff;
+}
+
 .ngataStamp {
   height: 20px;
   padding: 0 8px;
@@ -278,6 +284,11 @@
   color: #ff8ca5;
   background: rgba(255, 71, 114, 0.12);
   border: 1px solid rgba(255, 71, 114, 0.3);
+}
+
+.deltaEvent {
+  font-size: 13px;
+  letter-spacing: 0.02em;
 }
 
 /* ── ÉTAT VIDE ───────────────────────────────────────────────────────────── */

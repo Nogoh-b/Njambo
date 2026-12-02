@@ -48,7 +48,19 @@ interface LobbyContextValue {
   findAvailableRoom: (filters?: RoomFilters) => Promise<RoomDoc | null>;
 }
 
+/** Sous-ensemble stable pour le routeur racine (ne re-rend pas sur `publicRooms` ou `roomError`). */
+export type LobbySessionContextValue = Pick<
+  LobbyContextValue,
+  | "currentRoom"
+  | "resumeActiveRoom"
+  | "restoreWaitingRoom"
+  | "activeRoomHint"
+  | "refreshActiveRoomHint"
+  | "leaveRoom"
+>;
+
 const LobbyContext = createContext<LobbyContextValue | null>(null);
+const LobbySessionContext = createContext<LobbySessionContextValue | null>(null);
 
 /* ── Helpers ── */
 
@@ -374,6 +386,15 @@ export function LobbyProvider({ children }: { children: ReactNode }) {
     await callBackend("startGame", { roomId: currentRoom.id });
   }, [user, currentRoom]);
 
+  const sessionValue = useMemo<LobbySessionContextValue>(() => ({
+    currentRoom,
+    resumeActiveRoom,
+    restoreWaitingRoom,
+    activeRoomHint,
+    refreshActiveRoomHint,
+    leaveRoom,
+  }), [currentRoom, resumeActiveRoom, restoreWaitingRoom, activeRoomHint, refreshActiveRoomHint, leaveRoom]);
+
   const value = useMemo<LobbyContextValue>(() => ({
     currentRoom, roomError, clearError, createRoom, joinRoomByCode, joinRoomById,
     leaveRoom, setReady, startGame, resumeActiveRoom, restoreWaitingRoom, activeRoomHint,
@@ -381,18 +402,24 @@ export function LobbyProvider({ children }: { children: ReactNode }) {
   }), [currentRoom, roomError, clearError, createRoom, joinRoomByCode, joinRoomById, leaveRoom, setReady, startGame, resumeActiveRoom, restoreWaitingRoom, activeRoomHint, refreshActiveRoomHint, publicRooms, searchRooms, findAvailableRoom]);
 
   return (
-    <LobbyContext.Provider
-      value={value}
-    >
-      {children}
-    </LobbyContext.Provider>
+    <LobbySessionContext.Provider value={sessionValue}>
+      <LobbyContext.Provider value={value}>
+        {children}
+      </LobbyContext.Provider>
+    </LobbySessionContext.Provider>
   );
 }
 
-/* ═══════════════ Hook public ═══════════════ */
+/* ═══════════════ Hooks publics ═══════════════ */
 
 export function useLobby(): LobbyContextValue {
   const ctx = useContext(LobbyContext);
   if (!ctx) throw new Error("useLobby must be used inside <LobbyProvider>");
+  return ctx;
+}
+
+export function useLobbySession(): LobbySessionContextValue {
+  const ctx = useContext(LobbySessionContext);
+  if (!ctx) throw new Error("useLobbySession must be used inside <LobbyProvider>");
   return ctx;
 }

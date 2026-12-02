@@ -3,6 +3,7 @@
 // Import type-only (aucun cycle à l'exécution) : le modèle de script générique
 // des cartes pouvoir vit dans engine/power/types.ts.
 import type { PlayerCosmetics } from "../domain";
+import type { Reward } from "../domain/catalog";
 import type { PowerBorderId, PowerBorderParticlesMode } from "../domain/powerBorders";
 import type {
   PowerChoices,
@@ -384,6 +385,11 @@ export interface MatchHistoryEntry {
   resultType: ResultType;
   doubles: boolean;
   roomId?: string;
+  eventTitle?: string;
+  stageTitle?: string;
+  eventWonPrize?: boolean;
+  eventGrandPrize?: boolean;
+  eventRewards?: Reward[];
   createdAt: number;
 }
 
@@ -405,6 +411,8 @@ export interface Flight {
   fxTone?: PowerFxTone;
   /** Durée du vol (ms). Défaut : anim.dropFlight (carte posée). */
   durationMs?: number;
+  /** Callback appelé sur l'image exacte de fin d'animation WAAPI (relais sans décalage setTimeout). */
+  onFinished?: () => void;
 }
 
 /* ───── Résultat de partie (union discriminée par `type`) ───── */
@@ -453,6 +461,34 @@ export interface ResultSettlementEntry {
   crownsDelta?: number;
 }
 
+/** Bilan d'événement d'un joueur à l'issue d'une manche d'événement (calculé côté serveur). */
+export interface MatchEventOutcome {
+  eventId: string;
+  eventTitle: string;
+  runId: string;
+  mode: "pve" | "pvp";
+  won: boolean;
+  kind: "advance" | "completed" | "life_lost" | "eliminated";
+  stageIndex: number;
+  stageOrder: number;
+  stageTitle: string;
+  totalStages: number;
+  losses: number;
+  allowedLosses: number;
+  /** Récompenses effectivement créditées au joueur sur cette manche (vide si défaite ou déjà réclamées). */
+  rewards: Reward[];
+  /** Récompenses prévues sur cette table (montre le prix manqué en cas de défaite). */
+  stageRewards: Reward[];
+  /** Grand Prix final remporté sur cette manche. */
+  grandPrizeWon: boolean;
+  /** Parcours parfait (0 vie perdue, 0 rachat). */
+  perfect?: boolean;
+  /** Points de classement gagnés sur cette manche (si classement actif). */
+  pointsGained?: number;
+  /** Points de saison gagnés sur cette manche. */
+  seasonPoints?: number;
+}
+
 /** Résultat complet exposé à l'UI (gagnant + gain + infos de la victoire). */
 export type Result = (InstantWinCore | LastTrickWinCore) & {
   series?: { total: number; scores: number[] };
@@ -465,6 +501,8 @@ export type Result = (InstantWinCore | LastTrickWinCore) & {
   players?: Player[];
   /** Règlement par joueur, aligné sur `players` via `playerIdx`. */
   settlement?: ResultSettlementEntry[];
+  /** Bilan et récompenses d'événement pour le joueur local (mode événement). */
+  eventOutcome?: MatchEventOutcome;
 };
 
 /* ───── Config du jeu (règles, vitesses d'animation) ───── */

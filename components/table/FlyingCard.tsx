@@ -27,6 +27,8 @@ const FLIP_EASING = "cubic-bezier(0.25, 0.85, 0.35, 1)";
 export const FlyingCard = memo(function FlyingCard({ f, effects = true, balanced = false }: FlyingCardProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const flipperRef = useRef<HTMLDivElement | null>(null);
+  const onFinishedRef = useRef(f.onFinished);
+  onFinishedRef.current = f.onFinished;
 
   const dur = f.durationMs ?? GAME_CONFIG.anim.dropFlight;
   const w = f.w;
@@ -91,6 +93,16 @@ export const FlyingCard = memo(function FlyingCard({ f, effects = true, balanced
       fill: "forwards",
     });
 
+    let cancelled = false;
+    void moveAnim.finished.then(
+      () => {
+        if (!cancelled) onFinishedRef.current?.();
+      },
+      () => {
+        /* ignore cancelled animation */
+      },
+    );
+
     let flipAnim: Animation | null = null;
     if (flipMidFlight && flipperRef.current && typeof flipperRef.current.animate === "function") {
       flipAnim = flipperRef.current.animate(
@@ -105,6 +117,7 @@ export const FlyingCard = memo(function FlyingCard({ f, effects = true, balanced
     }
 
     return () => {
+      cancelled = true;
       moveAnim.cancel();
       flipAnim?.cancel();
     };

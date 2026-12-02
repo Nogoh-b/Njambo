@@ -8,8 +8,8 @@ export type Reward =
   | { type: "energy_pass"; durationMinutes: number }
   | { type: "booster_book"; boosterId: string; amount: number }
   | { type: "card"; cardId: string; rarity: CardRarity }
-  /** Phase 5 : cosmétique (nom/image copiés pour l'affichage des gains). */
-  | { type: "cosmetic"; cosmeticId: string; rarity: CosmeticRarity; name?: string; imageUrl?: string };
+  /** Phase 5 : cosmétique ou ensemble cosmétique (nom/image/pièces copiés pour l'affichage et l'attribution). */
+  | { type: "cosmetic"; cosmeticId: string; rarity: CosmeticRarity; name?: string; imageUrl?: string; bundleItems?: string[] };
 
 export type ShopCurrency = "cauris" | "nkap" | "xaf";
 
@@ -224,10 +224,19 @@ export function applyRewardToInventory<TInv extends Record<string, unknown>>(
     nextInventory.boosterBooks[reward.boosterId] = Number(nextInventory.boosterBooks[reward.boosterId] ?? 0) + reward.amount;
   }
   if (reward.type === "cosmetic") {
-    if (nextInventory.cosmetics.includes(reward.cosmeticId)) {
+    const itemsToGrant = Array.isArray(reward.bundleItems) && reward.bundleItems.length > 0
+      ? [reward.cosmeticId, ...reward.bundleItems]
+      : [reward.cosmeticId];
+    const alreadyHadMain = nextInventory.cosmetics.includes(reward.cosmeticId);
+    let addedAny = false;
+    for (const id of itemsToGrant) {
+      if (typeof id === "string" && id && !nextInventory.cosmetics.includes(id)) {
+        nextInventory.cosmetics.push(id);
+        addedAny = true;
+      }
+    }
+    if (alreadyHadMain && !addedAny) {
       nextEconomy.cauris += COSMETIC_DUPLICATE_CAURIS[reward.rarity] ?? 10;
-    } else {
-      nextInventory.cosmetics.push(reward.cosmeticId);
     }
   }
   if (reward.type === "card") {

@@ -11,6 +11,7 @@ import { generateSecureId } from "@/lib/cryptoUtils";
 import { cardIdFromFileName, powerPackArchiveImageBudget, POWER_PACK_ARCHIVE_LIMIT, readPowerPackArchive, type PowerPackArchiveDetails, type PowerPackImage } from "@/lib/powerPackArchive";
 import { adminApi, adminErrorText, uploadPowerPackArchive, uploadPowerPackArt } from "./adminApi";
 import { adminHref, powerPackHref } from "./adminRoutes";
+import { AdminModal, AdminPanel } from "./adminUi";
 import { exportPowerPack, optimizePowerPackImage, powerPackOriginal, powerPackZip } from "./powerPackImages";
 import styles from "./AdminConsole.module.css";
 import packStyles from "./PowerPackAdmin.module.css";
@@ -138,7 +139,7 @@ function PackList({ active, packs }: { active: AssetPackId; packs: readonly Impo
     <>
       <PackHeader title="Packs de cartes Pouvoir"><p>Choisissez les illustrations utilisées dans le jeu.</p></PackHeader>
       <PackNotice notice={notice} />
-      <section className={styles.panel}>
+      <AdminPanel title="Importer ou créer un pack">
         <div className={styles.row}>
           <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy) || atLimit} onClick={() => zipInput.current?.click()}>Importer un ZIP</button>
           <button type="button" className={styles.btn} disabled={Boolean(busy) || atLimit} onClick={() => { setMode("create"); setArchive(null); setDetails(EMPTY_DETAILS); setNotice(null); }}>Créer un pack</button>
@@ -150,20 +151,27 @@ function PackList({ active, packs }: { active: AssetPackId; packs: readonly Impo
         </div>
         <p className={styles.hint}>Importez un ZIP exporté par Njambo ou un ZIP d’images PNG, JPEG ou WebP nommées d’après les cartes, par exemple <code>vent_nord.webp</code>.</p>
         {atLimit && <p className={styles.hint}>La limite de {IMPORTED_POWER_PACK_LIMITS.packs} packs importés est atteinte.</p>}
-        {mode && (mode === "create" || archive) && (
-          <form className={packStyles.form} onSubmit={(event) => void save(event)}>
-            {archive && <strong>{archive.file} · {archive.images.length} illustration(s)</strong>}
-            <DetailsFields value={details} onChange={setDetails} />
-            <div className={styles.row}>
-              <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy) || atLimit}>{archive ? "Importer le pack" : "Enregistrer le pack"}</button>
-              <button type="button" className={styles.btn} disabled={Boolean(busy)} onClick={() => { setMode(null); setArchive(null); }}>Annuler</button>
-            </div>
-          </form>
-        )}
         {busy && <p role="status" className={styles.hint}>{busy}</p>}
-      </section>
-      <section className={styles.panel}>
-        <h2>Packs disponibles</h2>
+      </AdminPanel>
+
+      <AdminModal
+        open={Boolean(mode && (mode === "create" || archive))}
+        onClose={() => { setMode(null); setArchive(null); }}
+        preventClose={Boolean(busy)}
+        size="md"
+        title={archive ? "Importer le pack depuis un ZIP" : "Créer un pack de cartes Pouvoir"}
+        subtitle={archive ? `${archive.file} · ${archive.images.length} illustration(s)` : undefined}
+      >
+        <form className={packStyles.form} style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }} onSubmit={(event) => void save(event)}>
+          <DetailsFields value={details} onChange={setDetails} />
+          <div className={styles.row} style={{ justifyContent: "flex-end" }}>
+            <button type="button" className={styles.btn} disabled={Boolean(busy)} onClick={() => { setMode(null); setArchive(null); }}>Annuler</button>
+            <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy) || atLimit}>{archive ? "Importer le pack" : "Enregistrer le pack"}</button>
+          </div>
+        </form>
+      </AdminModal>
+
+      <AdminPanel title="Packs disponibles">
         <div className={packStyles.packGrid}>
           {assetPacksForScope("powers", packs).map((pack) => {
             const imported = packs.find((item) => item.id === pack.id);
@@ -179,7 +187,7 @@ function PackList({ active, packs }: { active: AssetPackId; packs: readonly Impo
             );
           })}
         </div>
-      </section>
+      </AdminPanel>
     </>
   );
 }
@@ -237,7 +245,7 @@ function PackDetail({ pack, imported, active, canDuplicate }: { pack: Pack; impo
       <Link className={packStyles.back} href={adminHref("packs")}>← Tous les packs</Link>
       <PackHeader title={pack.name}><p>{pack.description}</p></PackHeader>
       <PackNotice notice={notice} />
-      <section className={styles.panel}>
+      <AdminPanel title="Actions du pack">
         <div className={styles.row}>
           <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={active || Boolean(busy)} onClick={() => void run("Activation…", async () => {
             await adminApi.saveAssetPack(pack.id, "powers");
@@ -270,33 +278,55 @@ function PackDetail({ pack, imported, active, canDuplicate }: { pack: Pack; impo
           const files = Array.from(event.dataTransfer.files);
           if (files.length) void run("Import des images…", () => bulkUpload(files));
         }}>Glissez les images ici ou sélectionnez-les avec « Importer des images ». Nommez-les d’après les cartes (par exemple <code>vent_nord.webp</code>).</p>}
-        {details && <form className={packStyles.form} onSubmit={(event) => {
-          event.preventDefault();
-          void run("Enregistrement…", async () => {
-            const { pack: updated } = await adminApi.savePowerPack({ ...details, id: pack.id });
-            replacePack(updated);
-            setDetails(null);
-            setNotice({ kind: "ok", text: "Pack mis à jour." });
-          });
-        }}>
-          <DetailsFields value={details} onChange={setDetails} lockFormat={Boolean(imported && Object.keys(imported.art).length)} />
-          <div className={styles.row}>
-            <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy)}>Enregistrer</button>
-            <button type="button" className={styles.btn} onClick={() => setDetails(null)}>Annuler</button>
-          </div>
-        </form>}
-        {confirmDelete && <div className={`${styles.row} ${packStyles.form}`}>
-          <span>Supprimer le pack « {pack.name} » ?</span>
-          <button type="button" className={`${styles.btn} ${styles.danger}`} disabled={active || Boolean(busy)} onClick={() => void run("Suppression…", async () => {
-            await adminApi.deletePowerPack(pack.id);
-            setImportedPacks(getImportedPowerPacks().filter((item) => item.id !== pack.id));
-            router.replace(adminHref("packs"));
-          })}>Confirmer</button>
-          <button type="button" className={styles.btn} onClick={() => setConfirmDelete(false)}>Annuler</button>
-        </div>}
-      </section>
-      <section className={styles.panel}>
-        <h2>Illustrations</h2>
+      </AdminPanel>
+
+      <AdminModal
+        open={Boolean(details)}
+        onClose={() => setDetails(null)}
+        preventClose={Boolean(busy)}
+        size="md"
+        title={`Modifier le pack « ${pack.name} »`}
+      >
+        {details && (
+          <form className={packStyles.form} style={{ marginTop: 0, paddingTop: 0, borderTop: 0 }} onSubmit={(event) => {
+            event.preventDefault();
+            void run("Enregistrement…", async () => {
+              const { pack: updated } = await adminApi.savePowerPack({ ...details, id: pack.id });
+              replacePack(updated);
+              setDetails(null);
+              setNotice({ kind: "ok", text: "Pack mis à jour." });
+            });
+          }}>
+            <DetailsFields value={details} onChange={setDetails} lockFormat={Boolean(imported && Object.keys(imported.art).length)} />
+            <div className={styles.row} style={{ justifyContent: "flex-end" }}>
+              <button type="button" className={styles.btn} onClick={() => setDetails(null)}>Annuler</button>
+              <button type="submit" className={`${styles.btn} ${styles.primary}`} disabled={Boolean(busy)}>Enregistrer</button>
+            </div>
+          </form>
+        )}
+      </AdminModal>
+
+      <AdminModal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        preventClose={Boolean(busy)}
+        size="md"
+        title={`Supprimer le pack « ${pack.name} » ?`}
+        footer={
+          <>
+            <button type="button" className={styles.btn} onClick={() => setConfirmDelete(false)}>Annuler</button>
+            <button type="button" className={`${styles.btn} ${styles.danger}`} disabled={active || Boolean(busy)} onClick={() => void run("Suppression…", async () => {
+              await adminApi.deletePowerPack(pack.id);
+              setImportedPacks(getImportedPowerPacks().filter((item) => item.id !== pack.id));
+              router.replace(adminHref("packs"));
+            })}>Confirmer la suppression</button>
+          </>
+        }
+      >
+        <p style={{ margin: 0 }}>Cette action supprime définitivement ce pack importé et ses illustrations personnalisées.</p>
+      </AdminModal>
+
+      <AdminPanel title={`Illustrations (${BUILTIN_POWER_ART_IDS.length})`}>
         <div className={packStyles.cardGrid}>
           {BUILTIN_POWER_ART_IDS.map((card) => (
             <Link key={card} className={packStyles.cardTile} href={powerPackHref(pack.id, card)}>
@@ -306,7 +336,7 @@ function PackDetail({ pack, imported, active, canDuplicate }: { pack: Pack; impo
             </Link>
           ))}
         </div>
-      </section>
+      </AdminPanel>
     </>
   );
 }
@@ -337,24 +367,26 @@ function CardDetail({ pack, imported, card }: { pack: Pack; imported?: ImportedP
       <Link className={packStyles.back} href={powerPackHref(pack.id)}>← {pack.name}</Link>
       <PackHeader title={cardName(card)} />
       <PackNotice notice={notice} />
-      <section className={`${styles.panel} ${packStyles.editor}`}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className={packStyles.art} src={image} alt={`Illustration de la carte ${cardName(card)}`} />
-        <div>
-          {imported ? (
-            <>
-              {!art && <p className={styles.hint}>Cette carte utilise l’illustration d’origine.</p>}
-              <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy} onClick={() => input.current?.click()}>{busy ? "Enregistrement…" : art ? "Remplacer l’illustration" : "Ajouter une illustration"}</button>
-              <input ref={input} type="file" accept={IMAGES} hidden onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (file) void update(file);
-              }} />
-              <p className={styles.hint}>L’image est recadrée au format {pack.portrait ? "portrait 2:3" : "carré"} du pack.</p>
-            </>
-          ) : <p className={styles.hint}>Pour modifier cette illustration, dupliquez le pack depuis sa page.</p>}
+      <AdminPanel title="Illustration de la carte">
+        <div className={packStyles.editor}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className={packStyles.art} src={image} alt={`Illustration de la carte ${cardName(card)}`} />
+          <div>
+            {imported ? (
+              <>
+                {!art && <p className={styles.hint}>Cette carte utilise l’illustration d’origine.</p>}
+                <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy} onClick={() => input.current?.click()}>{busy ? "Enregistrement…" : art ? "Remplacer l’illustration" : "Ajouter une illustration"}</button>
+                <input ref={input} type="file" accept={IMAGES} hidden onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void update(file);
+                }} />
+                <p className={styles.hint}>L’image est recadrée au format {pack.portrait ? "portrait 2:3" : "carré"} du pack.</p>
+              </>
+            ) : <p className={styles.hint}>Pour modifier cette illustration, dupliquez le pack depuis sa page.</p>}
+          </div>
         </div>
-      </section>
+      </AdminPanel>
     </>
   );
 }

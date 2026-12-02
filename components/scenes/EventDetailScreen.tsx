@@ -26,6 +26,7 @@ import { EventBossIntro } from "./EventBossIntro";
 import { EventChallenges, useEventChallenges } from "./EventChallenges";
 import { playGameSound } from "@/lib/audio/audioCatalogStore";
 import { LOSE_SOUND, WIN_SOUND } from "@/lib/gxeSfx";
+import { eventOutcomeFromMatch } from "@/lib/eventOutcome";
 import { EventOutcomeOverlay, resolveEventOutcome, type EventOutcome } from "./EventOutcomeOverlay";
 import styles from "./EventDetailScreen.module.css";
 
@@ -86,11 +87,16 @@ const CampaignTrail = memo(function CampaignTrail({
   cascadeOn: boolean;
   onSelectStage: (index: number) => void;
 }) {
+  const grandWon = run?.status === "completed";
+  const grandLost = run?.status === "eliminated";
+  const eliminatedStageIdx = grandLost ? Math.min(run.stageIndex, Math.max(0, event.stages.length - 1)) : -1;
+
   return (
     <div className={styles.trailViewport}>
       <ol className={styles.trailList} aria-label="Étapes du parcours">
         {event.stages.map((stage, idx) => {
           const state = computeStageState(run, idx);
+          const eliminatedHere = idx === eliminatedStageIdx;
           const selected = idx === inspectedIndex;
           const diff = DIFFICULTY_META[stage.difficulty];
           const isBoss = Boolean(stage.boss) || idx === event.stages.length - 1;
@@ -108,7 +114,7 @@ const CampaignTrail = memo(function CampaignTrail({
                 data-nj-skin="none"
                 type="button"
                 aria-pressed={selected}
-                className={`${styles.tableNodeBtn} ${styles[`state_${state}`]}${selected ? ` ${styles.nodeSelected}` : ""}${isBoss ? ` ${styles.nodeBoss}` : ""}${idx === freshUnlockIndex ? ` ${styles.nodeJustUnlocked}` : ""}`}
+                className={`${styles.tableNodeBtn} ${styles[`state_${state}`]}${eliminatedHere ? ` ${styles.state_eliminated}` : ""}${selected ? ` ${styles.nodeSelected}` : ""}${isBoss ? ` ${styles.nodeBoss}` : ""}${idx === freshUnlockIndex ? ` ${styles.nodeJustUnlocked}` : ""}`}
                 onClick={() => onSelectStage(idx)}
                 aria-label={`Table ${stage.order} : ${stage.title}, ${diff.label}, ${stage.playerCount} joueurs`}
               >
@@ -119,6 +125,12 @@ const CampaignTrail = memo(function CampaignTrail({
                 {state === "current" && (
                   <span className={styles.nextBadge}>
                     {run ? "EN COURS" : "DÉPART"}
+                  </span>
+                )}
+
+                {eliminatedHere && (
+                  <span className={`${styles.nextBadge} ${styles.eliminatedBadge}`}>
+                    ÉLIMINÉ
                   </span>
                 )}
 
@@ -138,7 +150,7 @@ const CampaignTrail = memo(function CampaignTrail({
                       <span className={styles.miniCardChip} />
                     </span>
                     <span className={styles.miniStageMedal}>
-                      {state === "completed" ? "✓" : isBoss ? <NjamboIcon name="crown" tone="gold" size={14} /> : stage.order}
+                      {state === "completed" ? "✓" : eliminatedHere ? "✕" : isBoss ? <NjamboIcon name="crown" tone="gold" size={14} /> : stage.order}
                     </span>
                   </span>
                 </span>
@@ -150,7 +162,9 @@ const CampaignTrail = memo(function CampaignTrail({
                       {diff.stars}
                     </span>
                     {firstReward && (
-                      <span className={styles.nodeLoot}>+{firstReward.label}</span>
+                      <span className={`${styles.nodeLoot}${state === "completed" ? ` ${styles.nodeLootWon}` : ""}${eliminatedHere ? ` ${styles.nodeLootLost}` : ""}`}>
+                        {state === "completed" ? `✓ ${firstReward.label}` : `+${firstReward.label}`}
+                      </span>
                     )}
                   </span>
                 </span>
@@ -169,16 +183,27 @@ const CampaignTrail = memo(function CampaignTrail({
           className={`${styles.trailItem} ${styles.laneCenter}`}
           style={{ "--enter-delay": cascadeOn ? `${Math.min(event.stages.length, 5) * 60 + 50}ms` : "0ms" } as CSSProperties}
         >
-          <div className={styles.grandPrizePedestal} aria-label="Coffre du Grand Prix final">
+          <div
+            className={`${styles.grandPrizePedestal}${grandWon ? ` ${styles.pedestalWon}` : ""}${grandLost ? ` ${styles.pedestalLost}` : ""}`}
+            aria-label={grandWon ? "Grand Prix remporté" : grandLost ? "Grand Prix non remporté" : "Coffre du Grand Prix final"}
+          >
             <span className={styles.pedestalRays} aria-hidden="true" />
             <span className={styles.pedestalSheen} aria-hidden="true" />
             <span className={styles.pedestalGlow} aria-hidden="true" />
-            <span className={styles.pedestalCrown}>GRAND PRIX</span>
+            <span className={`${styles.pedestalCrown}${grandWon ? ` ${styles.pedestalCrownWon}` : ""}${grandLost ? ` ${styles.pedestalCrownLost}` : ""}`}>
+              {grandWon
+                ? run?.perfect
+                  ? "🏆 GRAND PRIX · PARFAIT ✓"
+                  : "🏆 GRAND PRIX REMPORTÉ ✓"
+                : grandLost
+                ? "✕ GRAND PRIX NON REMPORTÉ"
+                : "GRAND PRIX"}
+            </span>
             <div className={styles.pedestalLootIcons}>
               {event.finalReward.map((reward, rIdx) => {
                 const vis = rewardVisual(reward);
                 return (
-                  <span key={rIdx} className={styles.pedestalLootItem}>
+                  <span key={rIdx} className={`${styles.pedestalLootItem}${grandWon ? ` ${styles.pedestalLootWon}` : ""}${grandLost ? ` ${styles.pedestalLootLost}` : ""}`}>
                     <Image src={vis.src} unoptimized={vis.src.startsWith("http")} alt="" width={30} height={30} />
                     <strong>{vis.label}</strong>
                   </span>
@@ -197,6 +222,7 @@ const StageInspectorCard = memo(function StageInspectorCard({
   stage,
   totalStages,
   stageStateValue,
+  isEliminatedHere = false,
   isPvp,
   hasSeason,
   defaultTurnSeconds,
@@ -204,11 +230,13 @@ const StageInspectorCard = memo(function StageInspectorCard({
   stage: EventStage;
   totalStages: number;
   stageStateValue: StageState;
+  isEliminatedHere?: boolean;
   isPvp: boolean;
   hasSeason: boolean;
   defaultTurnSeconds: number;
 }) {
   const diff = DIFFICULTY_META[stage.difficulty];
+  const prizeWon = stageStateValue === "completed";
 
   return (
     <article className={styles.inspectorCard}>
@@ -217,9 +245,11 @@ const StageInspectorCard = memo(function StageInspectorCard({
           <span className={styles.inspectorStepTag}>
             Table {stage.order} / {totalStages}
           </span>
-          <span className={`${styles.inspectorStatePill} ${styles[`pill_${stageStateValue}`]}`}>
-            {stageStateValue === "completed"
+          <span className={`${styles.inspectorStatePill} ${isEliminatedHere ? styles.pill_eliminated : styles[`pill_${stageStateValue}`]}`}>
+            {prizeWon
               ? "Validée ✓"
+              : isEliminatedHere
+              ? "Éliminé ici"
               : stageStateValue === "current"
               ? "Prochaine table"
               : "À débloquer"}
@@ -278,12 +308,28 @@ const StageInspectorCard = memo(function StageInspectorCard({
         </div>
 
         <div className={styles.stageLootBox}>
-          <small>Récompense de cette table</small>
+          <div className={styles.stageLootHeader}>
+            <small>Récompense de cette table</small>
+            <span
+              className={`${styles.lootStatus} ${
+                prizeWon
+                  ? styles.lootStatusWon
+                  : isEliminatedHere
+                  ? styles.lootStatusLost
+                  : styles.lootStatusPending
+              }`}
+            >
+              {prizeWon ? "✓ Prix remporté" : isEliminatedHere ? "✕ Prix non remporté" : "Prix à gagner"}
+            </span>
+          </div>
           <div className={styles.stageLootChips}>
             {stage.reward.map((reward, rIdx) => {
               const vis = rewardVisual(reward);
               return (
-                <span key={rIdx} className={styles.lootChip}>
+                <span
+                  key={rIdx}
+                  className={`${styles.lootChip}${prizeWon ? ` ${styles.lootChipWon}` : ""}${isEliminatedHere ? ` ${styles.lootChipLost}` : ""}`}
+                >
                   <Image src={vis.src} unoptimized={vis.src.startsWith("http")} alt="" width={22} height={22} />
                   <strong>{vis.label}</strong>
                 </span>
@@ -299,14 +345,17 @@ const StageInspectorCard = memo(function StageInspectorCard({
 export const EventDetailScreen = memo(function EventDetailScreen({
   onStart,
   previewEvent,
+  waitingInMatchmaking = false,
 }: {
   /** Aperçu admin : affiche cette fiche (brouillon) au lieu des données en ligne ; actions désactivées. */
   previewEvent?: EventVersion | null;
+  /** Interface d'attente PvP ouverte par-dessus la fiche : suspend l'expiration d'eventReturn. */
+  waitingInMatchmaking?: boolean;
   onStart?: (
     runId: string,
     mode: "pve" | "pvp",
     eventId: string,
-    stage0?: { title: string; playerCount: number },
+    stage0?: { title: string; playerCount: number; currentMatchId?: string | null },
   ) => void;
 }) {
   const { navigateTo, goBack, backLabelFor, eventDetailId, eventReturn, setEventReturn, cfg } = useGame();
@@ -319,7 +368,7 @@ export const EventDetailScreen = memo(function EventDetailScreen({
     user && !user.isAnonymous ? user.uid : undefined,
   );
   const motionProfile = useMotionProfile();
-  const pageActive = usePageActive();
+  const pageActive = usePageActive() && !waitingInMatchmaking;
   const cascadeOn = motionProfile.enabled && motionProfile.allowEntranceCascade;
   const wantDecor = motionProfile.enabled && motionProfile.allowDecorativeLoop && pageActive;
   const [loopsReady, setLoopsReady] = useState(() => !cascadeOn && wantDecor);
@@ -400,28 +449,44 @@ export const EventDetailScreen = memo(function EventDetailScreen({
   }, [eliminatedAt]);
 
   /* ── Conséquences de la dernière partie ──────────────────────────────
-     eventReturn = photo du run prise avant la partie. Dès que le run à jour
-     diffère (règlement serveur), on joue l'animation correspondante.
-     Sans changement au bout de 8 s (partie annulée, abandon avant la
-     donne…), la photo est simplement oubliée. */
+     eventReturn = photo du run prise avant la partie (enrichie du verdict
+     autoritaire `matchOutcome` à la fin du match). Dès que le résultat est
+     connu (matchOutcome direct ou run mis à jour côté serveur), on joue
+     l'animation correspondante et on rafraîchit le portefeuille.
+     Sans changement au bout de 8 s APRÈS le retour sur la fiche (partie
+     annulée avant la donne…), la photo est simplement oubliée. */
   const [outcome, setOutcome] = useState<EventOutcome | null>(null);
   const [rankBefore, setRankBefore] = useState<number | null>(null);
   const [freshUnlockIndex, setFreshUnlockIndex] = useState<number | null>(null);
   const [breakingLifeIndex, setBreakingLifeIndex] = useState<number | null>(null);
   const outcomeTimerRef = useRef<number | null>(null);
+  const returnWaitKeyRef = useRef<string | null>(null);
+  const returnWaitStartedAtRef = useRef<number>(0);
 
   useEffect(() => {
-    if (!eventReturn || !event || eventReturn.eventId !== event.eventId) return;
+    if (!eventReturn || !event || eventReturn.eventId !== event.eventId || waitingInMatchmaking || Boolean(bossIntro)) {
+      if (outcomeTimerRef.current !== null) {
+        window.clearTimeout(outcomeTimerRef.current);
+        outcomeTimerRef.current = null;
+      }
+      return;
+    }
     const updated = runs.find((candidate) => candidate.id === eventReturn.runId);
-    const result = updated ? resolveEventOutcome(event, eventReturn, updated) : null;
+    const result = eventReturn.matchOutcome
+      ? eventOutcomeFromMatch(eventReturn.matchOutcome)
+      : updated
+      ? resolveEventOutcome(event, eventReturn, updated)
+      : null;
     if (result) {
       if (outcomeTimerRef.current !== null) {
         window.clearTimeout(outcomeTimerRef.current);
         outcomeTimerRef.current = null;
       }
+      returnWaitKeyRef.current = null;
       setEventReturn(null);
       setOutcome(result);
       setRankBefore(eventReturn.rank ?? null);
+      void refreshEconomy();
       if (rankingEnabled) setLeaderboardRefresh((key) => key + 1);
       if (result.kind === "advance") setFreshUnlockIndex(result.stageIndex + 1);
       if (result.kind === "life_lost" || result.kind === "eliminated") {
@@ -433,14 +498,25 @@ export const EventDetailScreen = memo(function EventDetailScreen({
       void LOSE_SOUND;
       return;
     }
+    const waitKey = `${eventReturn.runId}:${eventReturn.takenAt}`;
+    if (returnWaitKeyRef.current !== waitKey) {
+      returnWaitKeyRef.current = waitKey;
+      returnWaitStartedAtRef.current = Date.now();
+      if (outcomeTimerRef.current !== null) {
+        window.clearTimeout(outcomeTimerRef.current);
+        outcomeTimerRef.current = null;
+      }
+    }
     if (outcomeTimerRef.current === null) {
-      const remaining = Math.max(0, 8_000 - (Date.now() - eventReturn.takenAt));
+      const elapsedSinceReturn = Date.now() - returnWaitStartedAtRef.current;
+      const remaining = Math.max(0, 8_000 - elapsedSinceReturn);
       outcomeTimerRef.current = window.setTimeout(() => {
         outcomeTimerRef.current = null;
+        returnWaitKeyRef.current = null;
         setEventReturn(null);
       }, remaining);
     }
-  }, [event, eventReturn, gxeSfx, rankingEnabled, runs, setEventReturn]);
+  }, [bossIntro, event, eventReturn, gxeSfx, rankingEnabled, refreshEconomy, runs, setEventReturn, waitingInMatchmaking]);
 
   useEffect(() => () => {
     if (outcomeTimerRef.current !== null) window.clearTimeout(outcomeTimerRef.current);
@@ -477,12 +553,12 @@ export const EventDetailScreen = memo(function EventDetailScreen({
     if (!isGuest && authModalOpen) setAuthModalOpen(false);
   }, [isGuest, authModalOpen]);
 
-  /* Sélectionner par défaut l'étape active du joueur (ou la table 1) */
+  /* Sélectionner par défaut l'étape active (ou l'étape d'élimination / finale) */
   useEffect(() => {
     if (!event) return;
     if (run && run.status === "completed") {
       setSelectedStageIndex(Math.max(0, event.stages.length - 1));
-    } else if (run && run.status !== "eliminated") {
+    } else if (run) {
       setSelectedStageIndex(Math.min(run.stageIndex, Math.max(0, event.stages.length - 1)));
     } else {
       setSelectedStageIndex(0);
@@ -536,6 +612,29 @@ export const EventDetailScreen = memo(function EventDetailScreen({
     }
   };
 
+  const launchActiveRunStage = (
+    targetRun: PlayerEventRun,
+    override?: { stageIndex?: number; losses?: number; currentMatchId?: string | null },
+  ) => {
+    if (!event) return;
+    const stageIdx = Math.min(
+      Math.max(0, override?.stageIndex ?? targetRun.stageIndex),
+      Math.max(0, event.stages.length - 1),
+    );
+    const losses = override?.losses ?? targetRun.losses;
+    const matchId = override && "currentMatchId" in override
+      ? override.currentMatchId ?? null
+      : targetRun.currentMatchId ?? null;
+    const stage = event.stages[stageIdx] ?? event.stages[0];
+    rememberRunBeforeMatch(targetRun.id, stageIdx, losses, Number(targetRun.score ?? 0));
+    withBossIntro(stage, () => onStart?.(
+      targetRun.id,
+      event.mode,
+      event.eventId,
+      stage ? { title: stage.title, playerCount: stage.playerCount, currentMatchId: matchId } : undefined,
+    ));
+  };
+
   const handlePrimaryAction = () => {
     if (!event) return;
     if (preview) {
@@ -552,17 +651,10 @@ export const EventDetailScreen = memo(function EventDetailScreen({
       return;
     }
     if (hasActiveRun && run) {
-      /* « matchmaking » = le run attend une table PvP : on (re)lance la
-         recherche — startMatch remet le joueur dans la file de l'étape.
-         Aucun ticket n'est redemandé tant que le parcours n'est pas fini. */
-      const stage = event.stages[run.stageIndex] ?? event.stages[0];
-      rememberRunBeforeMatch(run.id, run.stageIndex, run.losses, Number(run.score ?? 0));
-      withBossIntro(stage, () => onStart?.(
-        run.id,
-        event.mode,
-        event.eventId,
-        stage ? { title: stage.title, playerCount: stage.playerCount } : undefined,
-      ));
+      /* « matchmaking » = le run attend une table PvP : on ouvre d'abord
+         l'interface d'attente complète avant d'entrer dans la table.
+         Si `currentMatchId` est déjà assigné, on rejoint la table en cours. */
+      launchActiveRunStage(run);
       return;
     }
     if (!hasTicket) {
@@ -670,6 +762,9 @@ export const EventDetailScreen = memo(function EventDetailScreen({
   const inspectedIndex = Math.min(selectedStageIndex, Math.max(0, event.stages.length - 1));
   const inspectedStage = event.stages[inspectedIndex] ?? event.stages[0];
   const inspectedState = computeStageState(run, inspectedIndex);
+  const inspectedEliminatedHere = Boolean(
+    run?.status === "eliminated" && inspectedIndex === Math.min(run.stageIndex, Math.max(0, event.stages.length - 1)),
+  );
 
   const ctaContent = (() => {
     if (busy) return { title: "RÉSERVATION…", sub: "Validation du billet en cours" };
@@ -685,8 +780,14 @@ export const EventDetailScreen = memo(function EventDetailScreen({
     if (hasActiveRun && run) {
       const lives = `${lossesLeft} vie${lossesLeft > 1 ? "s" : ""} restante${lossesLeft > 1 ? "s" : ""}`;
       return {
-        title: `CONTINUER · TABLE ${Math.min(activeStageIndex + 1, event.stages.length)}`,
-        sub: isPvp ? `${lives} · file PvP · sans nouveau ticket` : `${lives} · sans nouveau ticket`,
+        title: run.currentMatchId
+          ? `REPRENDRE LA TABLE ${Math.min(activeStageIndex + 1, event.stages.length)}`
+          : `CONTINUER · TABLE ${Math.min(activeStageIndex + 1, event.stages.length)}`,
+        sub: run.currentMatchId
+          ? `${lives} · partie en cours · sans nouveau ticket`
+          : isPvp
+          ? `${lives} · salle d'attente PvP · sans nouveau ticket`
+          : `${lives} · sans nouveau ticket`,
       };
     }
     if (!hasTicket) {
@@ -698,17 +799,17 @@ export const EventDetailScreen = memo(function EventDetailScreen({
     if (run?.status === "eliminated") {
       return {
         title: "RECOMMENCER · 1 TICKET",
-        sub: `Nouveau parcours complet (${event.allowedLosses} vies)`,
+        sub: `Grand Prix non remporté · nouveau parcours (${event.allowedLosses} vies)`,
       };
     }
     if (runCompleted) {
       return {
         title: "REJOUER LE PARCOURS · 1 TICKET",
-        sub: "Grand prix déjà remporté — tente un nouveau parcours",
+        sub: "🏆 Grand Prix déjà remporté — tente un nouveau parcours",
       };
     }
     return {
-      title: isPvp ? "COMPOSTER 1 TICKET · FILE PvP" : "COMPOSTER 1 TICKET · ENTRER",
+      title: isPvp ? "COMPOSTER 1 TICKET · SALLE PvP" : "COMPOSTER 1 TICKET · ENTRER",
       sub: `1 ticket = tout le parcours · ${event.stages.length} tables · ${event.allowedLosses} vies`,
     };
   })();
@@ -850,6 +951,7 @@ export const EventDetailScreen = memo(function EventDetailScreen({
               variant="banner"
               className={styles.detailCountdown}
               loopsReady={loopsReady}
+              paused={waitingInMatchmaking}
               onBoundaryReached={refreshNow}
             />
           </div>
@@ -885,6 +987,7 @@ export const EventDetailScreen = memo(function EventDetailScreen({
             stage={inspectedStage}
             totalStages={event.stages.length}
             stageStateValue={inspectedState}
+            isEliminatedHere={inspectedEliminatedHere}
             isPvp={isPvp}
             hasSeason={Boolean(event.seasonId)}
             defaultTurnSeconds={cfg.turnSeconds}
@@ -914,11 +1017,19 @@ export const EventDetailScreen = memo(function EventDetailScreen({
               {run ? (
                 <div className={styles.runMiniStatus}>
                   <small>Ta série</small>
-                  <strong>
+                  <strong
+                    className={
+                      runCompleted
+                        ? styles.statusWonText
+                        : run.status === "eliminated"
+                        ? styles.statusLostText
+                        : undefined
+                    }
+                  >
                     {run.status === "eliminated"
-                      ? "Éliminé"
+                      ? "✕ Éliminé · Non remporté"
                       : runCompleted
-                      ? "Grand prix ✓"
+                      ? "🏆 Grand prix remporté ✓"
                       : `Étape ${Math.min(activeStageIndex + 1, event.stages.length)}/${event.stages.length}`}
                   </strong>
                   <span className={styles.runMiniTrack}>
@@ -1010,7 +1121,22 @@ export const EventDetailScreen = memo(function EventDetailScreen({
           } : undefined}
           onClose={() => setOutcome(null)}
           onContinue={outcome.kind === "advance" || outcome.kind === "life_lost"
-            ? () => { setOutcome(null); handlePrimaryAction(); }
+            ? () => {
+                const currentOutcome = outcome;
+                setOutcome(null);
+                if (run && (run.status === "active" || run.status === "matchmaking")) {
+                  const nextStageIdx = currentOutcome.kind === "advance"
+                    ? Math.min(event.stages.length - 1, Math.max(run.stageIndex, currentOutcome.stageIndex + 1))
+                    : Math.min(event.stages.length - 1, Math.max(run.stageIndex, currentOutcome.stageIndex));
+                  launchActiveRunStage(run, {
+                    stageIndex: nextStageIdx,
+                    losses: Math.max(run.losses, currentOutcome.losses),
+                    currentMatchId: null,
+                  });
+                } else {
+                  handlePrimaryAction();
+                }
+              }
             : undefined}
         />
       )}

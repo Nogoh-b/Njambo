@@ -107,14 +107,61 @@ function zoneEffect(ctx: ChoreoContext, _ref: ZoneRef, effect: AnimV2Effect, at:
   void ring.animate(keyframes, { duration, easing: "ease-out" }).finished.then(() => ring.remove(), () => ring.remove());
 }
 
+function frameTransform(frame: AnimV2Frame, width: number): string {
+  const height = width * CARD_RATIO;
+  const scale = (frame.width / width) * frame.pop;
+  return `translate3d(${(frame.x - width / 2).toFixed(2)}px, ${(frame.y - height / 2).toFixed(2)}px, 0) rotate(${frame.rotate.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+}
+
+/** Pré-échantillonne un vol V2 en keyframes WAAPI 100 % GPU (transform + opacity)
+ *  pour déléguer la donne et les vols à cible fixe au thread compositeur. */
+export function buildAnimV2Keyframes(
+  model: AnimV2,
+  from: ZonePose,
+  to: ZonePose,
+  width: number,
+  options: { steps?: number; singleFace?: boolean; swallows?: boolean } = {},
+): { moveKeyframes: Keyframe[]; flipKeyframes: Keyframe[] | null } {
+  const steps = Math.max(4, Math.round(options.steps ?? 20));
+  const duration = Math.max(1, model.motion.durationMs);
+  const moveKeyframes: Keyframe[] = [];
+  const flipKeyframes: Keyframe[] | null = options.singleFace ? null : [];
+
+  for (let i = 0; i <= steps; i += 1) {
+    const offset = i / steps;
+    const elapsed = i === steps ? duration : offset * duration;
+    const frame = sampleAnimV2(model, from, to, elapsed);
+    const isSwallowedEnd = Boolean(options.swallows && i === steps);
+    if (isSwallowedEnd) {
+      const preFrame = sampleAnimV2(model, from, to, duration * 0.985);
+      moveKeyframes.push({
+        offset: 0.985,
+        transform: frameTransform(preFrame, width),
+        opacity: 1,
+      });
+    }
+    moveKeyframes.push({
+      offset,
+      transform: frameTransform(frame, width),
+      opacity: isSwallowedEnd ? 0 : 1,
+    });
+    if (flipKeyframes) {
+      flipKeyframes.push({
+        offset,
+        transform: `rotateY(${frame.flip.toFixed(1)}deg)`,
+      });
+    }
+  }
+
+  return { moveKeyframes, flipKeyframes };
+}
+
 function applyFrame(flight: Flight, frame: AnimV2Frame, width: number, hidden: boolean) {
   if (!flight.promoted) {
     flight.promoted = true;
     flight.root.style.willChange = "transform, opacity";
   }
-  const height = width * CARD_RATIO;
-  const scale = (frame.width / width) * frame.pop;
-  flight.root.style.transform = `translate3d(${(frame.x - width / 2).toFixed(2)}px, ${(frame.y - height / 2).toFixed(2)}px, 0) rotate(${frame.rotate.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+  flight.root.style.transform = frameTransform(frame, width);
   flight.root.style.opacity = hidden ? "0" : "1";
   if (!flight.singleFace) {
     flight.flipper.style.transform = `rotateY(${frame.flip.toFixed(1)}deg)`;
@@ -209,6 +256,143 @@ export async function playAnimV2(ctx: ChoreoContext, run: AnimV2Run): Promise<vo
   // Horloge partagée : le temps passé à créer les sprites ne décale pas les départs.
   const start = await nextFrame();
   const origin = run.epoch ?? start;
+
+  // Voie rapide 100 % WAAPI (thread compositeur GPU, zéro rAF JS par frame) :
+  // utilisée pour la donne (`reflow: false`), les coups vers dépôt et tous les vols à cible fixe.
+  const canUseWaapi = flights.every(
+    (flight) =>
+      typeof flight.root.animate === "function"
+      && (flight.singleFace || typeof flight.flipper.animate === "function")
+      && (!needsLiveReflowRead || Boolean(flight.move.toPose) || flight.move.to.zone !== "hand"),
+  );
+
+  if (canUseWaapi) {
+    const elapsedAtStart = Math.max(0, start - origin);
+    const duration = Math.max(1, model.motion.durationMs);
+    const deferBatchRemove = flights.length > 1;
+    const steps = ctx.lite ? 14 : 22;
+    const scheduledTimers: Array<ReturnType<typeof setTimeout>> = [];
+    const scheduleAt = (atMs: number, fn: () => void) => {
+      const wait = atMs - elapsedAtStart;
+      if (wait <= 0) fn();
+      else scheduledTimers.push(setTimeout(fn, wait));
+    };
+
+    if (run.reflow !== false) {
+      scheduleAt(timeline.reflowAt, () => {
+        if (reflowed) return;
+        reflowed = true;
+        for (const { ref, indexes } of leaving.values()) reflowZone(registry, ref, { leave: indexes }, model.handReflowMs);
+        for (const { ref, count } of entering.values()) reflowZone(registry, ref, { enter: count }, model.handReflowMs);
+      });
+    }
+    scheduleAt(timeline.enterFxAt, () => {
+      if (entered) return;
+      entered = true;
+      for (const { ref, flight } of entering.values()) zoneEffect(ctx, ref, model.effects.onEnter, flight.to);
+    });
+
+    const anims: Animation[] = [];
+    const flightDone = flights.map((flight) => {
+      const delay = flight.delayMs - elapsedAtStart;
+      const doesSwallow = !flight.move.toPose && swallows(flight.move, flight.to);
+      if (delay <= -duration) {
+        const endFrame = sampleAnimV2(model, flight.from, flight.to, duration);
+        applyFrame(flight, endFrame, width, doesSwallow);
+        flight.landed = true;
+        run.onLanded?.(flight.k);
+        flight.root.style.willChange = "auto";
+        if (run.release === "landing") {
+          flight.released = true;
+          if (deferBatchRemove) flight.root.style.display = "none";
+          else if (ctx.layer.removeCards) ctx.layer.removeCards([flight.spriteId]);
+          else ctx.layer.removeCard(flight.spriteId);
+        }
+        return Promise.resolve();
+      }
+
+      const { moveKeyframes, flipKeyframes } = buildAnimV2Keyframes(model, flight.from, flight.to, width, {
+        steps,
+        singleFace: flight.singleFace,
+        swallows: doesSwallow,
+      });
+      flight.promoted = true;
+      flight.root.style.willChange = "transform, opacity";
+      const moveAnim = flight.root.animate(moveKeyframes, {
+        duration,
+        delay,
+        easing: "linear",
+        fill: "forwards",
+      });
+      anims.push(moveAnim);
+
+      if (!flight.singleFace && flipKeyframes) {
+        flight.flipper.style.transform = `rotateY(${flight.from.face.toFixed(1)}deg)`;
+        const flipAnim = flight.flipper.animate(flipKeyframes, {
+          duration,
+          delay,
+          easing: "linear",
+          fill: "forwards",
+        });
+        anims.push(flipAnim);
+      }
+
+      return moveAnim.finished.then(
+        async () => {
+          if (!flight.landed) {
+            flight.landed = true;
+            run.onLanded?.(flight.k);
+          }
+          if (run.release === "landing" && !flight.released) {
+            await nextFrame();
+            flight.released = true;
+            flight.root.style.willChange = "auto";
+            if (deferBatchRemove) {
+              flight.root.style.display = "none";
+            } else if (ctx.layer.removeCards) {
+              ctx.layer.removeCards([flight.spriteId]);
+            } else {
+              ctx.layer.removeCard(flight.spriteId);
+            }
+          } else {
+            flight.root.style.willChange = "auto";
+          }
+        },
+        () => {
+          flight.root.style.willChange = "auto";
+        },
+      );
+    });
+
+    run.onFirstFrame?.();
+    await Promise.all(flightDone);
+    const tailMs = Math.max(0, totalRunMs - (performance.now() - origin));
+    if (tailMs > 8) {
+      await new Promise<void>((resolve) => {
+        scheduledTimers.push(setTimeout(resolve, tailMs));
+      });
+    }
+    scheduledTimers.forEach((timer) => clearTimeout(timer));
+
+    if (run.release === "end" || run.release === "landing") {
+      anims.forEach((anim) => {
+        try {
+          anim.cancel();
+        } catch {
+          /* ignore already-cancelled animation */
+        }
+      });
+      const remaining = flights.length > 1
+        ? flights.map((f) => f.spriteId)
+        : flights.filter((f) => !f.released).map((f) => f.spriteId);
+      if (remaining.length > 0) {
+        if (ctx.layer.removeCards) ctx.layer.removeCards(remaining);
+        else remaining.forEach((id) => ctx.layer.removeCard(id));
+      }
+    }
+    return;
+  }
+
   for (let now = start; ; now = await nextFrame()) {
     const elapsed = now - origin;
     // 1. Lectures groupées uniquement si une main se réorganise réellement pendant le vol.

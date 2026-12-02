@@ -6,6 +6,11 @@ import { IDLE_PREFETCH_SCENES, loadPowerParticles, preloadScene } from "@/lib/sc
 type IdleTask = () => void | Promise<unknown>;
 
 let started = false;
+let taskIndex = 0;
+let waitingToResume = false;
+let runningTask = false;
+let scheduled = false;
+const pauseReasons = new Map<string, number>();
 
 /** Fenêtre de calme après l'ouverture de l'accueil (0 → ~600 ms d'animations d'entrée + marge) :
  *  aucun décodage audio MP3 ni parsing de chunk ne vient voler le thread principal pendant l'ouverture. */
@@ -25,16 +30,26 @@ const tasks: IdleTask[] = [
   ...IDLE_PREFETCH_SCENES.map((scene) => () => preloadScene(scene)),
 ];
 
+export function isIdlePreloadPaused(): boolean {
+  return pauseReasons.size > 0;
+}
+
 function scheduleIdle(task: () => void, minDelayMs = INTER_TASK_GAP_MS): void {
+  if (typeof window === "undefined") return;
+  scheduled = true;
+  const run = () => {
+    scheduled = false;
+    task();
+  };
   const trigger = () => {
     const requestIdle = (window as unknown as {
       requestIdleCallback?: Window["requestIdleCallback"];
     }).requestIdleCallback;
     if (requestIdle) {
-      requestIdle.call(window, task, { timeout: 2500 });
+      requestIdle.call(window, run, { timeout: 2500 });
       return;
     }
-    window.setTimeout(task, 200);
+    window.setTimeout(run, 200);
   };
   if (minDelayMs > 0) {
     window.setTimeout(trigger, minDelayMs);
@@ -43,17 +58,61 @@ function scheduleIdle(task: () => void, minDelayMs = INTER_TASK_GAP_MS): void {
   }
 }
 
+function runNext(): void {
+  if (isIdlePreloadPaused()) {
+    waitingToResume = true;
+    return;
+  }
+  if (runningTask) return;
+  const task = tasks[taskIndex++];
+  if (!task) {
+    waitingToResume = false;
+    return;
+  }
+  waitingToResume = false;
+  runningTask = true;
+  Promise.resolve(task()).finally(() => {
+    runningTask = false;
+    if (taskIndex >= tasks.length) return;
+    if (isIdlePreloadPaused()) {
+      waitingToResume = true;
+      return;
+    }
+    scheduleIdle(runNext, INTER_TASK_GAP_MS);
+  });
+}
+
+/** Met temporairement en pause la file post-splash (pendant une partie, un chargement de table
+ *  ou une sonde FPS) afin qu'aucun parsing de chunk ni décodage audio ne perturbe l'écran actif. */
+export function acquireIdlePreloadPause(reason: string): () => void {
+  pauseReasons.set(reason, (pauseReasons.get(reason) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const count = (pauseReasons.get(reason) ?? 0) - 1;
+    if (count <= 0) pauseReasons.delete(reason);
+    else pauseReasons.set(reason, count);
+    if (pauseReasons.size === 0 && started && waitingToResume && !runningTask && !scheduled && taskIndex < tasks.length) {
+      waitingToResume = false;
+      scheduleIdle(runNext, INTER_TASK_GAP_MS);
+    }
+  };
+}
+
 /** Précharge, une ressource à la fois, après la stabilisation complète de l'ouverture du Salon. */
 export function schedulePostSplashPreload(): void {
   if (started || typeof window === "undefined") return;
   started = true;
-
-  let index = 0;
-  const runNext = () => {
-    const task = tasks[index++];
-    if (!task) return;
-    Promise.resolve(task()).finally(() => scheduleIdle(runNext, INTER_TASK_GAP_MS));
-  };
-
   scheduleIdle(runNext, POST_OPENING_QUIET_MS);
+}
+
+/** Tests uniquement. */
+export function __resetIdlePreloadForTests(): void {
+  started = false;
+  taskIndex = 0;
+  waitingToResume = false;
+  runningTask = false;
+  scheduled = false;
+  pauseReasons.clear();
 }

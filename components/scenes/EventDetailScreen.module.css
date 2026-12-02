@@ -491,6 +491,23 @@
   background: linear-gradient(170deg, rgba(16, 42, 36, 0.92), rgba(10, 20, 18, 0.95));
 }
 
+.state_eliminated {
+  opacity: 1;
+  border-color: rgba(255, 79, 109, 0.72);
+  background: linear-gradient(170deg, rgba(56, 16, 26, 0.9), rgba(18, 10, 14, 0.95));
+}
+
+.state_eliminated .miniStageMedal {
+  background: linear-gradient(180deg, #ff708c, #d93055);
+  border-color: #ffd0da;
+  color: #24040a;
+}
+
+.eliminatedBadge {
+  background: linear-gradient(180deg, #ff708c, #d93055);
+  color: #fff6f8;
+}
+
 .state_current {
   border-color: var(--ev-accent);
   box-shadow:
@@ -673,6 +690,8 @@
 
 .nodeStars { letter-spacing: 0.04em; }
 .nodeLoot { color: #ffe484; }
+.nodeLootWon { color: #7dffcf; }
+.nodeLootLost { color: #ff9cb0; text-decoration: line-through; opacity: 0.85; }
 
 /* Couleurs de difficulté */
 .diffEasy { color: #54f08e; }
@@ -802,6 +821,37 @@
   letter-spacing: 0.1em;
 }
 
+.pedestalWon {
+  border-color: #62f7c8;
+  background:
+    radial-gradient(circle at 50% 20%, rgba(98, 247, 200, 0.34), rgba(255, 207, 64, 0.24) 55%, transparent 72%),
+    linear-gradient(170deg, rgba(22, 62, 48, 0.96), rgba(14, 24, 18, 0.97));
+  box-shadow: 0 0 32px rgba(98, 247, 200, 0.42), 0 12px 24px rgba(0, 0, 0, 0.52);
+}
+
+.pedestalLost {
+  border-color: rgba(255, 92, 122, 0.55);
+  background:
+    radial-gradient(circle at 50% 20%, rgba(255, 79, 109, 0.18), transparent 65%),
+    linear-gradient(170deg, rgba(42, 18, 24, 0.92), rgba(16, 10, 12, 0.96));
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.48);
+}
+
+.pedestalLost .pedestalRays,
+.pedestalLost .pedestalSheen {
+  opacity: 0.14;
+}
+
+.pedestalCrownWon {
+  background: linear-gradient(180deg, #88ffda, #23d49b);
+  color: #03261b;
+}
+
+.pedestalCrownLost {
+  background: linear-gradient(180deg, #ff7c96, #c73252);
+  color: #fff6f8;
+}
+
 .pedestalLootIcons {
   position: relative;
   z-index: 2;
@@ -822,6 +872,19 @@
   color: #fff6d2;
   font-size: 11px;
   font-weight: 900;
+}
+
+.pedestalLootWon {
+  border-color: rgba(98, 247, 200, 0.68);
+  background: rgba(12, 40, 32, 0.9);
+  color: #c8ffea;
+}
+
+.pedestalLootLost {
+  border-color: rgba(255, 92, 122, 0.32);
+  color: rgba(255, 214, 224, 0.7);
+  opacity: 0.72;
+  filter: grayscale(0.45);
 }
 
 .decorOn .pedestalLootItem img {
@@ -890,6 +953,7 @@
 .pill_completed { background: rgba(29, 228, 190, 0.22); border: 1px solid rgba(29, 228, 190, 0.56); color: #84ffea; }
 .pill_current { background: rgba(255, 207, 64, 0.22); border: 1px solid rgba(255, 207, 64, 0.62); color: #fff0a8; }
 .pill_locked { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.2); color: #b8ccc4; }
+.pill_eliminated { background: rgba(255, 79, 109, 0.22); border: 1px solid rgba(255, 92, 122, 0.64); color: #ffb8c6; }
 
 .inspectorTitle {
   margin: 0;
@@ -940,12 +1004,18 @@
 
 .stageLootBox {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
+  gap: 7px;
   padding-top: 7px;
   border-top: 1px solid rgba(255, 212, 92, 0.16);
+}
+
+.stageLootHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .stageLootBox small {
@@ -954,6 +1024,33 @@
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+
+.lootStatus {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.lootStatusWon {
+  background: rgba(29, 228, 190, 0.2);
+  border: 1px solid rgba(95, 227, 161, 0.6);
+  color: #9effd8;
+}
+
+.lootStatusLost {
+  background: rgba(255, 79, 109, 0.2);
+  border: 1px solid rgba(255, 92, 122, 0.56);
+  color: #ffb8c6;
+}
+
+.lootStatusPending {
+  background: rgba(255, 207, 64, 0.12);
+  border: 1px solid rgba(255, 207, 64, 0.36);
+  color: #ffe89a;
 }
 
 .stageLootChips {
@@ -973,6 +1070,20 @@
   color: #fff4c2;
   font-size: 12.5px;
   font-weight: 900;
+}
+
+.lootChipWon {
+  border-color: rgba(95, 227, 161, 0.62);
+  background: rgba(29, 228, 190, 0.18);
+  color: #b8ffe4;
+}
+
+.lootChipLost {
+  border-color: rgba(255, 92, 122, 0.34);
+  background: rgba(255, 79, 109, 0.1);
+  color: #ffb8c6;
+  text-decoration: line-through;
+  opacity: 0.78;
 }
 
 /* Souche de Billet Perforé */
@@ -1065,6 +1176,14 @@
   color: #fff0a8;
   font-size: 13.5px;
   font-weight: 900;
+}
+
+.runMiniStatus .statusWonText {
+  color: #7dffcf;
+}
+
+.runMiniStatus .statusLostText {
+  color: #ff9cb0;
 }
 
 .livesStubSummary span {

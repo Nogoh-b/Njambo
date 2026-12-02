@@ -5,9 +5,12 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { useSfx } from "@gxe/react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  COSMETIC_TYPE_LABELS,
   DEFAULT_FEATURED_OFFER_IDS,
   WHEEL_SPIN_CAURIS,
+  allCosmeticIdsInOffer,
   caurisToPivotXaf,
+  cosmeticRewardsOf,
   countStoredCollectionItems,
   doualaDayKey,
   formatEnergyDuration,
@@ -16,8 +19,10 @@ import {
   primaryCosmeticReward,
   primaryPowerCardReward,
   quoteFiatFromXaf,
+  resolveBundleComponents,
   resolveOfferPrices,
   type BoosterDefinition,
+  type CosmeticDefinition,
   type OfferDefinition,
   type Reward,
   type ShopCurrency,
@@ -26,6 +31,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { useEconomy } from "@/contexts/EconomyContext";
 import { useGame } from "@/contexts/GameContext";
+import { usePublicCosmetics } from "@/hooks/useCosmeticCatalog";
 import { useDailyGrid, useLiveOpsContent } from "@/hooks/useLiveOpsContent";
 import { usePlayerCurrency } from "@/hooks/usePlayerCurrency";
 import { useMotionProfile } from "@/lib/motion";
@@ -39,6 +45,9 @@ import { CATEGORY_MOTIF_PALETTE, RARITY_METAL_PALETTE } from "@/components/power
 import { PowerCardFrame } from "@/components/power/PowerCardFrame";
 import { PowerCardTextOverlay } from "@/components/power/PowerCardTextOverlay";
 import { PowerCardView } from "@/components/power/PowerCardView";
+import { PlayCard } from "@/components/cards/PlayCard";
+import { CosmeticBundlePreview, CosmeticPieceThumb } from "@/components/cosmetics/CosmeticBundlePreview";
+import { cosmeticPreviewUrl } from "@/lib/cosmeticVisuals";
 import { usePowerBorderConfig } from "@/lib/powerBorderStore";
 import {
   BOOSTER_RARITY_LABELS as RARITY_LABELS,
@@ -136,6 +145,7 @@ export function ShopScreen() {
   const { user } = useAuth();
   const { economy, inventory, loading: economyLoading, command, pendingBoosterOpening } = useEconomy();
   const { offers: publishedOffers, boosters, shopConfig, economyPricing, error: contentError } = useLiveOpsContent();
+  const { byId: cosmeticsById, bundleItemsById } = usePublicCosmetics();
   const {
     countryCode,
     displayCurrency,
@@ -313,10 +323,74 @@ export function ShopScreen() {
     return Boolean(cardReward && inventory.cards?.[cardReward.cardId]);
   };
 
+  const resolveOfferCosmetics = (offer: OfferDefinition): {
+    isBundle: boolean;
+    items: CosmeticDefinition[];
+    singleCosmetic: CosmeticDefinition | null;
+    customImageUrl: string | null;
+    rarity: CosmeticDefinition["rarity"];
+  } => {
+    const cosRewards = cosmeticRewardsOf(offer);
+    if (cosRewards.length === 0) {
+      return { isBundle: false, items: [], singleCosmetic: null, customImageUrl: null, rarity: "rare" };
+    }
+    const primary = cosRewards[0];
+    const primaryDef = cosmeticsById.get(primary.cosmeticId) ?? null;
+    if (primaryDef?.type === "bundle") {
+      const pieces = resolveBundleComponents(primaryDef, cosmeticsById);
+      return {
+        isBundle: true,
+        items: pieces,
+        singleCosmetic: primaryDef,
+        customImageUrl: primaryDef.imageUrl ?? primary.imageUrl ?? null,
+        rarity: primaryDef.rarity,
+      };
+    }
+    if (primary.bundleItems && primary.bundleItems.length >= 2) {
+      const pieces = primary.bundleItems
+        .map((id) => cosmeticsById.get(id))
+        .filter((item): item is CosmeticDefinition => Boolean(item && item.type !== "bundle"));
+      return {
+        isBundle: true,
+        items: pieces,
+        singleCosmetic: primaryDef,
+        customImageUrl: primary.imageUrl ?? null,
+        rarity: primary.rarity,
+      };
+    }
+    if (cosRewards.length >= 2) {
+      const pieces: CosmeticDefinition[] = [];
+      for (const reward of cosRewards) {
+        const def = cosmeticsById.get(reward.cosmeticId);
+        if (def && def.type === "bundle") {
+          pieces.push(...resolveBundleComponents(def, cosmeticsById));
+        } else if (def) {
+          pieces.push(def);
+        }
+      }
+      return {
+        isBundle: true,
+        items: pieces,
+        singleCosmetic: primaryDef,
+        customImageUrl: null,
+        rarity: primary.rarity,
+      };
+    }
+    return {
+      isBundle: false,
+      items: primaryDef ? [primaryDef] : [],
+      singleCosmetic: primaryDef,
+      customImageUrl: (primaryDef ? cosmeticPreviewUrl(primaryDef) : null) ?? primary.imageUrl ?? null,
+      rarity: primaryDef?.rarity ?? primary.rarity,
+    };
+  };
+
   const isCosmeticOfferOwned = (offer: OfferDefinition): boolean => {
     if (guestBlocked || offer.type !== "cosmetic") return false;
-    const cosReward = primaryCosmeticReward(offer);
-    return Boolean(cosReward && (inventory.cosmetics ?? []).includes(cosReward.cosmeticId));
+    const ids = allCosmeticIdsInOffer(offer, bundleItemsById);
+    if (ids.length === 0) return false;
+    const owned = inventory.cosmetics ?? [];
+    return ids.every((id) => owned.includes(id));
   };
 
   const ownedStockForOffer = (offer: OfferDefinition): string | null => {
@@ -325,7 +399,22 @@ export function ShopScreen() {
       return isPowerCardOfferOwned(offer) ? "Déjà dans tes Cartes Pouvoir" : "Non possédée · déblocage permanent";
     }
     if (offer.type === "cosmetic") {
-      return isCosmeticOfferOwned(offer) ? "Déjà dans Mon identité (Cosmétiques)" : "Non possédé · identité permanente";
+      const resolved = resolveOfferCosmetics(offer);
+      const owned = inventory.cosmetics ?? [];
+      if (isCosmeticOfferOwned(offer)) {
+        return resolved.isBundle ? "Ensemble complet déjà dans Mon identité" : "Déjà dans Mon identité (Cosmétiques)";
+      }
+      if (resolved.isBundle) {
+        const pieceIds = resolved.items.length > 0
+          ? resolved.items.map((item) => item.id)
+          : (primaryCosmeticReward(offer)?.bundleItems ?? []);
+        const alreadyCount = pieceIds.filter((id) => owned.includes(id)).length;
+        if (alreadyCount > 0 && pieceIds.length > 0) {
+          return `${alreadyCount}/${pieceIds.length} pièces déjà possédées · débloque les manquantes`;
+        }
+        return `Ensemble (${Math.max(pieceIds.length, 2)} pièces) · équipable en 1 clic`;
+      }
+      return "Non possédé · identité permanente";
     }
     if (offer.type === "cauris_pack") return `Solde actuel : ${(economy?.cauris ?? 0).toLocaleString("fr-FR")} Koris`;
     if (offer.type === "nkap_conversion") return `Solde actuel : ${(economy?.nkap ?? 0).toLocaleString("fr-FR")} Nkap`;
@@ -883,13 +972,14 @@ export function ShopScreen() {
                     const isHeroFeatured = offerCategory === "featured" && idx === 0;
                     const cardReward = primaryPowerCardReward(offer);
                     const cosmeticReward = primaryCosmeticReward(offer);
+                    const resolvedCos = resolveOfferCosmetics(offer);
                     const powerCardDef = cardReward ? POWER_CARDS_BY_ID[cardReward.cardId as PowerCardId] : undefined;
                     const alreadyOwnedCard = isPowerCardOfferOwned(offer);
                     const alreadyOwnedCosmetic = isCosmeticOfferOwned(offer);
                     const alreadyOwned = alreadyOwnedCard || alreadyOwnedCosmetic;
                     const resolvedArtSrc =
-                      offer.type === "cosmetic" && cosmeticReward?.imageUrl
-                        ? cosmeticReward.imageUrl
+                      offer.type === "cosmetic" && (resolvedCos.customImageUrl || cosmeticReward?.imageUrl)
+                        ? (resolvedCos.customImageUrl ?? cosmeticReward!.imageUrl!)
                         : offerArt(offer);
                     const topTagContent = offer.badge ? (
                       offer.badge
@@ -962,6 +1052,21 @@ export function ShopScreen() {
                               <div className={`${styles.shopPowerCard}${isHeroFeatured ? ` ${styles.shopPowerCardHero}` : ""}`}>
                                 <PowerCardView card={powerCardDef} showMeta />
                               </div>
+                            ) : resolvedCos.isBundle ? (
+                              <CosmeticBundlePreview
+                                items={resolvedCos.items}
+                                customImageUrl={resolvedCos.customImageUrl}
+                                title={offer.title}
+                                rarity={resolvedCos.rarity}
+                                size={isHeroFeatured ? "lg" : "md"}
+                              />
+                            ) : offer.type === "cosmetic" && resolvedCos.singleCosmetic?.type === "card_face" && resolvedCos.singleCosmetic.cardFace ? (
+                              <PlayCard
+                                card={{ id: `shop-${offer.id}`, rank: "10", value: 10, suit: "♥", color: "#c1292e" }}
+                                faceOverride={resolvedCos.singleCosmetic.cardFace.face}
+                                fourColorOverride={resolvedCos.singleCosmetic.cardFace.fourColor}
+                                w={isHeroFeatured ? 72 : 60}
+                              />
                             ) : (
                               <Image
                                 src={resolvedArtSrc}
@@ -1641,11 +1746,13 @@ export function ShopScreen() {
           const toneClass = OFFER_TONE_CLASS[selectedOffer.type] ?? "cardGold";
           const detailCardReward = selectedOffer.type === "power_card" ? primaryPowerCardReward(selectedOffer) : null;
           const detailCosmeticReward = selectedOffer.type === "cosmetic" ? primaryCosmeticReward(selectedOffer) : null;
+          const detailCos = resolveOfferCosmetics(selectedOffer);
           const detailPowerCard = detailCardReward ? POWER_CARDS_BY_ID[detailCardReward.cardId as PowerCardId] : undefined;
           const detailArtSrc =
-            selectedOffer.type === "cosmetic" && detailCosmeticReward?.imageUrl
-              ? detailCosmeticReward.imageUrl
+            selectedOffer.type === "cosmetic" && (detailCos.customImageUrl || detailCosmeticReward?.imageUrl)
+              ? (detailCos.customImageUrl ?? detailCosmeticReward!.imageUrl!)
               : offerArt(selectedOffer, 256);
+          const ownedCosmeticIds = inventory.cosmetics ?? [];
           return (
             <div className={`${styles.detailModalBody}${!loopsOn ? ` ${styles.motionReduced}` : ""}`}>
               <div className={`${styles.detailHeroStage} ${styles[toneClass]}`}>
@@ -1673,6 +1780,22 @@ export function ShopScreen() {
                     <div className={styles.shopPowerCardDetail}>
                       <PowerCardView card={detailPowerCard} showMeta />
                     </div>
+                  ) : detailCos.isBundle ? (
+                    <CosmeticBundlePreview
+                      items={detailCos.items}
+                      customImageUrl={detailCos.customImageUrl}
+                      preferComposite
+                      title={selectedOffer.title}
+                      rarity={detailCos.rarity}
+                      size="lg"
+                    />
+                  ) : selectedOffer.type === "cosmetic" && detailCos.singleCosmetic?.type === "card_face" && detailCos.singleCosmetic.cardFace ? (
+                    <PlayCard
+                      card={{ id: `detail-${selectedOffer.id}`, rank: "10", value: 10, suit: "♥", color: "#c1292e" }}
+                      faceOverride={detailCos.singleCosmetic.cardFace.face}
+                      fourColorOverride={detailCos.singleCosmetic.cardFace.fourColor}
+                      w={80}
+                    />
                   ) : (
                     <Image
                       src={detailArtSrc}
@@ -1714,25 +1837,56 @@ export function ShopScreen() {
                 >
                   <h3>Contenu garanti</h3>
                   <div className={styles.detailRewardsList}>
-                    {selectedOffer.rewards.map((reward, idx) => (
-                      <motion.div
-                        key={idx}
-                        initial={cascadeOn ? { opacity: 0, x: -10 } : false}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.22, delay: 0.13 + idx * 0.05 }}
-                        className={styles.detailRewardRow}
-                      >
-                        <Image src={rewardIconSrc(reward)} alt="" width={30} height={30} />
-                        <div>
-                          <strong>
-                            {reward.type === "nkap" || reward.type === "cauris"
-                              ? `+${reward.amount.toLocaleString("fr-FR")}`
-                              : rewardLabel(reward)}
-                          </strong>
-                          <small>{rewardDeliveryNote(reward)}</small>
-                        </div>
-                      </motion.div>
-                    ))}
+                    {detailCos.isBundle && detailCos.items.length > 0 && selectedOffer.type === "cosmetic" ? (
+                      detailCos.items.map((piece, idx) => {
+                        const alreadyHavePiece = ownedCosmeticIds.includes(piece.id);
+                        return (
+                          <motion.div
+                            key={piece.id}
+                            initial={cascadeOn ? { opacity: 0, x: -10 } : false}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ duration: 0.22, delay: 0.13 + idx * 0.05 }}
+                            className={styles.detailRewardRow}
+                          >
+                            <CosmeticPieceThumb item={piece} size={34} />
+                            <div>
+                              <strong>
+                                {piece.name}
+                                {alreadyHavePiece ? " · déjà possédé" : ""}
+                              </strong>
+                              <small>{COSMETIC_TYPE_LABELS[piece.type]} · équipable individuellement ou avec l’ensemble</small>
+                            </div>
+                          </motion.div>
+                        );
+                      })
+                    ) : (
+                      selectedOffer.rewards.map((reward, idx) => {
+                        const cosDef = reward.type === "cosmetic" ? cosmeticsById.get(reward.cosmeticId) : undefined;
+                        return (
+                          <motion.div
+                            key={idx}
+                            initial={cascadeOn ? { opacity: 0, x: -10 } : false}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={{ duration: 0.22, delay: 0.13 + idx * 0.05 }}
+                            className={styles.detailRewardRow}
+                          >
+                            {cosDef && cosDef.type !== "bundle" ? (
+                              <CosmeticPieceThumb item={cosDef} size={34} />
+                            ) : (
+                              <Image src={rewardIconSrc(reward)} alt="" width={30} height={30} />
+                            )}
+                            <div>
+                              <strong>
+                                {reward.type === "nkap" || reward.type === "cauris"
+                                  ? `+${reward.amount.toLocaleString("fr-FR")}`
+                                  : rewardLabel(reward)}
+                              </strong>
+                              <small>{rewardDeliveryNote(reward)}</small>
+                            </div>
+                          </motion.div>
+                        );
+                      })
+                    )}
                   </div>
                 </motion.div>
               )}

@@ -17,6 +17,7 @@ import { GAME_MOMENTS, GAME_MOMENT_KEYS, momentIssuesForMotif, type MomentMap } 
 import { MOTIF_GROUPS, normalizeMotif, validateMotif, type AnimMotif, type MotifGroup } from "@/engine/anim/motif";
 import { getMotif } from "@/engine/anim/registry";
 import { adminApi, adminErrorText, issuesFromError, type AdminMotifRow } from "./adminApi";
+import { AdminPanel } from "./adminUi";
 import { createMotifClock, useClockState, type MotifClock } from "./anim/clock";
 import { AssistantButton, AssistantDrawer, useAssistantDrawer } from "./assistant/AssistantDrawer";
 import type { AssistantChange } from "./assistant/useAssistant";
@@ -230,15 +231,12 @@ export function AnimationsAdmin({ onOpenSection }: { onOpenSection?(section: Cha
                 <MotifTimeline motif={motif} flights={plan.flights.length} totalMs={plan.totalMs} clock={clock} onChange={(next) => setEditing((current) => current && { ...current, motif: next })} />
               </div>
               <div>
-                <section className={styles.panel}>
-                  <div className={styles.row}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <h2 style={{ margin: 0 }}>{motif.name} <code className={styles.hint}>{motif.id}</code></h2>
-                      <p className={styles.hint} style={{ margin: "4px 0 0" }}>{anchorLabel(motif.from)} → {anchorLabel(motif.to)} · {editing?.isNew ? "nouveau" : row ? status(row) : ""}{dirty ? " · modifications non enregistrées" : ""}</p>
-                      {usedBy.length > 0 && <p className={styles.hint} style={{ margin: "4px 0 0", color: "var(--gold)" }}>Anime dans le jeu : {usedBy.join(", ")}. Une publication change ce moment pour tous les joueurs.</p>}
-                    </div>
-                    {!assistantOpen && <AssistantButton small label="✦ Demander à l'assistant" title="Expliquer, vérifier ou modifier ce modèle avec l'assistant IA" onClick={() => setAssistantOpen(true)} />}
-                  </div>
+                <AdminPanel
+                  title={<>{motif.name} <code className={styles.hint}>{motif.id}</code></>}
+                  subtitle={`${anchorLabel(motif.from)} → ${anchorLabel(motif.to)} · ${editing?.isNew ? "nouveau" : row ? status(row) : ""}${dirty ? " · modifications non enregistrées" : ""}`}
+                  actions={!assistantOpen ? <AssistantButton small label="✦ Demander à l'assistant" title="Expliquer, vérifier ou modifier ce modèle avec l'assistant IA" onClick={() => setAssistantOpen(true)} /> : undefined}
+                >
+                  {usedBy.length > 0 && <p className={styles.hint} style={{ margin: "0 0 8px", color: "var(--gold)" }}>Anime dans le jeu : {usedBy.join(", ")}. Une publication change ce moment pour tous les joueurs.</p>}
                   {assistantVersion && (
                     <div className={`${styles.notice} ${styles.ok}`} style={{ marginTop: 10 }} data-testid="assistant-version">
                       L&apos;assistant a enregistré un brouillon de ce modèle pendant que tu le modifiais.
@@ -262,12 +260,11 @@ export function AnimationsAdmin({ onOpenSection }: { onOpenSection?(section: Cha
                       {allIssues.slice(0, 8).map((issue) => <li key={issue.path}>{issue.message} <code>{issue.path}</code></li>)}
                     </ul>
                   )}
-                </section>
+                </AdminPanel>
                 <MotifInspector motif={motif} isNew={editing?.isNew ?? false} errorFor={errorFor} clock={clock} onChange={(next) => setEditing((current) => current && { ...current, motif: next })} />
-                <section className={styles.panel}>
-                  <h2>Données <span className={styles.hint}>ce que le serveur enregistre</span></h2>
+                <AdminPanel title="Données" subtitle="Ce que le serveur enregistre" defaultCollapsed>
                   <pre style={{ maxHeight: 240, overflow: "auto", fontSize: 11, background: "#0c0906", border: "1px solid var(--line)", borderRadius: 10, padding: 10, margin: 0 }}>{JSON.stringify(motif, null, 2)}</pre>
-                </section>
+                </AdminPanel>
               </div>
             </>
           ) : <p className={styles.empty}>Choisis un modèle dans la bibliothèque.</p>}

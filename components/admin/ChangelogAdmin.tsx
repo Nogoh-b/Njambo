@@ -9,6 +9,7 @@ import {
   type ChangelogStatus,
 } from "@/domain";
 import adminStyles from "./AdminConsole.module.css";
+import { AdminPanel } from "./adminUi";
 import styles from "./ChangelogAdmin.module.css";
 
 type ViewMode = "split" | "admin" | "app";
@@ -73,6 +74,7 @@ export function ChangelogAdmin({ onOpenSection }: ChangelogAdminProps) {
   const [view, setView] = useState<ViewMode>("split");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [query, setQuery] = useState("");
+  const [collapsedCols, setCollapsedCols] = useState<{ admin: boolean; app: boolean }>({ admin: false, app: false });
 
   const allSplit = useMemo(() => splitChangelogBySide(CHANGELOG_ENTRIES), []);
   const latestDate = useMemo(() => {
@@ -101,68 +103,83 @@ export function ChangelogAdmin({ onOpenSection }: ChangelogAdminProps) {
     title: string,
     subtitle: string,
     entries: ChangelogEntry[],
-  ) => (
-    <section
-      className={`${styles.column} ${side === "admin" ? styles.colAdmin : styles.colApp}`}
-      aria-label={title}
-    >
-      <header className={styles.colHead}>
-        <div>
-          <span className={styles.colKicker}>
-            {side === "admin" ? "BACK-OFFICE · RÉGIE DU TER" : "APPLICATION JOUEUR · NJAMBO"}
-          </span>
-          <h2>{title}</h2>
-          <p>{subtitle}</p>
-        </div>
-        <span className={styles.colCount}>{entries.length}</span>
-      </header>
+  ) => {
+    const isCollapsed = collapsedCols[side];
+    return (
+      <section
+        className={`${styles.column} ${side === "admin" ? styles.colAdmin : styles.colApp}`}
+        aria-label={title}
+      >
+        <header className={styles.colHead}>
+          <div>
+            <span className={styles.colKicker}>
+              {side === "admin" ? "BACK-OFFICE · RÉGIE DU TER" : "APPLICATION JOUEUR · NJAMBO"}
+            </span>
+            <h2>{title}</h2>
+            {!isCollapsed && <p>{subtitle}</p>}
+          </div>
+          <div className={adminStyles.row} style={{ gap: 6 }}>
+            <span className={styles.colCount}>{entries.length}</span>
+            <button
+              type="button"
+              className={adminStyles.panelCollapseBtn}
+              aria-expanded={!isCollapsed}
+              onClick={() => setCollapsedCols((prev) => ({ ...prev, [side]: !prev[side] }))}
+            >
+              {isCollapsed ? "Déplier" : "Réduire"}
+            </button>
+          </div>
+        </header>
 
-      {entries.length === 0 ? (
-        <div className={styles.emptyCol}>
-          Aucune nouveauté ne correspond à ces filtres côté {side === "admin" ? "Admin" : "App"}.
-        </div>
-      ) : (
-        <div className={styles.cardList}>
-          {entries.map((entry) => (
-            <article key={entry.id} className={styles.entryCard}>
-              <div className={styles.entryTop}>
-                <div className={styles.entryTags}>
-                  <span className={`${styles.statusPill} ${styles[`st_${entry.status}`]}`}>
-                    {STATUS_LABELS[entry.status]}
-                  </span>
-                  <span className={styles.categoryPill}>{entry.category}</span>
-                </div>
-                <time className={styles.entryDate} dateTime={entry.date}>
-                  {formatIsoDate(entry.date)}
-                </time>
-              </div>
+        {!isCollapsed && (
+          entries.length === 0 ? (
+            <div className={styles.emptyCol}>
+              Aucune nouveauté ne correspond à ces filtres côté {side === "admin" ? "Admin" : "App"}.
+            </div>
+          ) : (
+            <div className={styles.cardList}>
+              {entries.map((entry) => (
+                <article key={entry.id} className={styles.entryCard}>
+                  <div className={styles.entryTop}>
+                    <div className={styles.entryTags}>
+                      <span className={`${styles.statusPill} ${styles[`st_${entry.status}`]}`}>
+                        {STATUS_LABELS[entry.status]}
+                      </span>
+                      <span className={styles.categoryPill}>{entry.category}</span>
+                    </div>
+                    <time className={styles.entryDate} dateTime={entry.date}>
+                      {formatIsoDate(entry.date)}
+                    </time>
+                  </div>
 
-              <h3 className={styles.entryTitle}>{entry.title}</h3>
-              <p className={styles.entrySummary}>{entry.summary}</p>
+                  <h3 className={styles.entryTitle}>{entry.title}</h3>
+                  <p className={styles.entrySummary}>{entry.summary}</p>
 
-              <ul className={styles.highlightList}>
-                {entry.highlights.map((item, idx) => (
-                  <li key={idx}>{item}</li>
-                ))}
-              </ul>
+                  <ul className={styles.highlightList}>
+                    {entry.highlights.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
 
-              {entry.adminSection && entry.adminSection !== "changelog" && (
-                <div className={styles.entryFoot}>
-                  <button
-                    type="button"
-                    className={`${adminStyles.btn} ${adminStyles.small}`}
-                    onClick={() => onOpenSection(entry.adminSection!)}
-                  >
-                    Ouvrir « {SECTION_LABELS[entry.adminSection]} » →
-                  </button>
-                </div>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
-    </section>
-  );
+                  {entry.adminSection && entry.adminSection !== "changelog" && (
+                    <div className={styles.entryFoot}>
+                      <button
+                        type="button"
+                        className={`${adminStyles.btn} ${adminStyles.small}`}
+                        onClick={() => onOpenSection(entry.adminSection!)}
+                      >
+                        Ouvrir « {SECTION_LABELS[entry.adminSection]} » →
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )
+        )}
+      </section>
+    );
+  };
 
   return (
     <div>
@@ -176,7 +193,7 @@ export function ChangelogAdmin({ onOpenSection }: ChangelogAdminProps) {
       </div>
 
       {/* KPIs synthétiques */}
-      <section className={adminStyles.panel}>
+      <AdminPanel title="Synthèse des livraisons">
         <div className={adminStyles.kpis}>
           <div className={adminStyles.kpi}>
             <span>Total des nouveautés</span>
@@ -199,10 +216,10 @@ export function ChangelogAdmin({ onOpenSection }: ChangelogAdminProps) {
             <strong className={styles.dateKpi}>{formatIsoDate(latestDate)}</strong>
           </div>
         </div>
-      </section>
+      </AdminPanel>
 
       {/* Barre de filtres & bascule scindée */}
-      <section className={adminStyles.panel}>
+      <AdminPanel title="Filtres & recherche">
         <div className={styles.toolbar}>
           <div className={styles.filterGroup} role="group" aria-label="Mode d’affichage">
             {(
@@ -256,7 +273,7 @@ export function ChangelogAdmin({ onOpenSection }: ChangelogAdminProps) {
             />
           </label>
         </div>
-      </section>
+      </AdminPanel>
 
       {/* Colonnes scindées Admin / App */}
       <div className={view === "split" ? styles.splitGrid : styles.singleGrid}>

@@ -34,6 +34,15 @@ export interface LiveOpsContent {
   error: string | null;
 }
 
+export interface EventMatchmakingInfo {
+  stageIndex?: number;
+  playersFound: number;
+  playersRequired: number;
+  players: Array<{ uid: string; name: string; emoji: string }>;
+  complete?: boolean;
+  updatedAt?: number;
+}
+
 export interface PlayerEventRun {
   id: string;
   uid: string;
@@ -45,6 +54,7 @@ export interface PlayerEventRun {
   stageIndex: number;
   losses: number;
   currentMatchId?: string | null;
+  matchmaking?: EventMatchmakingInfo | null;
   claimedRewardKeys?: string[];
   /** Score de classement du parcours (si le classement est actif). */
   score?: number;

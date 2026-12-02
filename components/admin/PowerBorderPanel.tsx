@@ -22,6 +22,7 @@ import {
 import { setPowerBorderConfig, useGlobalPowerBorderConfig } from "@/lib/powerBorderStore";
 import type { PowerCardDef, PowerRarity } from "@/types/game";
 import { adminApi, adminErrorText } from "./adminApi";
+import { AdminPanel } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 const SAMPLE_CARD_IDS = [
@@ -129,15 +130,10 @@ export function PowerBorderPanel() {
   return (
     <>
       {/* ═══════════ 1. TEXTE & OMBRAGE DES CARTES POUVOIR (7 ITÉRATIONS EN TEMPS RÉEL) ═══════════ */}
-      <section className={styles.panel}>
-        <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
-          <div>
-            <h2 style={{ marginBottom: 4 }}>Texte &amp; ombrage des cartes Pouvoir</h2>
-            <p className={styles.hint} style={{ marginTop: 0 }}>
-              Compare en temps réel le rendu actuel et les 6 itérations allégées sur les vraies cartes du jeu (avec le pack d&apos;illustrations et la bordure actifs). Le style choisi s&apos;applique aussitôt dans <em>Ma Collection</em>, la <em>Boutique</em> et en partie.
-            </p>
-          </div>
-        </div>
+      <AdminPanel
+        title="Texte & ombrage des cartes Pouvoir"
+        subtitle={<>Compare en temps réel le rendu actuel et les 6 itérations allégées sur les vraies cartes du jeu (avec le pack d&apos;illustrations et la bordure actifs). Le style choisi s&apos;applique aussitôt dans <em>Ma Collection</em>, la <em>Boutique</em> et en partie.</>}
+      >
 
         <div
           style={{
@@ -283,18 +279,13 @@ export function PowerBorderPanel() {
             );
           })}
         </div>
-      </section>
+      </AdminPanel>
 
       {/* ═══════════ 2. BORDURES & PARTICULES DES CARTES POUVOIR ═══════════ */}
-      <section className={styles.panel}>
-        <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
-          <div>
-            <h2 style={{ marginBottom: 4 }}>Bordures &amp; particules des cartes Pouvoir</h2>
-            <p className={styles.hint} style={{ marginTop: 0 }}>
-              Choisis la bordure globale et l&apos;intensité des particules pour toutes les cartes Pouvoir (modifiable aussi carte par carte dans <em>Cartes de pouvoir → Identité</em>).
-            </p>
-          </div>
-        </div>
+      <AdminPanel
+        title="Bordures & particules des cartes Pouvoir"
+        subtitle={<>Choisis la bordure globale et l&apos;intensité des particules pour toutes les cartes Pouvoir (modifiable aussi carte par carte dans <em>Cartes de pouvoir → Identité</em>).</>}
+      >
 
         {/* Contrôles d'aperçu & réglages particules */}
         <div
@@ -436,7 +427,7 @@ export function PowerBorderPanel() {
             );
           })}
         </div>
-      </section>
+      </AdminPanel>
     </>
   );
 }

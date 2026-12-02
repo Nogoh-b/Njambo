@@ -17,6 +17,7 @@ import {
 import { setCardFaceConfig, useGlobalCardFaceConfig } from "@/lib/cardFaceStore";
 import type { Card } from "@/types/game";
 import { adminApi, adminErrorText } from "./adminApi";
+import { AdminPanel } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 type HandPresetKey = "mixed" | "flush" | "low" | "high";
@@ -118,17 +119,14 @@ export function CardFacePanel() {
   };
 
   return (
-    <section id="admin-card-faces" className={styles.panel}>
-      <div className={styles.row} style={{ justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
-        <div>
-          <h2 style={{ marginBottom: 4 }}>Faces des cartes à jouer (11 styles)</h2>
-          <p className={styles.hint} style={{ marginTop: 0 }}>
-            Compare la face actuelle et les 10 itérations en temps réel sur un éventail de 5 cartes. La face choisie s&apos;applique aussitôt sur la table, dans les règles, l&apos;écran de résultat et le bac à sable.
-          </p>
-        </div>
-        <div
+    <AdminPanel
+      id="admin-card-faces"
+      title="Faces des cartes à jouer (11 styles)"
+      subtitle="Compare la face actuelle et les 10 itérations en temps réel sur un éventail de 5 cartes. La face choisie s'applique aussitôt sur la table, dans les règles, l'écran de résultat et le bac à sable."
+      badge={
+        <span
           style={{
-            padding: "6px 10px",
+            padding: "4px 10px",
             borderRadius: 999,
             background: "#261b0e",
             border: "1px solid rgba(242, 187, 69, 0.45)",
@@ -138,8 +136,9 @@ export function CardFacePanel() {
           }}
         >
           ● Active : {activeDef.name} · {active.fourColor ? "4 couleurs" : "2 couleurs"}
-        </div>
-      </div>
+        </span>
+      }
+    >
 
       {/* Barre de contrôles d'aperçu + réglage global 4 couleurs */}
       <div
@@ -412,6 +411,6 @@ export function CardFacePanel() {
           );
         })}
       </div>
-    </section>
+    </AdminPanel>
   );
 }

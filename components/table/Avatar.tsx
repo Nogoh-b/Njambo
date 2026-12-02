@@ -131,37 +131,24 @@ export const Avatar = memo(function Avatar({
           cy={S / 2}
           r={R}
           fill="none"
-          stroke={active ? "rgba(255, 224, 130, 0.28)" : "rgba(255, 240, 195, 0.16)"}
-          strokeWidth={compactHorizontal ? "3.6" : "3.8"}
+          stroke={active ? ringStroke : "rgba(255, 240, 195, 0.16)"}
+          strokeOpacity={active ? 0.24 : 1}
+          strokeWidth={active ? (compactHorizontal ? "6.6" : "7") : (compactHorizontal ? "3.6" : "3.8")}
+          style={active ? { transition: "stroke .3s" } : undefined}
         />
         {active && (
-          <>
-            <circle
-              cx={S / 2}
-              cy={S / 2}
-              r={R}
-              fill="none"
-              stroke={ringStroke}
-              strokeOpacity={0.28}
-              strokeWidth={compactHorizontal ? "7.2" : "7.6"}
-              strokeLinecap="round"
-              strokeDasharray={C}
-              strokeDashoffset={C * (1 - frac)}
-              style={{ transition: "stroke-dashoffset 1s linear, stroke .3s" }}
-            />
-            <circle
-              cx={S / 2}
-              cy={S / 2}
-              r={R}
-              fill="none"
-              stroke={ringStroke}
-              strokeWidth={compactHorizontal ? "3.8" : "4"}
-              strokeLinecap="round"
-              strokeDasharray={C}
-              strokeDashoffset={C * (1 - frac)}
-              style={{ transition: "stroke-dashoffset 1s linear, stroke .3s" }}
-            />
-          </>
+          <circle
+            cx={S / 2}
+            cy={S / 2}
+            r={R}
+            fill="none"
+            stroke={ringStroke}
+            strokeWidth={compactHorizontal ? "3.8" : "4"}
+            strokeLinecap="round"
+            strokeDasharray={C}
+            strokeDashoffset={C * (1 - frac)}
+            style={{ transition: "stroke-dashoffset 1s linear, stroke .3s" }}
+          />
         )}
       </svg>
       <span style={{ position: "absolute", inset: compactHorizontal ? 4 : 5 }}>

@@ -204,4 +204,68 @@ describe("AuthoritativeGameSync revanche", () => {
     vi.advanceTimersByTime(340 + 80 + 450 + 2_200);
     expect(emitted.at(-1)).toEqual({ phase: "turns", turnIdx: 1, trickPlaysLen: 0 });
   });
+
+  it("propage eventOutcomes[uid] dans Result.eventOutcome à la fin d'une manche d'événement", () => {
+    const onResult = vi.fn();
+    const eventSync = new AuthoritativeGameSync({
+      mode: "event",
+      uid: "player-a",
+      eventRunId: "run-99",
+      profile: { name: "Amina", emoji: "👑", balance: 2_000 },
+      stake: 0,
+      botCount: 1,
+      onResult,
+    });
+    const outcome = {
+      eventId: "defi_du_mboa",
+      eventTitle: "Défi du Mboa",
+      runId: "run-99",
+      mode: "pvp" as const,
+      won: true,
+      kind: "completed" as const,
+      stageIndex: 2,
+      stageOrder: 3,
+      stageTitle: "Finale",
+      totalStages: 3,
+      losses: 0,
+      allowedLosses: 3,
+      rewards: [{ type: "nkap" as const, amount: 1_000 }],
+      stageRewards: [{ type: "nkap" as const, amount: 250 }],
+      grandPrizeWon: true,
+      perfect: true,
+    };
+    const internal = eventSync as unknown as {
+      match: Record<string, unknown>;
+      maybeEmitResult: () => void;
+    };
+    internal.match = {
+      id: "match-ev-1",
+      status: "finished",
+      participants: [
+        { uid: "player-a", name: "Amina", emoji: "👑", bot: false },
+        { uid: "player-b", name: "Brice", emoji: "🔥", bot: false },
+      ],
+      handCounts: { "player-a": 0, "player-b": 0 },
+      deposits: {},
+      trickPlays: [],
+      trickNumber: 5,
+      leaderIndex: 0,
+      turnIndex: 0,
+      potNkap: 0,
+      result: {
+        type: "lastTrick",
+        winnerIndex: 0,
+        winnerUid: "player-a",
+        doubles: false,
+        potNkap: 0,
+        eventOutcomes: { "player-a": outcome },
+      },
+    };
+
+    internal.maybeEmitResult();
+
+    expect(onResult).toHaveBeenCalledOnce();
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ eventOutcome: outcome }));
+    eventSync.destroy();
+  });
 });

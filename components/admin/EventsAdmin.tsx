@@ -2,11 +2,11 @@
 
 /* Section Événements : liste filtrable + ouverture de l'éditeur. */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { blankEventVersion, type EventLifecycle, type EventVersion } from "@/domain";
 import { adminApi, adminErrorText, type AdminEventSummary } from "./adminApi";
 import { EventEditor } from "./EventEditor";
-import { LIFECYCLE_LABELS, LifecycleBadge, formatDateTime } from "./adminUi";
+import { AdminModal, AdminPanel, LIFECYCLE_LABELS, LifecycleBadge, formatDateTime } from "./adminUi";
 import styles from "./AdminConsole.module.css";
 
 const FILTERS: Array<EventLifecycle | "all"> = ["all", "draft", "scheduled", "live", "ended", "archived"];
@@ -57,21 +57,6 @@ export function EventsAdmin({ events, reload }: { events: AdminEventSummary[] | 
     }
   };
 
-  useEffect(() => { if (!editing) window.scrollTo({ top: 0 }); }, [editing]);
-
-  if (editing) {
-    return (
-      <EventEditor
-        key={editing.event.eventId + (editing.isNew ? ":new" : "")}
-        initial={editing.event}
-        summary={editing.summary}
-        isNew={editing.isNew}
-        onClose={() => setEditing(null)}
-        onChanged={(id) => void onChanged(id)}
-      />
-    );
-  }
-
   const visible = (events ?? []).filter((event) => filter === "all" || event.lifecycle === filter);
   const count = (lifecycle: EventLifecycle) => (events ?? []).filter((event) => event.lifecycle === lifecycle).length;
 
@@ -82,14 +67,15 @@ export function EventsAdmin({ events, reload }: { events: AdminEventSummary[] | 
         <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => setAskId({ mode: "new" })}>+ Nouvel événement</button>
       </div>
       {notice && <div className={`${styles.notice} ${styles[notice.kind]}`}>{notice.text}</div>}
-      <div className={styles.filters}>
-        {FILTERS.map((key) => (
-          <button key={key} type="button" className={styles.chip} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-            {key === "all" ? `Tous (${events?.length ?? 0})` : `${LIFECYCLE_LABELS[key]} (${count(key)})`}
-          </button>
-        ))}
-      </div>
-      <section className={styles.panel}>
+
+      <AdminPanel title={`Catalogue des événements (${visible.length})`}>
+        <div className={styles.filters}>
+          {FILTERS.map((key) => (
+            <button key={key} type="button" className={styles.chip} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+              {key === "all" ? `Tous (${events?.length ?? 0})` : `${LIFECYCLE_LABELS[key]} (${count(key)})`}
+            </button>
+          ))}
+        </div>
         {events === null ? <p className={styles.empty}>Chargement…</p> : visible.length === 0 ? <p className={styles.empty}>Aucun événement dans cette catégorie.</p> : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -136,7 +122,26 @@ export function EventsAdmin({ events, reload }: { events: AdminEventSummary[] | 
             </table>
           </div>
         )}
-      </section>
+      </AdminPanel>
+
+      <AdminModal
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        size="full"
+        title={editing ? (editing.isNew ? `Nouvel événement — ${editing.event.eventId}` : `Modifier « ${editing.event.title || editing.event.eventId} »`) : ""}
+        subtitle={editing ? `Identifiant : ${editing.event.eventId}` : undefined}
+      >
+        {editing && (
+          <EventEditor
+            key={editing.event.eventId + (editing.isNew ? ":new" : "")}
+            initial={editing.event}
+            summary={editing.summary}
+            isNew={editing.isNew}
+            onClose={() => setEditing(null)}
+            onChanged={(id) => void onChanged(id)}
+          />
+        )}
+      </AdminModal>
 
       {askId && (
         <IdDialog

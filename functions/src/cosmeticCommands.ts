@@ -21,6 +21,7 @@ import {
   COSMETIC_RARITIES,
   COSMETIC_SLOT,
   COSMETIC_TYPES,
+  cosmeticSlotFor,
   equippedCopy,
   isCosmeticTypeEnabled,
   isValidCosmeticAssetPackId,
@@ -29,6 +30,7 @@ import {
   readDefaultCosmetics,
   readPlayerCosmetics,
   validateCosmetic,
+  validateCosmeticBundleItems,
   validateCosmeticIdentityConfig,
   type CardFaceConfig,
   type CosmeticDefinition,
@@ -63,6 +65,9 @@ function cosmeticFrom(raw: unknown): CosmeticDefinition {
   }
   if (COSMETIC_PACK_SCOPE[cosmetic.type] && isValidCosmeticAssetPackId(source.assetPackId)) {
     cosmetic.assetPackId = source.assetPackId;
+  }
+  if (cosmetic.type === "bundle" && Array.isArray(source.bundleItems)) {
+    cosmetic.bundleItems = source.bundleItems.map((entry) => String(entry).trim()).filter(Boolean);
   }
   return cosmetic;
 }
@@ -228,13 +233,26 @@ export async function saveCosmeticHandler(request: CallableRequest<unknown>) {
     const ref = db.doc(`cosmetics/${cosmetic.id}`);
     const defaultsRef = db.doc(`runtime_config/${COSMETIC_DEFAULTS_DOC}`);
     const packScope = COSMETIC_PACK_SCOPE[cosmetic.type];
-    const [existing, defaultsSnap, powerPacksSnap, systemPacksSnap] = await Promise.all([
+    const bundleItemIds = cosmetic.type === "bundle" ? (cosmetic.bundleItems ?? []) : [];
+    const [existing, defaultsSnap, powerPacksSnap, systemPacksSnap, ...bundleItemSnaps] = await Promise.all([
       transaction.get(ref),
       transaction.get(defaultsRef),
       packScope === "powers" ? transaction.get(db.doc(`runtime_config/${POWER_PACKS_DOC}`)) : Promise.resolve(null),
       packScope === "system" ? transaction.get(db.doc(`runtime_config/${SYSTEM_PACKS_DOC}`)) : Promise.resolve(null),
+      ...bundleItemIds.map((itemId) => transaction.get(db.doc(`cosmetics/${itemId}`))),
     ]);
     if (existing.exists && existing.get("type") !== cosmetic.type) throw new HttpsError("failed-precondition", "COSMETIC_TYPE_LOCKED");
+    if (cosmetic.type === "bundle") {
+      const catalogMap = new Map<string, CosmeticDefinition>();
+      bundleItemSnaps.forEach((snap, idx) => {
+        if (snap && snap.exists) {
+          const itemId = bundleItemIds[idx];
+          catalogMap.set(itemId, cosmeticFrom({ ...snap.data(), id: itemId }));
+        }
+      });
+      const bundleIssues = validateCosmeticBundleItems(cosmetic, catalogMap);
+      if (bundleIssues.length) throw new HttpsError("invalid-argument", "COSMETIC_BUNDLE_INVALID", { issues: bundleIssues });
+    }
     if (packScope && cosmetic.assetPackId) {
       const imported = powerPacksSnap?.exists ? readImportedPowerPacks(powerPacksSnap.data()) : [];
       const systemPacks = systemPacksSnap?.exists ? readImportedSystemPacks(systemPacksSnap.data()) : [];
@@ -269,14 +287,38 @@ export async function saveCosmeticHandler(request: CallableRequest<unknown>) {
 
 /* ─────────────── Joueur ─────────────── */
 
-/** Collection : cosmétiques possédés (même désactivés) + équipement. */
+/** Collection : cosmétiques possédés (même désactivés, avec pièces des ensembles résolues) + équipement. */
 export async function getCosmeticCollectionHandler(request: CallableRequest<unknown>) {
   const uid = requireUid(request);
   const [inventory, player] = await Promise.all([db.doc(`inventories/${uid}`).get(), db.doc(`players/${uid}`).get()]);
-  const owned = (inventory.get("cosmetics") ?? []) as string[];
-  const defs = await Promise.all(owned.map((id) => db.doc(`cosmetics/${id}`).get()));
+  const ownedIds = (inventory.get("cosmetics") ?? []) as string[];
+  const defs = await Promise.all(ownedIds.map((id) => db.doc(`cosmetics/${id}`).get()));
+  const byId = new Map<string, CosmeticDefinition>();
+  for (const snap of defs) {
+    if (snap.exists) {
+      byId.set(snap.id, cosmeticFrom({ ...snap.data(), id: snap.id }));
+    }
+  }
+  // Si un ensemble possédé référence des pièces pas encore présentes dans inventory.cosmetics, les charger aussi.
+  const extraIds = new Set<string>();
+  for (const item of byId.values()) {
+    if (item.type === "bundle" && item.bundleItems) {
+      for (const pieceId of item.bundleItems) {
+        if (!byId.has(pieceId)) extraIds.add(pieceId);
+      }
+    }
+  }
+  if (extraIds.size > 0) {
+    const extraSnaps = await Promise.all([...extraIds].map((id) => db.doc(`cosmetics/${id}`).get()));
+    for (const snap of extraSnaps) {
+      if (snap.exists) {
+        const piece = cosmeticFrom({ ...snap.data(), id: snap.id });
+        if (piece.type !== "bundle") byId.set(snap.id, piece);
+      }
+    }
+  }
   return {
-    owned: defs.filter((snap) => snap.exists).map((snap) => cosmeticFrom({ ...snap.data(), id: snap.id })),
+    owned: [...byId.values()],
     equipped: readPlayerCosmetics(player.get("equippedCosmetics")),
   };
 }
@@ -284,6 +326,58 @@ export async function getCosmeticCollectionHandler(request: CallableRequest<unkn
 export async function equipCosmeticHandler(request: CallableRequest<unknown>) {
   const uid = requireUid(request);
   const data = asObject(request.data);
+  const bundleId = typeof data.bundleId === "string" && data.bundleId.trim() ? data.bundleId.trim() : null;
+
+  /* ── Équipement / retrait d'un ensemble cosmétique complet en 1 clic ── */
+  if (bundleId) {
+    const unequip = data.unequip === true;
+    return runIdempotent(uid, "equipCosmetic", data.idempotencyKey, async (transaction, now) => {
+      const playerRef = db.doc(`players/${uid}`);
+      const [inventory, player, bundleSnap, identitySnap] = await Promise.all([
+        transaction.get(db.doc(`inventories/${uid}`)),
+        transaction.get(playerRef),
+        transaction.get(db.doc(`cosmetics/${bundleId}`)),
+        transaction.get(db.doc(`runtime_config/${COSMETIC_IDENTITY_DOC}`)),
+      ]);
+      if (!player.exists) throw new HttpsError("failed-precondition", "PROFILE_NOT_INITIALIZED");
+      if (!bundleSnap.exists) throw new HttpsError("not-found", "COSMETIC_NOT_FOUND");
+      const bundle = cosmeticFrom({ ...bundleSnap.data(), id: bundleId });
+      if (bundle.type !== "bundle" || !bundle.bundleItems?.length) {
+        throw new HttpsError("invalid-argument", "COSMETIC_NOT_A_BUNDLE");
+      }
+      const ownedIds = ((inventory.get("cosmetics") ?? []) as unknown[]).filter((id): id is string => typeof id === "string");
+      const ownsBundle = ownedIds.includes(bundleId) || bundle.bundleItems.every((id) => ownedIds.includes(id));
+      if (!ownsBundle) throw new HttpsError("permission-denied", "COSMETIC_NOT_OWNED");
+
+      const pieceSnaps = await Promise.all(bundle.bundleItems.map((id) => transaction.get(db.doc(`cosmetics/${id}`))));
+      const identityConfig = readCosmeticIdentityConfig(identitySnap.exists ? identitySnap.data() : undefined);
+      const equipped = readPlayerCosmetics(player.get("equippedCosmetics"));
+      let appliedCount = 0;
+
+      for (const snap of pieceSnaps) {
+        if (!snap.exists) continue;
+        const piece = cosmeticFrom({ ...snap.data(), id: snap.id });
+        const targetSlot = cosmeticSlotFor(piece.type);
+        if (!targetSlot) continue;
+        if (unequip) {
+          if (equipped[targetSlot]?.id === piece.id) {
+            delete equipped[targetSlot];
+            appliedCount += 1;
+          }
+        } else if (isCosmeticTypeEnabled(identityConfig, piece.type)) {
+          equipped[targetSlot] = equippedCopy(piece);
+          appliedCount += 1;
+        }
+      }
+      if (!unequip && appliedCount === 0) {
+        throw new HttpsError("failed-precondition", "COSMETIC_IDENTITY_DISABLED");
+      }
+      transaction.update(playerRef, { equippedCosmetics: equipped, updatedAt: now });
+      return { equipped, appliedCount };
+    });
+  }
+
+  /* ── Équipement / retrait d'un cosmétique individuel sur son emplacement ── */
   const slot = requiredString(data, "slot", 24) as CosmeticSlot;
   if (!Object.values(COSMETIC_SLOT).includes(slot)) throw new HttpsError("invalid-argument", "INVALID_SLOT");
   const cosmeticId = typeof data.cosmeticId === "string" && data.cosmeticId ? data.cosmeticId : null;
@@ -299,10 +393,21 @@ export async function equipCosmeticHandler(request: CallableRequest<unknown>) {
     if (!cosmeticId) {
       delete equipped[slot];
     } else {
-      if (!((inventory.get("cosmetics") ?? []) as string[]).includes(cosmeticId)) throw new HttpsError("permission-denied", "COSMETIC_NOT_OWNED");
+      const ownedIds = ((inventory.get("cosmetics") ?? []) as unknown[]).filter((id): id is string => typeof id === "string");
+      let ownsPiece = ownedIds.includes(cosmeticId);
+      if (!ownsPiece && ownedIds.length > 0) {
+        // Autorise aussi une pièce débloquée via un ensemble possédé même si inventory.cosmetics n'avait que le bundleId.
+        const ownedSnaps = await Promise.all(ownedIds.map((id) => transaction.get(db.doc(`cosmetics/${id}`))));
+        ownsPiece = ownedSnaps.some((snap) => {
+          if (!snap.exists || snap.get("type") !== "bundle") return false;
+          const items = snap.get("bundleItems");
+          return Array.isArray(items) && items.includes(cosmeticId);
+        });
+      }
+      if (!ownsPiece) throw new HttpsError("permission-denied", "COSMETIC_NOT_OWNED");
       if (!cosmeticSnap?.exists) throw new HttpsError("not-found", "COSMETIC_NOT_FOUND");
       const cosmetic = cosmeticFrom({ ...cosmeticSnap.data(), id: cosmeticId });
-      if (COSMETIC_SLOT[cosmetic.type] !== slot) throw new HttpsError("invalid-argument", "COSMETIC_WRONG_SLOT");
+      if (cosmeticSlotFor(cosmetic.type) !== slot) throw new HttpsError("invalid-argument", "COSMETIC_WRONG_SLOT");
       const identityConfig = readCosmeticIdentityConfig(identitySnap?.exists ? identitySnap.data() : undefined);
       if (!isCosmeticTypeEnabled(identityConfig, cosmetic.type)) {
         throw new HttpsError("failed-precondition", "COSMETIC_IDENTITY_DISABLED");

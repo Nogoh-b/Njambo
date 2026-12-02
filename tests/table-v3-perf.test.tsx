@@ -8,7 +8,12 @@ import {
 } from "../components/scenes/table/tableStores";
 import { seatEdgeFor, seatPanFor } from "../components/scenes/table/useTableLayout";
 import { FxEngine } from "../components/table/fx/fxEngine";
+import { MAX_FX_CANVAS_DPR, resolveFxCanvasDpr } from "../components/table/fx/TableFxCanvas";
 import { DepositZone } from "../components/table/DepositZone";
+import { Avatar } from "../components/table/Avatar";
+import { TableAmbiance } from "../components/table/social/TableAmbiance";
+import { buildAnimV2Keyframes } from "../components/power/choreo/playAnimV2";
+import { DEFAULT_ANIMS_V2 } from "../engine/anim/v2/defaults";
 import { getHapticsEnabled, setHapticsEnabled, triggerHaptic } from "../lib/haptics";
 
 describe("stores externes Vague 3 (zéro re-rendu TableScreen)", () => {
@@ -142,5 +147,105 @@ describe("DepositZone GPU & haptique", () => {
     expect(() => triggerHaptic("cardTap")).not.toThrow();
     setHapticsEnabled(true);
     expect(getHapticsEnabled()).toBe(true);
+  });
+});
+
+describe("Lot 1 & Lot 2 — fluidité GPU, WAAPI V2 & Canvas FX unifié", () => {
+  it("plafonne le DPR du canvas FX à 1,5 en normal et 1 en lite", () => {
+    expect(MAX_FX_CANVAS_DPR).toBe(1.5);
+    expect(resolveFxCanvasDpr(3, false)).toBe(1.5);
+    expect(resolveFxCanvasDpr(2, false)).toBe(1.5);
+    expect(resolveFxCanvasDpr(1.25, false)).toBe(1.25);
+    expect(resolveFxCanvasDpr(2, true)).toBe(1);
+    expect(resolveFxCanvasDpr(undefined, false)).toBe(1);
+  });
+
+  it("unifie les salves de pouvoir, éclats localisés et étincelles dans FxEngine puis revient au repos", () => {
+    const engine = new FxEngine({ random: () => 0.5 });
+    expect(engine.isIdle()).toBe(true);
+
+    engine.spawnPowerLaunch(200, 300, ["#f2bb45", "#fff3cc"], 12, 160);
+    expect(engine.particles.length).toBe(12);
+    expect(engine.particles.every((pt) => pt.additive)).toBe(true);
+    expect(engine.isAmbientOnly()).toBe(false);
+
+    engine.spawnPowerBurst({
+      x: 150,
+      y: 250,
+      preset: "wind",
+      color: "#1de4be",
+      radius: 64,
+      intensity: "standard",
+      durationMs: 600,
+    });
+    expect(engine.halos.length).toBe(2);
+    expect(engine.particles.some((pt) => pt.shape === "streak")).toBe(true);
+
+    engine.spawnPowerBurst({
+      x: 180,
+      y: 220,
+      preset: "boost",
+      color: "#f2bb45",
+      radius: 56,
+      intensity: "subtle",
+      durationMs: 500,
+    });
+    expect(engine.particles.some((pt) => pt.shape === "star")).toBe(true);
+
+    engine.spawnSpark(100, 120, "#ff5b82");
+    expect(engine.isIdle()).toBe(false);
+
+    // Tous les effets s'éteignent proprement (arrêt complet du rAF)
+    for (let i = 0; i < 160; i += 1) engine.step(25);
+    expect(engine.halos).toHaveLength(0);
+    expect(engine.particles).toHaveLength(0);
+    expect(engine.isIdle()).toBe(true);
+  });
+
+  it("pré-échantillonne les vols V2 en keyframes WAAPI GPU (transform + flip + swallow)", () => {
+    const model = DEFAULT_ANIMS_V2[0]!;
+    const from = { x: 200, y: 360, rotate: 0, width: 52, face: 180 as const, z: 0 };
+    const to = { x: 200, y: 640, rotate: 8, width: 64, face: 0 as const, z: 1 };
+
+    const { moveKeyframes, flipKeyframes } = buildAnimV2Keyframes(model, from, to, 64, {
+      steps: 12,
+      singleFace: false,
+      swallows: false,
+    });
+    expect(moveKeyframes).toHaveLength(13);
+    expect(moveKeyframes[0]!.offset).toBe(0);
+    expect(moveKeyframes.at(-1)!.offset).toBe(1);
+    expect(moveKeyframes.every((kf) => typeof kf.transform === "string" && kf.opacity === 1)).toBe(true);
+    expect(flipKeyframes).toHaveLength(13);
+    expect(flipKeyframes![0]!.transform).toBe("rotateY(180.0deg)");
+    expect(flipKeyframes!.at(-1)!.transform).toBe("rotateY(0.0deg)");
+
+    // Carte avalée (pioche/pot) + face unique : pas de flipKeyframes, opacité finale à 0
+    const swallowed = buildAnimV2Keyframes(model, from, { ...to, face: 180 }, 64, {
+      steps: 10,
+      singleFace: true,
+      swallows: true,
+    });
+    expect(swallowed.flipKeyframes).toBeNull();
+    expect(swallowed.moveKeyframes.at(-1)!.opacity).toBe(0);
+  });
+
+  it("rend la jauge de Hype en transform scaleX GPU et un seul cercle minuteur animé sur Avatar", () => {
+    const ambianceMarkup = renderToStaticMarkup(
+      <TableAmbiance showMood showHype mood="tension" pot={600} trickNo={3} hype={65} overdriveAt={90} />,
+    );
+    expect(ambianceMarkup).toContain("scaleX(0.65)");
+    expect(ambianceMarkup).toContain('data-table-mood="tension"');
+
+    const avatarMarkup = renderToStaticMarkup(
+      <Avatar
+        p={{ name: "Toi", emoji: "🎴", isYou: true, balance: 2000, hand: [], deposit: [] }}
+        active
+        seconds={10}
+        turnSeconds={15}
+      />,
+    );
+    // Un seul <circle> animé porte l'attribut stroke-dashoffset="..." (au lieu de 2 auparavant)
+    expect(avatarMarkup.match(/stroke-dashoffset="/g)?.length).toBe(1);
   });
 });

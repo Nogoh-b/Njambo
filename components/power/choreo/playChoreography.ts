@@ -6,6 +6,7 @@
    Animations désactivées → les pistes sont sautées (les effets réels du jeu
    ne dépendent jamais de la mise en scène). */
 
+import type { TableFxCanvasHandle } from "@/components/table/fx/TableFxCanvas";
 import type { ZoneRegistry } from "@/components/table/zones/ZoneRegistry";
 import { zonePoseOf, type ZoneRef } from "@/components/table/zones/zonePose";
 import type { GameSoundId } from "@/domain/audioCatalog";
@@ -66,6 +67,8 @@ export interface ChoreoContext {
   verdict?: number | null;
   /** Modèle V2 de la carte (onglet Animation) : celui des pistes V2 qui n'en choisissent pas. */
   animV2?: string;
+  /** Canvas 2D unique de la table : route les particules/étincelles sans créer de nœuds DOM. */
+  fxCanvas?: TableFxCanvasHandle | null;
 }
 
 /** Main (index UI) d'où partent les cartes d'une piste, ou null si elles ne partent pas d'une main. */

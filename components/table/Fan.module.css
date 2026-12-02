@@ -13,7 +13,7 @@
   contain: layout style;
 }
 
-/* Cartes adverses au repos : lueur douce + retour fluide sans à-coup */
+/* Cartes adverses au repos : lueur douce + retour fluide sans transition box-shadow (0 repaint CPU) */
 .oppCardIdle {
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -22,12 +22,22 @@
   box-shadow:
     0 5px 12px rgba(0, 0, 0, 0.48),
     0 0 8px rgba(255, 214, 96, 0.22);
-  transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 260ms ease;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Cartes adverses en tour actif : surbrillance dorée + reflet glissant + vague de réflexion */
+.oppCardIdle :global(.nj-playcard)::before,
+.oppCardActive :global(.nj-playcard)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 236, 152, 0.9), inset 0 0 12px rgba(255, 207, 64, 0.45);
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+/* Cartes adverses en tour actif : surbrillance dorée (calque opacity 100 % GPU) + vague de réflexion */
 .oppCardActive {
   will-change: transform;
   animation: njOppThinkWave 1.9s ease-in-out calc(var(--opp-idx, 0) * 135ms) infinite;
@@ -38,9 +48,11 @@
     0 7px 16px rgba(0, 0, 0, 0.54),
     0 0 0 1.4px rgba(255, 236, 152, 0.86),
     0 0 16px rgba(255, 207, 64, 0.56);
-  transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 240ms ease;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.oppCardActive :global(.nj-playcard)::before {
+  opacity: 1;
 }
 
 .oppCardNgata :global(.nj-playcard) {
@@ -48,6 +60,16 @@
     0 7px 18px rgba(0, 0, 0, 0.58),
     0 0 0 1.5px rgba(255, 176, 198, 0.9),
     0 0 18px rgba(255, 91, 127, 0.62);
+}
+
+.oppCardNgata :global(.nj-playcard)::before {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 176, 198, 0.92), inset 0 0 12px rgba(255, 91, 127, 0.48);
+}
+
+/* Micro-pause de la vague adverse pendant les vols de cartes et effets majeurs */
+:global(.nj-table-active-fx) .oppCardActive,
+:global([data-flight-active="true"]) .oppCardActive {
+  animation-play-state: paused;
 }
 
 /* Respect du mode sans animation / accessibilité */

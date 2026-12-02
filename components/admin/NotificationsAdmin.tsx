@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { adminApi, adminErrorText, type AdminCampaign, type AdminEventSummary } from "./adminApi";
-import { formatDateTime } from "./adminUi";
+import { AdminModal, AdminPanel, formatDateTime } from "./adminUi";
 import { toLocalInput } from "./EventEditor";
 import styles from "./AdminConsole.module.css";
 
@@ -26,6 +26,7 @@ export function NotificationsAdmin({ events }: { events: AdminEventSummary[] | n
   const [campaigns, setCampaigns] = useState<AdminCampaign[] | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [composeOpen, setComposeOpen] = useState(false);
   const [form, setForm] = useState({ title: "", body: "", audience: "all", eventId: "", when: "now", at: toLocalInput(Date.now() + 3_600_000) });
 
   const load = useCallback(async () => {
@@ -49,6 +50,7 @@ export function NotificationsAdmin({ events }: { events: AdminEventSummary[] | n
       });
       setNotice({ kind: "ok", text: form.when === "later" ? `Campagne programmée le ${formatDateTime(result.sendAt)}.` : "Campagne envoyée dans la minute." });
       setForm((current) => ({ ...current, title: "", body: "" }));
+      setComposeOpen(false);
       await load();
     } catch (cause) {
       setNotice({ kind: "error", text: adminErrorText(cause) });
@@ -61,11 +63,37 @@ export function NotificationsAdmin({ events }: { events: AdminEventSummary[] | n
 
   return (
     <div>
-      <div className={styles.pageHead}><div><h1>Notifications</h1><p>Push + notification dans l’app. Les joueurs qui ont coupé les alertes d’événements ne reçoivent rien.</p></div></div>
+      <div className={styles.pageHead}>
+        <div><h1>Notifications</h1><p>Push + notification dans l’app. Les joueurs qui ont coupé les alertes d’événements ne reçoivent rien.</p></div>
+        <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => setComposeOpen(true)}>+ Nouvelle campagne</button>
+      </div>
       {notice && <div className={`${styles.notice} ${styles[notice.kind]}`}>{notice.text}</div>}
 
-      <section className={styles.panel}>
-        <h2>Nouvelle campagne</h2>
+      <AdminModal
+        open={composeOpen}
+        onClose={() => setComposeOpen(false)}
+        preventClose={busy}
+        size="lg"
+        title="Nouvelle campagne"
+        subtitle="Envoi immédiat ou programmé (push + notification dans l’app)."
+        footer={
+          <>
+            <button type="button" className={styles.btn} disabled={busy} onClick={() => setComposeOpen(false)}>Annuler</button>
+            <button
+              type="button"
+              className={`${styles.btn} ${styles.primary}`}
+              disabled={busy || invalid}
+              onClick={() => {
+                if (form.when === "later" || window.confirm(`Envoyer maintenant à : ${AUDIENCE_LABELS[form.audience as AdminCampaign["audience"]]} ?`)) {
+                  void submit();
+                }
+              }}
+            >
+              {busy ? "Envoi…" : form.when === "later" ? "Programmer" : "Envoyer"}
+            </button>
+          </>
+        }
+      >
         <div className={styles.previewWrap}>
           <div style={{ flex: "1 1 420px", minWidth: 0 }}>
             <div className={styles.grid2}>
@@ -91,11 +119,6 @@ export function NotificationsAdmin({ events }: { events: AdminEventSummary[] | n
                 </div>
               </div>
             </div>
-            <div className={styles.row} style={{ marginTop: 12 }}>
-              <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || invalid} onClick={() => { if (form.when === "later" || window.confirm(`Envoyer maintenant à : ${AUDIENCE_LABELS[form.audience as AdminCampaign["audience"]]} ?`)) void submit(); }}>
-                {form.when === "later" ? "Programmer" : "Envoyer"}
-              </button>
-            </div>
           </div>
           <div style={{ flex: "0 1 320px" }}>
             <span className={styles.hint}>Aperçu</span>
@@ -110,10 +133,12 @@ export function NotificationsAdmin({ events }: { events: AdminEventSummary[] | n
             </div>
           </div>
         </div>
-      </section>
+      </AdminModal>
 
-      <section className={styles.panel}>
-        <div className={styles.row} style={{ marginBottom: 10 }}><h2 style={{ margin: 0 }}>Historique</h2><span className={styles.spacer} /><button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => void load()}>Actualiser</button></div>
+      <AdminPanel
+        title={`Historique (${campaigns?.length ?? 0})`}
+        actions={<button type="button" className={`${styles.btn} ${styles.small}`} onClick={() => void load()}>Actualiser</button>}
+      >
         {campaigns === null ? <p className={styles.empty}>Chargement…</p> : campaigns.length === 0 ? <p className={styles.empty}>Aucune campagne.</p> : (
           <div className={styles.tableWrap}>
             <table className={styles.table}>
@@ -135,7 +160,7 @@ export function NotificationsAdmin({ events }: { events: AdminEventSummary[] | n
             </table>
           </div>
         )}
-      </section>
+      </AdminPanel>
     </div>
   );
 }

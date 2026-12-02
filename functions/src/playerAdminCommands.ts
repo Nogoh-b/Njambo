@@ -114,8 +114,13 @@ export async function adminGrantCosmeticHandler(request: CallableRequest<unknown
     if (!snap.exists) throw new HttpsError("not-found", "PLAYER_NOT_FOUND");
     if (!cosmetic.exists) throw new HttpsError("not-found", "COSMETIC_NOT_FOUND");
     const owned = ((snap.get("cosmetics") ?? []) as unknown[]).filter((id): id is string => typeof id === "string");
-    if (owned.includes(cosmeticId)) throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
-    const cosmetics = [...owned, cosmeticId];
+    const extraBundleIds =
+      cosmetic.get("type") === "bundle" && Array.isArray(cosmetic.get("bundleItems"))
+        ? (cosmetic.get("bundleItems") as unknown[]).filter((id): id is string => typeof id === "string" && id.length > 0)
+        : [];
+    const toAdd = [cosmeticId, ...extraBundleIds].filter((id) => !owned.includes(id));
+    if (toAdd.length === 0) throw new HttpsError("already-exists", "COSMETIC_ALREADY_OWNED");
+    const cosmetics = [...owned, ...toAdd];
     transaction.set(ref, { cosmetics, updatedAt: now }, { merge: true });
     transaction.create(db.collection("admin_audit").doc(), { uid: adminUid, action: "player_grant_cosmetic", targetUid: uid, cosmeticId, reason, createdAt: now });
     return { uid, cosmetics };

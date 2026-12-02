@@ -143,9 +143,9 @@ export function SplashScreen({ onComplete, onPreMountApp, runtimePromise }: Spla
       onPreMountAppRef.current?.();
     };
 
-    // Après la chorégraphie d'entrée GSAP (~850 ms), pré-monte NjamboApp sous le Splash opaque
-    // pour que les contexts/snapshots hydratent à l'abri — 0 frame sautée à la révélation.
-    const preMountTimer = window.setTimeout(triggerPreMount, reduced ? 0 : 850);
+    // Après la fin complète de la chorégraphie d'entrée GSAP (~1,12 s), pré-monte NjamboApp
+    // sous le Splash opaque pour hydrater les contexts à l'abri sans pic JS pendant l'animation.
+    const preMountTimer = window.setTimeout(triggerPreMount, reduced ? 0 : 1150);
 
     let assetsLoaded = 0;
     let runtimeLoaded = runtimePromise ? 0 : 1;

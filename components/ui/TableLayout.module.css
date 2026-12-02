@@ -76,34 +76,39 @@
 .wmBL { bottom: 6%; left: 3%; transform: rotate(14deg); }
 .wmBR { bottom: 6%; right: 3%; transform: rotate(-14deg); }
 
-/* Projecteur de tour doré qui bascule vers le joueur actif */
+/* Projecteur de tour doré pré-peint une seule fois et déplacé en 100 % GPU (transform + opacity) */
 .turnSpotlight {
   position: absolute;
-  inset: 0;
+  left: 50%;
+  top: 50%;
+  width: 78%;
+  height: 52%;
   z-index: 1;
   pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(255, 207, 64, 0.2), transparent 72%);
+  transform: translate3d(-50%, 14%, 0);
   opacity: 0;
   transition: opacity 380ms ease;
 }
 
 .spot_bottom {
   opacity: 1;
-  background: radial-gradient(ellipse 64% 38% at 50% 82%, rgba(255, 207, 64, 0.2), transparent 72%);
+  transform: translate3d(-50%, 14%, 0) scale(1.04);
 }
 
 .spot_top {
-  opacity: 1;
-  background: radial-gradient(ellipse 62% 36% at 50% 16%, rgba(255, 207, 64, 0.16), transparent 72%);
+  opacity: 0.82;
+  transform: translate3d(-50%, -114%, 0) scale(0.98);
 }
 
 .spot_left {
-  opacity: 1;
-  background: radial-gradient(ellipse 42% 52% at 14% 46%, rgba(255, 207, 64, 0.16), transparent 72%);
+  opacity: 0.82;
+  transform: translate3d(-112%, -54%, 0) rotate(90deg) scale(0.94);
 }
 
 .spot_right {
-  opacity: 1;
-  background: radial-gradient(ellipse 42% 52% at 86% 46%, rgba(255, 207, 64, 0.16), transparent 72%);
+  opacity: 0.82;
+  transform: translate3d(12%, -54%, 0) rotate(90deg) scale(0.94);
 }
 
 .finalTrickScene::after {
@@ -408,6 +413,12 @@
 .root[data-motion-level="lite"] :global(.nj-turn-prompt)::before,
 .root[data-motion-level="lite"] :global(.playcard-clickable)::after {
   animation: none !important;
+}
+
+/* Micro-pause du reflet ambiant du feutre pendant un vol ou un effet majeur */
+.root:global(.nj-table-active-fx) .feltSheen,
+.root[data-flight-active="true"] .feltSheen {
+  animation-play-state: paused;
 }
 
 .root[data-motion-level="off"],

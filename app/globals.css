@@ -2296,7 +2296,6 @@ html[data-gxe-active] .njb--solid {
   pointer-events: none;
   background: linear-gradient(180deg, rgba(255, 246, 214, 0.16), rgba(255, 214, 120, 0.08));
   opacity: 0;
-  will-change: opacity;
   animation: playableCardPulse 2.4s ease-in-out infinite;
 }
 
@@ -2835,8 +2834,8 @@ html[data-gxe-active] .njb--solid {
 }
 
 .nj-deposit-card-landed {
-  /* Évite filter: drop-shadow (recalcul GPU par frame) : la carte porte déjà sa propre ombre. */
-  will-change: transform;
+  /* Évite filter: drop-shadow (recalcul GPU par frame) et will-change permanent au repos :
+     le navigateur promeut automatiquement pendant les 240 ms de landPop puis libère le calque. */
 }
 
 /* Badge « carte boostée » (Éclair du Mfoundi = valeur, Pagne Changeant = couleur). */
@@ -4830,6 +4829,15 @@ html[data-gxe-active] .njb--solid {
   filter: none !important;
 }
 
+/* Micro-pause des boucles ambiantes pendant un vol de carte ou un effet majeur :
+   la pulsation reprend exactement où elle en était dès la fin du pic GPU. */
+.nj-table-active-fx .playcard-clickable::after,
+[data-flight-active="true"] .playcard-clickable::after,
+[data-flight-active="true"] .nj-avatar-seat-active::before,
+[data-flight-active="true"] .nj-avatar-seat-urgent::after {
+  animation-play-state: paused;
+}
+
 @media (orientation: portrait) and (max-width: 959px) {
   :root {
     --nj-bg-app: url("/assets/njambo/bg-app-portrait.webp") center / cover no-repeat;
@@ -5333,7 +5341,10 @@ html[data-gxe-active] .njb--solid {
 
 .nj-table-paused *,
 .nj-table-paused *::before,
-.nj-table-paused *::after {
+.nj-table-paused *::after,
+.nj-table-standby *,
+.nj-table-standby *::before,
+.nj-table-standby *::after {
   animation-play-state: paused !important;
 }
 

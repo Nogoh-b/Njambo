@@ -7,13 +7,14 @@
    - `chipStack` : pile physique de jetons Nkap qui grandit selon le pot et les plis
    - `hypeMeter` : jauge d'ambiance 0–100 % + bouton « 🔥 RAFALE ×3 » en Overdrive */
 
-import { memo, type CSSProperties } from "react";
+import { memo, type CSSProperties, type RefObject } from "react";
 import styles from "./TableAmbiance.module.css";
 
 export type TableMood = "calm" | "tension" | "ngata";
 
 interface TableAmbianceProps {
   showParallax?: boolean;
+  parallaxLightRef?: RefObject<HTMLDivElement | null>;
   showMood?: boolean;
   mood: TableMood;
   powerTintColor?: string | null;
@@ -31,6 +32,7 @@ interface TableAmbianceProps {
 
 export const TableAmbiance = memo(function TableAmbiance({
   showParallax = false,
+  parallaxLightRef,
   showMood = false,
   mood,
   powerTintColor = null,
@@ -50,25 +52,25 @@ export const TableAmbiance = memo(function TableAmbiance({
   const chipCount = showChipStack
     ? Math.max(2, Math.min(9, Math.round(pot / 400) + Math.min(trickNo, 5)))
     : 0;
+  const activeMood = overdrive ? "overdrive" : mood;
 
   return (
     <>
-      {showParallax && <div className={styles.parallaxLight} data-table-parallax="true" aria-hidden="true" />}
-
-      {(showMood || overdrive) && (
+      {showParallax && (
         <div
-          className={`${styles.moodLayer} ${
-            overdrive
-              ? styles.moodOverdrive
-              : mood === "ngata"
-                ? styles.moodNgata
-                : mood === "tension"
-                  ? styles.moodTension
-                  : ""
-          }`}
-          data-table-mood={overdrive ? "overdrive" : mood}
+          ref={parallaxLightRef}
+          className={styles.parallaxLight}
+          data-table-parallax="true"
           aria-hidden="true"
         />
+      )}
+
+      {(showMood || overdrive) && (
+        <div className={styles.moodHost} data-table-mood={activeMood} aria-hidden="true">
+          <span className={`${styles.moodLayer} ${styles.moodTension}${activeMood === "tension" ? ` ${styles.moodVisible}` : ""}`} />
+          <span className={`${styles.moodLayer} ${styles.moodNgata}${activeMood === "ngata" ? ` ${styles.moodVisible}` : ""}`} />
+          <span className={`${styles.moodLayer} ${styles.moodOverdrive}${activeMood === "overdrive" ? ` ${styles.moodVisible}` : ""}`} />
+        </div>
       )}
 
       {showMood && (
@@ -105,7 +107,7 @@ export const TableAmbiance = memo(function TableAmbiance({
         >
           <span>{overdrive ? `⚡ OVERDRIVE ${clampedHype}%` : clampedHype >= 45 ? `🔥 Chaud ${clampedHype}%` : `🔥 Hype ${clampedHype}%`}</span>
           <span className={styles.hypeTrack}>
-            <span className={styles.hypeFill} style={{ width: `${clampedHype}%` }} />
+            <span className={styles.hypeFill} style={{ transform: `scaleX(${clampedHype / 100})` }} />
           </span>
         </div>
       )}
