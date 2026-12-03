@@ -202,6 +202,7 @@ const MENU_BACKGROUND = [
   ...RANK_BADGES_64,
   DEFAULT_CARD_BACK_ASSET,
   DEFAULT_HAND_ARC_ASSET,
+  "/assets/njambo/economy/nkap-stack-64.webp",
   "/assets/njambo/ui/icons/home-64.webp",
   "/assets/njambo/ui/icons/check-64.webp",
   "/assets/njambo/ui/icons/hourglass-64.webp",

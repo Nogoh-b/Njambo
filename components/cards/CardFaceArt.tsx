@@ -1,7 +1,12 @@
 "use client";
 
-import { memo, useId } from "react";
+import { memo, useEffect, useId, useRef, useState } from "react";
 import type { CardFaceId } from "@/domain/cardFaces";
+import {
+  cardFaceBitmapKey,
+  getCardFaceBitmap,
+  scheduleCardFaceBitmapCache,
+} from "@/lib/cardFaceBitmapCache";
 
 /* ═══════════════ Rendu SVG des 10 faces de cartes Njambo ═══════════════
    100 % vectoriel (viewBox 100×145 = ratio exact 1 : 1,45 de PlayCard).
@@ -220,6 +225,46 @@ export const CardFaceArt = memo(function CardFaceArt({
 }: CardFaceArtProps) {
   const rawId = useId();
   const uid = `njcf-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const bitmapKey = cardFaceBitmapKey(face, rank, suit, fourColor);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  // Évite tout flash d'une ancienne carte si les props changent et permet un repli propre en cas d'erreur d'image.
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  // Lecture synchrone du cache bitmap côté client : les cartes montées en vol
+  // (`FlyingCard`, `ChoreoLayer`) ou au dépôt réutilisent directement la texture
+  // pré-rasterisée (1 <img> au lieu de 50+ nœuds SVG). En SSR, le cache est vide → <svg>.
+  const cachedBitmap = failedKey === bitmapKey ? null : getCardFaceBitmap(bitmapKey);
+
+  useEffect(() => {
+    if (cachedBitmap) return;
+    const svg = svgRef.current;
+    if (!svg) return;
+    return scheduleCardFaceBitmapCache(bitmapKey, svg);
+  }, [bitmapKey, cachedBitmap]);
+
+  if (cachedBitmap) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- bitmap offscreen pré-rasterisé de CardFaceArt (1 texture GPU)
+      <img
+        src={cachedBitmap}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        decoding="sync"
+        data-card-face-bitmap="true"
+        onError={() => setFailedKey(bitmapKey)}
+        style={{
+          display: "block",
+          position: "absolute",
+          inset: 0,
+          width: "100%",
+          height: "100%",
+          pointerEvents: "none",
+          userSelect: "none",
+        }}
+      />
+    );
+  }
+
   const col = suitColorForFace(face, suit, fourColor);
   const isThree = rank === "3";
   const isTen = rank === "10";
@@ -232,6 +277,7 @@ export const CardFaceArt = memo(function CardFaceArt({
 
   return (
     <svg
+      ref={svgRef}
       viewBox="0 0 100 145"
       width="100%"
       height="100%"

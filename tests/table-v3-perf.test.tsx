@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DragStateStore,
   SpotlightStore,
@@ -11,10 +11,27 @@ import { FxEngine } from "../components/table/fx/fxEngine";
 import { MAX_FX_CANVAS_DPR, resolveFxCanvasDpr } from "../components/table/fx/TableFxCanvas";
 import { DepositZone } from "../components/table/DepositZone";
 import { Avatar } from "../components/table/Avatar";
+import { CardFaceArt } from "../components/cards/CardFaceArt";
 import { TableAmbiance } from "../components/table/social/TableAmbiance";
 import { buildAnimV2Keyframes } from "../components/power/choreo/playAnimV2";
+import { buildMotifKeyframes } from "../components/power/choreo/playMotif";
 import { DEFAULT_ANIMS_V2 } from "../engine/anim/v2/defaults";
+import { DEFAULT_MOTIFS_BY_ID } from "../engine/anim/defaults";
+import { SQUASH_MS } from "../engine/anim/motif";
+import {
+  MAX_CARD_FACE_BITMAPS,
+  cardFaceBitmapCacheSize,
+  cardFaceBitmapKey,
+  clearCardFaceBitmapCache,
+  getCardFaceBitmap,
+  resolveCardFaceFontFamily,
+  setCardFaceBitmap,
+} from "../lib/cardFaceBitmapCache";
 import { getHapticsEnabled, setHapticsEnabled, triggerHaptic } from "../lib/haptics";
+
+afterEach(() => {
+  clearCardFaceBitmapCache();
+});
 
 describe("stores externes Vague 3 (zéro re-rendu TableScreen)", () => {
   it("SpotlightStore isole les transitions bots du siège joueur 0", () => {
@@ -247,5 +264,76 @@ describe("Lot 1 & Lot 2 — fluidité GPU, WAAPI V2 & Canvas FX unifié", () => 
     );
     // Un seul <circle> animé porte l'attribut stroke-dashoffset="..." (au lieu de 2 auparavant)
     expect(avatarMarkup.match(/stroke-dashoffset="/g)?.length).toBe(1);
+  });
+});
+
+describe("Lot 3 — cache bitmap CardFaceArt & voie WAAPI playMotif", () => {
+  it("gère le cache bitmap LRU des faces SVG custom avec borne mémoire et bascule <img>", () => {
+    const key = cardFaceBitmapKey("acajou_ivoire", "9", "♥", false);
+    expect(getCardFaceBitmap(key)).toBeNull();
+
+    // Sans entrée en cache : CardFaceArt rend le <svg> natif (compatible SSR)
+    const svgMarkup = renderToStaticMarkup(<CardFaceArt face="acajou_ivoire" rank="9" suit="♥" />);
+    expect(svgMarkup).toContain("<svg");
+    expect(svgMarkup).not.toContain('data-card-face-bitmap="true"');
+
+    // Une fois en cache : CardFaceArt rend une unique texture <img> pré-rasterisée
+    setCardFaceBitmap(key, "data:image/png;base64,AAAA");
+    expect(getCardFaceBitmap(key)).toBe("data:image/png;base64,AAAA");
+    const imgMarkup = renderToStaticMarkup(<CardFaceArt face="acajou_ivoire" rank="9" suit="♥" />);
+    expect(imgMarkup).toContain('data-card-face-bitmap="true"');
+    expect(imgMarkup).toContain('src="data:image/png;base64,AAAA"');
+    expect(imgMarkup).not.toContain("<svg");
+
+    // Borne LRU : conserve la clé la plus récemment lue et évince les plus anciennes
+    for (let i = 0; i < MAX_CARD_FACE_BITMAPS + 6; i += 1) {
+      setCardFaceBitmap(`test_face_${i}`, `data:image/png;base64,X${i}`);
+      if (i === 5) getCardFaceBitmap(key); // rafraîchit sa récence
+    }
+    expect(cardFaceBitmapCacheSize()).toBe(MAX_CARD_FACE_BITMAPS);
+    expect(getCardFaceBitmap("test_face_0")).toBeNull();
+
+    // Résolution des variables CSS de police pour Canvas 2D
+    expect(
+      resolveCardFaceFontFamily("var(--font-display), Georgia, serif", { display: "'Bricolage Grotesque'" }),
+    ).toBe("'Bricolage Grotesque', Georgia, serif");
+    expect(
+      resolveCardFaceFontFamily("var(--font-sans), sans-serif", {}),
+    ).toBe("system-ui, sans-serif");
+  });
+
+  it("pré-échantillonne les motifs V1 en keyframes WAAPI (squash, flip, lueur GPU et sink)", () => {
+    const play = DEFAULT_MOTIFS_BY_ID.play;
+    const geometry = {
+      from: { x: 180, y: 680, rotate: -8, scale: 0.9, face: 180 as const },
+      to: { x: 180, y: 420, rotate: 4, scale: 1, face: 0 as const },
+    };
+
+    const result = buildMotifKeyframes(play, geometry, 60, {
+      steps: 12,
+      singleFace: false,
+      sink: false,
+      settles: true,
+      inPlace: false,
+      hasGlow: true,
+    });
+    expect(result.totalDurationMs).toBe(play.durationMs + SQUASH_MS);
+    expect(result.moveKeyframes[0]!.offset).toBe(0);
+    expect(result.moveKeyframes.at(-1)!.offset).toBe(1);
+    expect(result.flipKeyframes).toHaveLength(result.moveKeyframes.length);
+    expect(result.glowKeyframes).toHaveLength(result.moveKeyframes.length);
+    // La lueur ne modifie jamais boxShadow : uniquement opacity sur son calque dédié
+    expect(result.glowKeyframes!.every((kf) => "opacity" in kf && !("boxShadow" in kf))).toBe(true);
+
+    // Motif avalé (sink: true) sur face unique sans lueur → opacité finale à 0, flip/glow null
+    const sinkResult = buildMotifKeyframes(DEFAULT_MOTIFS_BY_ID.discard, geometry, 60, {
+      steps: 10,
+      singleFace: true,
+      sink: true,
+      hasGlow: false,
+    });
+    expect(sinkResult.flipKeyframes).toBeNull();
+    expect(sinkResult.glowKeyframes).toBeNull();
+    expect(sinkResult.moveKeyframes.at(-1)!.opacity).toBe(0);
   });
 });

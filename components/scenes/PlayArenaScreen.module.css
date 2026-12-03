@@ -10,6 +10,12 @@
   color: var(--sr-ivory, #fff8ea);
 }
 
+/* Supprime les doubles filter: drop-shadow() hérités de globals.css sur les NjamboIcon
+   de la scène (économise plusieurs passes GPU hors-écran au premier rendu). */
+.scene :global(.njambo-asset-icon) {
+  filter: none;
+}
+
 .tone_gold {
   --mode-accent: #ffcf40;
   --mode-glow: rgba(255, 207, 64, 0.34);
@@ -29,6 +35,7 @@
 }
 
 .frame {
+  position: relative;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -36,6 +43,50 @@
   flex-direction: column;
   gap: clamp(7px, 1.3vh, 12px);
   overflow: hidden;
+  isolation: isolate;
+}
+
+/* ═══ Tapisserie verticale de motifs de cartes (♣ ♦ ♠ ♥) 100 % GPU (cohérente avec l'Accueil) ═══ */
+.suitTapestry {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  -webkit-mask-image: radial-gradient(ellipse 96% 92% at 50% 48%, rgba(0, 0, 0, 0.94) 30%, rgba(0, 0, 0, 0.45) 100%);
+  mask-image: radial-gradient(ellipse 96% 92% at 50% 48%, rgba(0, 0, 0, 0.94) 30%, rgba(0, 0, 0, 0.45) 100%);
+}
+
+.suitTapestry::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: -176px;
+  opacity: 0.9;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='176' height='176' viewBox='0 0 176 176'%3E%3Cg font-family='Georgia,serif' text-anchor='middle' dominant-baseline='central'%3E%3Ctext x='40' y='44' font-size='35' fill='%23ffe699' fill-opacity='0.11' transform='rotate(-16 40 44)'%3E%E2%99%A3%3C/text%3E%3Ctext x='132' y='36' font-size='32' fill='%2378ffe5' fill-opacity='0.1' transform='rotate(14 132 36)'%3E%E2%99%A6%3C/text%3E%3Ctext x='48' y='134' font-size='34' fill='%23ffe699' fill-opacity='0.105' transform='rotate(12 48 134)'%3E%E2%99%A0%3C/text%3E%3Ctext x='138' y='128' font-size='33' fill='%23ffb8cc' fill-opacity='0.095' transform='rotate(-14 138 128)'%3E%E2%99%A5%3C/text%3E%3C/g%3E%3C/svg%3E");
+  background-size: 176px 176px;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .suitTapestry::before {
+  animation: playTapestryRise 38s linear infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .suitTapestry::before {
+  animation: playTapestryRise 54s linear infinite;
+}
+
+@keyframes playTapestryRise {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -176px, 0); }
+}
+
+.hudBar,
+.modeRail,
+.arenaGrid {
+  position: relative;
+  z-index: 2;
 }
 
 /* ═══ 1. TOP HUD COMPACT ═══ */
@@ -119,6 +170,8 @@
 }
 
 .miniPill {
+  position: relative;
+  overflow: hidden;
   height: 34px;
   padding: 0 10px 0 7px;
   display: inline-flex;
@@ -131,6 +184,7 @@
   font: inherit;
   font-size: 12px;
   font-weight: 900;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition: transform 110ms ease, border-color 140ms ease;
 }
@@ -138,6 +192,70 @@
 .miniPill:hover { transform: translateY(-1px); }
 .pillTeal { border-color: rgba(29, 228, 190, 0.56); }
 .pillGold { border-color: rgba(255, 207, 64, 0.56); }
+.pillWarn { border-color: rgba(255, 71, 114, 0.82); }
+
+.pillSheen {
+  position: absolute;
+  inset: -40% auto -40% -70%;
+  width: 46%;
+  background: linear-gradient(112deg, transparent, rgba(255, 250, 224, 0.34) 50%, transparent);
+  pointer-events: none;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .pillTeal .pillSheen {
+  animation: playSoftSweep 8s cubic-bezier(0.37, 0, 0.63, 1) 0s infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .pillGold .pillSheen {
+  animation: playSoftSweep 8s cubic-bezier(0.37, 0, 0.63, 1) 0.75s infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .pillTeal .pillSheen {
+  animation: playSoftSweep 11s cubic-bezier(0.37, 0, 0.63, 1) 0s infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .pillGold .pillSheen {
+  animation: playSoftSweep 11s cubic-bezier(0.37, 0, 0.63, 1) 0.9s infinite;
+}
+
+.pillIconEnergy,
+.pillIconNkap {
+  display: inline-grid;
+  place-items: center;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .pillIconEnergy {
+  animation: playEnergyPulse 4.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .pillWarn .pillIconEnergy {
+  animation: playWarnPulse 2.1s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .pillIconNkap {
+  animation: playCoinGlint 7.8s cubic-bezier(0.42, 0, 0.2, 1) 1.1s infinite;
+}
+
+@keyframes playSoftSweep {
+  0%, 70% { transform: translateX(0); }
+  95%, 100% { transform: translateX(480%); }
+}
+
+@keyframes playEnergyPulse {
+  0%, 100% { transform: scale(1) translateY(0) rotate(0deg); }
+  50% { transform: scale(1.08) translateY(-1px) rotate(-2.5deg); }
+}
+
+@keyframes playWarnPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.12); opacity: 0.74; }
+}
+
+@keyframes playCoinGlint {
+  0%, 66%, 100% { transform: rotateY(0deg) scale(1); }
+  83% { transform: rotateY(180deg) scale(1.08); }
+  97% { transform: rotateY(360deg) scale(1); }
+}
 
 /* ═══ 2. SÉLECTEUR DES 3 MODES (ONGLETS BIJOUX 3D) ═══ */
 .modeRail {
@@ -152,6 +270,7 @@
   --t-deep: #7a4204;
   --t-ink: #241203;
   position: relative;
+  overflow: hidden;
   height: 46px;
   padding: 0 10px;
   display: flex;
@@ -205,6 +324,25 @@
 
 .modeTabActive .modeTabIcon {
   background: rgba(0, 0, 0, 0.18);
+}
+
+.motionFull.loopsReady:not(.pagePaused) .modeTabActive .modeTabIcon > * {
+  animation: playModeIconBob 4.2s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .modeTabActive::after {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -70%;
+  width: 40%;
+  background: linear-gradient(112deg, transparent, rgba(255, 255, 255, 0.38) 50%, transparent);
+  pointer-events: none;
+  animation: playSoftSweep 7.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@keyframes playModeIconBob {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.1) translateY(-1px) rotate(-4deg); }
 }
 
 .modeTabCopy {
@@ -289,6 +427,16 @@
   z-index: 0;
 }
 
+.motionFull.loopsReady:not(.pagePaused) .stageGlow,
+.motionBalanced.loopsReady:not(.pagePaused) .stageGlow {
+  animation: playSpotBreath 6.8s ease-in-out infinite;
+}
+
+@keyframes playSpotBreath {
+  0%, 100% { opacity: 0.72; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
 .stageWatermark {
   position: absolute;
   inset: auto 0 50%;
@@ -326,11 +474,22 @@
 }
 
 .liveDot {
+  position: relative;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--stage-accent);
   box-shadow: 0 0 10px var(--stage-accent);
+}
+
+.motionFull.loopsReady:not(.pagePaused) .liveDot::after,
+.motionBalanced.loopsReady:not(.pagePaused) .liveDot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid var(--stage-accent);
+  animation: radarRing 2.2s ease-out infinite;
 }
 
 .ngataSeal {
@@ -353,7 +512,6 @@
   display: grid;
   place-items: center;
   padding: 38px 20px 10px;
-  transition: padding 220ms ease;
 }
 
 .compass_4 {
@@ -447,6 +605,15 @@
 .miniBackCard:nth-child(2) { transform: translateY(-2px); z-index: 1; }
 .miniBackCard:nth-child(3) { transform: translateX(-5px) rotate(18deg); }
 
+.motionFull.loopsReady:not(.pagePaused) .opponentCardFan {
+  animation: playFanBreath 4.8s ease-in-out infinite;
+}
+
+@keyframes playFanBreath {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -2px; }
+}
+
 .seatPortrait {
   position: relative;
   z-index: 2;
@@ -473,6 +640,9 @@
   border-radius: 50%;
   border: 2px solid var(--stage-accent);
   opacity: 0;
+}
+
+.loopsReady:not(.pagePaused) .seatRadar .radarPulse {
   animation: radarRing 2.2s ease-out infinite;
 }
 
@@ -514,6 +684,16 @@
   transition: transform 140ms ease, border-color 140ms ease;
 }
 
+.motionFull.loopsReady:not(.pagePaused) .seatInviteOrb,
+.motionBalanced.loopsReady:not(.pagePaused) .seatInviteOrb {
+  animation: playInviteBreath 2.9s ease-in-out infinite;
+}
+
+@keyframes playInviteBreath {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+
 .seatTag {
   position: relative;
   z-index: 3;
@@ -546,6 +726,12 @@
     inset 0 2px 3px rgba(255, 240, 192, 0.44),
     0 18px 36px rgba(0, 0, 0, 0.58),
     0 0 34px color-mix(in srgb, var(--stage-glow) 60%, transparent);
+  transform:
+    perspective(720px)
+    translate3d(calc(var(--px, 0) * 6px), calc(var(--py, 0) * 4px), 0)
+    rotateX(calc(var(--py, 0) * -3.5deg))
+    rotateY(calc(var(--px, 0) * 4.5deg));
+  transition: transform 180ms ease-out;
 }
 
 .rivet {
@@ -569,6 +755,7 @@
   border-radius: 999px;
   border: 1.5px solid rgba(255, 207, 64, 0.46);
   background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='92' height='92' viewBox='0 0 92 92'%3E%3Cg font-family='Georgia,serif' text-anchor='middle' dominant-baseline='central' fill='%23ffe9a8' fill-opacity='0.09'%3E%3Ctext x='23' y='23' font-size='18'%3E%E2%99%A3%3C/text%3E%3Ctext x='69' y='23' font-size='17'%3E%E2%99%A6%3C/text%3E%3Ctext x='23' y='69' font-size='18'%3E%E2%99%A0%3C/text%3E%3Ctext x='69' y='69' font-size='17'%3E%E2%99%A5%3C/text%3E%3C/g%3E%3C/svg%3E") center / 92px 92px repeat,
     radial-gradient(ellipse 74% 66% at 50% 44%, #26a87f 0%, #136b51 58%, #07382b 100%);
   box-shadow: inset 0 8px 24px rgba(0, 0, 0, 0.58);
   display: flex;
@@ -587,7 +774,26 @@
   pointer-events: none;
 }
 
-/* Pioche / Sabot 3D sur la gauche du tapis */
+.feltLightSweep {
+  position: absolute;
+  inset: -30%;
+  width: 38%;
+  background: linear-gradient(112deg, transparent, rgba(255, 248, 208, 0.12) 50%, transparent);
+  transform: translateX(-160%);
+  pointer-events: none;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .feltLightSweep,
+.motionBalanced.loopsReady:not(.pagePaused) .feltLightSweep {
+  animation: playFeltSweep 8.2s ease-in-out infinite;
+}
+
+@keyframes playFeltSweep {
+  0%, 62% { transform: translateX(-160%); }
+  95%, 100% { transform: translateX(460%); }
+}
+
+/* Pioche / Sabot 3D cliquable sur la gauche du tapis */
 .deckStack {
   position: absolute;
   left: clamp(16px, 5%, 36px);
@@ -595,7 +801,20 @@
   transform: translateY(-50%) rotate(-10deg);
   width: 34px;
   height: 48px;
-  pointer-events: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  z-index: 4;
+  transition: transform 160ms cubic-bezier(0.2, 0.9, 0.25, 1.25);
+}
+
+.deckStack:hover {
+  transform: translateY(-54%) rotate(-6deg) scale(1.07);
+}
+
+.deckStack:active {
+  transform: translateY(-48%) rotate(-12deg) scale(0.95);
 }
 
 .deckLayer1,
@@ -628,6 +847,15 @@
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.55);
 }
 
+.motionFull.loopsReady:not(.pagePaused) .dealerButton {
+  animation: playDealerGlint 6.8s ease-in-out infinite;
+}
+
+@keyframes playDealerGlint {
+  0%, 72%, 100% { transform: scale(1) rotate(0deg); }
+  86% { transform: scale(1.14) rotate(180deg); }
+}
+
 /* Éventail de 4 vraies cartes Njambo posées au centre */
 .centerTrickFan {
   position: relative;
@@ -637,11 +865,34 @@
   justify-content: center;
   height: 70px;
   margin-top: -6px;
+  translate: calc(var(--px, 0) * 8px) calc(var(--py, 0) * 5px);
+  transition: translate 160ms ease-out;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .centerTrickFan {
+  animation: playTrickFloat 5.2s ease-in-out infinite;
+}
+
+@keyframes playTrickFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
 }
 
 .trickCardSlot {
-  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.52));
-  transition: transform 240ms cubic-bezier(0.2, 0.9, 0.25, 1.15);
+  transition: transform var(--nj-motion-interaction, 180ms) cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+
+.trickDealIn {
+  animation: playTrickDealIn 400ms cubic-bezier(0.2, 0.94, 0.24, 1.12) var(--deal-delay, 0ms) backwards;
+}
+
+@keyframes playTrickDealIn {
+  from { opacity: 0; transform: translate3d(-84px, 6px, 0) rotate(-28deg) scale(0.68); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+}
+
+.trickCardSlot > :global(.nj-playcard) {
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.52);
 }
 
 .trickFarLeft { margin-right: -18px; z-index: 1; }
@@ -665,6 +916,16 @@
   border: 1.5px solid rgba(255, 214, 96, 0.62);
   background: linear-gradient(180deg, rgba(16, 26, 22, 0.92), rgba(8, 14, 12, 0.95));
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.5);
+}
+
+.potImpact {
+  animation: playPotImpact 460ms cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes playPotImpact {
+  0% { transform: scale(1); }
+  42% { transform: scale(1.1); }
+  100% { transform: scale(1); }
 }
 
 .potCoins {
@@ -720,6 +981,10 @@
   display: flex;
   align-items: flex-end;
   margin-right: -2px;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .yourMiniHand {
+  animation: playFanBreath 4.6s ease-in-out infinite;
 }
 
 .handCard_0 { transform: rotate(-20deg) translateY(7px); margin-right: -15px; z-index: 1; }
@@ -837,7 +1102,6 @@
   height: 100%;
   z-index: 2;
   pointer-events: none;
-  filter: drop-shadow(0 0 3px var(--c-glow));
 }
 
 .powerPlus {
@@ -845,6 +1109,20 @@
   font-size: 13px;
   font-weight: 900;
   line-height: 1;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .powerPlus,
+.motionBalanced.loopsReady:not(.pagePaused) .powerPlus {
+  animation: playInviteBreath 2.6s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .powerSlot_1.powerFilled {
+  animation: playPowerMidFloat 4.8s ease-in-out infinite;
+}
+
+@keyframes playPowerMidFloat {
+  0%, 100% { transform: translateY(-2px); }
+  50% { transform: translateY(-5px); }
 }
 
 .powerDockCopy {
@@ -919,6 +1197,8 @@
 }
 
 .tableShapeBtn {
+  position: relative;
+  overflow: hidden;
   height: 52px;
   padding: 0 10px;
   border-radius: 15px;
@@ -975,9 +1255,39 @@
   border-color: var(--mode-accent);
 }
 
+.motionFull.loopsReady:not(.pagePaused) .tableShapeActive::after {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -70%;
+  width: 42%;
+  background: linear-gradient(112deg, transparent, rgba(255, 255, 255, 0.3) 50%, transparent);
+  pointer-events: none;
+  animation: playSoftSweep 6.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .tableShapeActive .miniOvalIcon {
+  animation: playMiniOvalBreath 4.2s ease-in-out infinite;
+}
+
 .tableShapeActive .miniOvalIcon span {
   background: #fff2a8;
   box-shadow: 0 0 6px var(--mode-accent);
+}
+
+/* Tour de table lumineux sur les points-joueurs du format actif (100 % GPU scale/opacity) */
+.motionFull.loopsReady:not(.pagePaused) .tableShapeActive .miniOvalIcon span,
+.motionBalanced.loopsReady:not(.pagePaused) .tableShapeActive .miniOvalIcon span {
+  animation: playSeatDotWave 2.6s ease-in-out var(--dot-delay, 0s) infinite;
+}
+
+@keyframes playMiniOvalBreath {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+@keyframes playSeatDotWave {
+  0%, 60%, 100% { opacity: 0.78; scale: 1; }
+  30% { opacity: 1; scale: 1.42; }
 }
 
 .dotS { bottom: -4px; left: 50%; transform: translateX(-50%); background: #1de4be !important; }
@@ -1059,16 +1369,50 @@
   z-index: 0;
 }
 
-.casinoChip > *:not(.chipInnerRing) {
+.casinoChip > *:not(.chipInnerRing):not(.chipSheenMask):not(.chipSpark) {
   position: relative;
   z-index: 1;
 }
 
+.chipSheenMask {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.chipSheenMask::after {
+  content: "";
+  position: absolute;
+  inset: -30% auto -30% -70%;
+  width: 46%;
+  background: linear-gradient(112deg, transparent, rgba(255, 255, 255, 0.4) 50%, transparent);
+  opacity: 0;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .chipSheenMask::after {
+  opacity: 1;
+  animation: playSoftSweep 7.6s cubic-bezier(0.37, 0, 0.63, 1) var(--chip-sheen-delay, 0s) infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .casinoChip:not(.casinoChipActive) {
+  animation: playChipIdleFloat 4.8s ease-in-out var(--chip-float-delay, 0s) infinite;
+}
+
+@keyframes playChipIdleFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+
 .casinoChip:hover {
+  animation: none !important;
   transform: translateY(-3px) scale(1.05);
 }
 
 .casinoChip:active {
+  animation: none !important;
   transform: translateY(2px) scale(0.98);
 }
 
@@ -1088,12 +1432,64 @@
     0 16px 30px color-mix(in srgb, var(--chip-main) 48%, rgba(0, 0, 0, 0.56));
 }
 
+.motionFull.loopsReady:not(.pagePaused) .casinoChipActive {
+  animation: playChipActiveFloat 3.8s ease-in-out infinite;
+}
+
+@keyframes playChipActiveFloat {
+  0%, 100% { transform: translateY(-5px) scale(1.08); }
+  50% { transform: translateY(-8px) scale(1.1); }
+}
+
 .casinoChipActive .chipInnerRing {
   border-color: rgba(255, 255, 255, 0.78);
   border-style: dashed;
   background:
     radial-gradient(circle at 32% 22%, rgba(255, 255, 255, 0.68), transparent 54%),
     radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--chip-main) 84%, #ffffff) 0%, var(--chip-main) 64%, color-mix(in srgb, var(--chip-main) 76%, #000000) 100%);
+}
+
+.motionFull.loopsReady:not(.pagePaused) .casinoChipActive .chipInnerRing {
+  animation: playChipRimSpin 16s linear infinite;
+}
+
+.motionBalanced.loopsReady:not(.pagePaused) .casinoChipActive .chipInnerRing {
+  animation: playChipRimSpin 24s linear infinite;
+}
+
+@keyframes playChipRimSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.motionFull.loopsReady:not(.pagePaused) .casinoChipActive .chipCoinArt {
+  animation: playCoinGlint 6.4s cubic-bezier(0.42, 0, 0.2, 1) infinite;
+}
+
+.chipSpark {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff9d6;
+  box-shadow: 0 0 8px var(--chip-main);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.chipSparkA { left: 14%; top: -2px; --sp-d: 0s; }
+.chipSparkB { left: 50%; top: -6px; --sp-d: 0.9s; }
+.chipSparkC { right: 12%; top: 4px; --sp-d: 1.8s; }
+
+.motionFull.loopsReady:not(.pagePaused) .casinoChipActive .chipSpark {
+  animation: playChipSparkRise 2.9s ease-in-out var(--sp-d, 0s) infinite;
+}
+
+@keyframes playChipSparkRise {
+  0% { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.5); }
+  45% { opacity: 0.92; transform: translate3d(0, -10px, 0) scale(1.15); }
+  100% { opacity: 0; transform: translate3d(0, -20px, 0) scale(0.4); }
 }
 
 .casinoChipActive.coinTier2 {
@@ -1204,6 +1600,7 @@
   --cr-deep: #7a4204;
   --cr-ink: #241203;
   position: relative;
+  overflow: hidden;
   min-height: 58px;
   padding: 7px 6px 9px;
   border-radius: 14px 14px 22px 22px;
@@ -1225,9 +1622,60 @@
 .crestPink { --cr-tone: #ff4772; --cr-deep: #7d112d; --cr-ink: #ffffff; }
 
 .crestStars {
+  display: inline-flex;
+  gap: 1px;
   font-size: 11px;
   line-height: 1;
   color: var(--cr-tone);
+}
+
+.crestStars span {
+  display: inline-block;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .diffCrestActive {
+  animation: playCrestBreath 4.2s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .diffCrestActive::after {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -70%;
+  width: 44%;
+  background: linear-gradient(112deg, transparent, rgba(255, 255, 255, 0.42) 50%, transparent);
+  pointer-events: none;
+  animation: playSoftSweep 6.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .diffCrestActive .crestStars span,
+.motionBalanced.loopsReady:not(.pagePaused) .diffCrestActive .crestStars span {
+  animation: playStarTwinkle 2.6s ease-in-out var(--star-delay, 0s) infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .crestPink.diffCrestActive .crestStars span {
+  animation: playStarTwinkle 1.8s ease-in-out var(--star-delay, 0s) infinite;
+}
+
+@keyframes playCrestBreath {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+@keyframes playStarTwinkle {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.85; }
+  45% { transform: scale(1.26) rotate(12deg); opacity: 1; }
+}
+
+.diffFlavorNote {
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 240, 190, 0.14);
+  background: rgba(8, 16, 13, 0.56);
+  color: #cfe4db;
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1.25;
 }
 
 .diffCrest strong {
@@ -1243,7 +1691,7 @@
   opacity: 0.78;
 }
 
-.diffCrest:hover { transform: translateY(-1px); border-color: var(--cr-tone); }
+.diffCrest:hover { animation: none !important; transform: translateY(-1px); border-color: var(--cr-tone); }
 
 .diffCrestActive {
   color: var(--cr-ink);
@@ -1292,6 +1740,15 @@
   cursor: pointer;
 }
 
+.refreshSpinning {
+  animation: playRefreshSpin 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes playRefreshSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .roomsTicketStrip {
   display: flex;
   gap: 8px;
@@ -1302,6 +1759,8 @@
 }
 
 .roomTicketBtn {
+  position: relative;
+  overflow: hidden;
   flex: 0 0 auto;
   min-width: 132px;
   padding: 8px 11px;
@@ -1314,6 +1773,16 @@
   text-align: left;
   cursor: pointer;
   transition: transform 120ms ease, border-color 140ms ease;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .roomTicketBtn::after {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -70%;
+  width: 42%;
+  background: linear-gradient(112deg, transparent, rgba(132, 255, 234, 0.2) 50%, transparent);
+  pointer-events: none;
+  animation: playSoftSweep 7.6s ease-in-out infinite;
 }
 
 .roomTicketBtn:hover:not(:disabled) {
@@ -1409,6 +1878,8 @@
 }
 
 .vipTicketForm {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1418,6 +1889,16 @@
   background:
     radial-gradient(circle at 8% 50%, rgba(255, 207, 64, 0.16), transparent 44%),
     rgba(18, 14, 12, 0.92);
+}
+
+.motionFull.loopsReady:not(.pagePaused) .vipTicketForm::after {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -70%;
+  width: 34%;
+  background: linear-gradient(112deg, transparent, rgba(255, 240, 180, 0.18) 50%, transparent);
+  pointer-events: none;
+  animation: playSoftSweep 8.6s ease-in-out infinite;
 }
 
 .vipTicketIcon {
@@ -1486,8 +1967,16 @@
 
 .dualCtaRow {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 9px;
+}
+
+.dualPrimary .ctaCopy {
+  text-align: left;
+}
+
+.dualSecondary .ctaCopy {
+  text-align: center;
 }
 
 .heroCta {
@@ -1519,7 +2008,7 @@
     0 14px 28px rgba(0, 0, 0, 0.48),
     0 0 26px var(--cta-glow);
   cursor: pointer;
-  transition: transform 105ms ease, filter 150ms ease;
+  transition: transform var(--nj-motion-press, 105ms) ease, filter var(--nj-motion-interaction, 180ms) ease;
 }
 
 .ctaGold {
@@ -1553,11 +2042,13 @@
 }
 
 .heroCta:hover:not(:disabled) {
+  animation: none !important;
   filter: brightness(1.07);
   transform: translateY(-1px);
 }
 
 .heroCta:active:not(:disabled) {
+  animation: none !important;
   transform: translateY(3px);
 }
 
@@ -1573,8 +2064,34 @@
   width: 36%;
   background: linear-gradient(108deg, transparent, rgba(255, 255, 255, 0.5) 50%, transparent);
   transform: translateX(-140%);
-  animation: ctaSweep 4.2s ease-in-out infinite;
   pointer-events: none;
+}
+
+.loopsReady:not(.pagePaused) .ctaSheen {
+  animation: ctaSweep 4.6s ease-in-out infinite;
+}
+
+.motionLite:not(.pagePaused) .ctaSheen {
+  animation: ctaSweep 5.6s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .heroCta:not(:disabled):not(.dualSecondary) {
+  animation: playCtaBreath 3.8s ease-in-out infinite;
+}
+
+.motionFull.loopsReady:not(.pagePaused) .ctaArrow,
+.motionBalanced.loopsReady:not(.pagePaused) .ctaArrow {
+  animation: playArrowNudge 2.4s ease-in-out infinite;
+}
+
+@keyframes playCtaBreath {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.014); }
+}
+
+@keyframes playArrowNudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(3.5px); }
 }
 
 @keyframes ctaSweep {
@@ -1753,7 +2270,7 @@
   }
 
   .centerTrickFan {
-    transform: scale(1.16);
+    scale: 1.16;
     height: 86px;
   }
 
@@ -1809,7 +2326,7 @@
   }
 
   .centerTrickFan {
-    transform: scale(0.8);
+    scale: 0.8;
     height: 54px;
   }
 
@@ -1839,6 +2356,8 @@
   }
 
   .diffCrest small { display: none; }
+
+  .diffFlavorNote { display: none; }
 
   .heroCta {
     min-height: 48px;
@@ -1958,10 +2477,11 @@
   .compassArena { padding-top: 30px; }
   .tableOvalOuter { height: clamp(92px, 20vh, 150px); padding: 6px; }
   .alertRibbon { padding: 4px 9px; font-size: 10.5px; }
-  .centerTrickFan { transform: scale(0.66); }
+  .centerTrickFan { scale: 0.66; }
   .tableShapeBtn { height: 38px; }
   .casinoChip { width: 54px; height: 54px; }
   .diffCrest { min-height: 40px; padding: 3px 4px 4px; }
+  .diffFlavorNote { display: none; }
   .heroCta { min-height: 44px; padding: 4px 12px; }
 
   /* Bord sud (ton siège + Deck des cartes pouvoir) : toujours visible, en version compacte */
@@ -1990,4 +2510,84 @@
   .tableStage { gap: 4px; }
   .casinoChip { width: 48px; height: 48px; }
   .chipUnit { display: none; }
+}
+
+:global(.nj-animations-disabled) .suitTapestry::before,
+:global(.nj-animations-disabled) .pillSheen,
+:global(.nj-animations-disabled) .pillIconEnergy,
+:global(.nj-animations-disabled) .pillIconNkap,
+:global(.nj-animations-disabled) .modeTabActive::after,
+:global(.nj-animations-disabled) .modeTabActive .modeTabIcon > *,
+:global(.nj-animations-disabled) .stageGlow,
+:global(.nj-animations-disabled) .liveDot::after,
+:global(.nj-animations-disabled) .seatAnchor,
+:global(.nj-animations-disabled) .opponentCardFan,
+:global(.nj-animations-disabled) .seatRadar .radarPulse,
+:global(.nj-animations-disabled) .seatInviteOrb,
+:global(.nj-animations-disabled) .feltLightSweep,
+:global(.nj-animations-disabled) .dealerButton,
+:global(.nj-animations-disabled) .centerTrickFan,
+:global(.nj-animations-disabled) .trickDealIn,
+:global(.nj-animations-disabled) .potImpact,
+:global(.nj-animations-disabled) .yourMiniHand,
+:global(.nj-animations-disabled) .powerPlus,
+:global(.nj-animations-disabled) .powerSlot_1,
+:global(.nj-animations-disabled) .tableShapeActive::after,
+:global(.nj-animations-disabled) .tableShapeActive .miniOvalIcon,
+:global(.nj-animations-disabled) .tableShapeActive .miniOvalIcon span,
+:global(.nj-animations-disabled) .casinoChip,
+:global(.nj-animations-disabled) .chipSheenMask::after,
+:global(.nj-animations-disabled) .chipInnerRing,
+:global(.nj-animations-disabled) .chipCoinArt,
+:global(.nj-animations-disabled) .chipSpark,
+:global(.nj-animations-disabled) .diffCrestActive,
+:global(.nj-animations-disabled) .diffCrestActive::after,
+:global(.nj-animations-disabled) .crestStars span,
+:global(.nj-animations-disabled) .roomTicketBtn::after,
+:global(.nj-animations-disabled) .vipTicketForm::after,
+:global(.nj-animations-disabled) .heroCta,
+:global(.nj-animations-disabled) .ctaSheen,
+:global(.nj-animations-disabled) .ctaArrow {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suitTapestry::before,
+  .pillSheen,
+  .pillIconEnergy,
+  .pillIconNkap,
+  .modeTabActive::after,
+  .modeTabActive .modeTabIcon > *,
+  .stageGlow,
+  .liveDot::after,
+  .seatAnchor,
+  .opponentCardFan,
+  .seatRadar .radarPulse,
+  .seatInviteOrb,
+  .feltLightSweep,
+  .dealerButton,
+  .centerTrickFan,
+  .trickDealIn,
+  .potImpact,
+  .yourMiniHand,
+  .powerPlus,
+  .powerSlot_1,
+  .tableShapeActive::after,
+  .tableShapeActive .miniOvalIcon,
+  .tableShapeActive .miniOvalIcon span,
+  .casinoChip,
+  .chipSheenMask::after,
+  .chipInnerRing,
+  .chipCoinArt,
+  .chipSpark,
+  .diffCrestActive,
+  .diffCrestActive::after,
+  .crestStars span,
+  .roomTicketBtn::after,
+  .vipTicketForm::after,
+  .heroCta,
+  .ctaSheen,
+  .ctaArrow {
+    animation: none !important;
+  }
 }

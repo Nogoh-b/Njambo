@@ -21,13 +21,15 @@ const INTER_TASK_GAP_MS = 220;
 const tasks: IdleTask[] = [
   // 1. Images secondaires du salon d'abord (légères), sans saturer le CPU.
   () => prefetchAssets(menuManifest().background.filter((ref) => ref.kind === "image")),
-  // 2. Sons du salon (dont la boucle musicale MP3, décodage WebAudio plus lourd) un cran après.
+  // 2. Hub Jouer en priorité (action principale depuis l'accueil, léger) avant l'audio MP3 et les libs.
+  () => preloadScene("play"),
+  // 3. Sons du salon (dont la boucle musicale MP3, décodage WebAudio plus lourd) un cran après.
   () => prefetchAssets(menuManifest().background.filter((ref) => ref.kind === "audio")),
-  // 3. Librairies d'animation différées.
+  // 4. Librairies d'animation différées.
   () => loadGsap(),
   loadPowerParticles,
-  // 4. Chunks + assets critiques des scènes les plus visitées depuis le home (une par tâche idle).
-  ...IDLE_PREFETCH_SCENES.map((scene) => () => preloadScene(scene)),
+  // 5. Autres chunks + assets critiques des scènes les plus visitées depuis le home (une par tâche idle).
+  ...IDLE_PREFETCH_SCENES.filter((scene) => scene !== "play").map((scene) => () => preloadScene(scene)),
 ];
 
 export function isIdlePreloadPaused(): boolean {

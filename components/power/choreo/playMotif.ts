@@ -8,7 +8,7 @@
    Uniquement transform / opacity / filter. */
 
 import { MOTIF_REACTIONS, SQUASH_MS, isMultiAnchor, motifTotalMs, type AnimMotif, type MotifAnchor, type MotifPlayer } from "@/engine/anim/motif";
-import { motifReactionInstances, motifSchedule, sampleFlight, type CardFrame, type MotifSlot, type Point, type ReactionInstance } from "@/engine/anim/sample";
+import { motifReactionInstances, motifSchedule, sampleFlight, type CardFrame, type FlightGeometry, type MotifSlot, type Point, type ReactionInstance } from "@/engine/anim/sample";
 import type { PowerFxTone } from "@/engine/power/types";
 import type { Card } from "@/types/game";
 import type { ChoreoCards, ChoreoContext } from "./playChoreography";
@@ -67,7 +67,8 @@ interface Flight {
   released: boolean;
   /** Pose finale dessinée (le sprite sera retiré à l'image suivante). */
   finalShown: boolean;
-  glowActive: boolean;
+  glowLayer: HTMLElement | null;
+  glowOpacity: string;
   singleFace: boolean;
   promoted: boolean;
   spriteId: string;
@@ -297,28 +298,128 @@ function emitSpark(ctx: ChoreoContext, at: Point, seed: number, color: string) {
     [{ opacity: 1, transform: "translate(0,0)" }, { opacity: 0, transform: `translate(${Math.cos(angle) * distance}px, ${Math.sin(angle) * distance + 12}px)` }], 520);
 }
 
-/* ─────────────── Lecture ─────────────── */
+/* ─────────────── Lecture & pré-échantillonnage WAAPI ─────────────── */
+
+function motifFrameTransform(frame: CardFrame, width: number): string {
+  const height = width * CARD_RATIO;
+  const lift = frame.lift * width * LIFT_RATIO;
+  const scale = frame.scale;
+  return `translate3d(${(frame.x - width / 2).toFixed(2)}px, ${(frame.y - height / 2 - lift).toFixed(2)}px, 0) rotate(${frame.rotate.toFixed(2)}deg) scale(${(scale * frame.scaleX).toFixed(4)}, ${(scale * frame.scaleY).toFixed(4)})`;
+}
+
+/** Crée paresseusement un calque de lueur pré-peint derrière la carte :
+ *  seule son `opacity` varie (100 % GPU, zéro repaint `box-shadow` en plein vol). */
+function ensureGlowLayer(flight: Flight, width: number, color: string): HTMLElement {
+  if (flight.glowLayer) return flight.glowLayer;
+  const layer = document.createElement("div");
+  layer.setAttribute("data-choreo-glow", "true");
+  Object.assign(layer.style, {
+    position: "absolute",
+    inset: "0",
+    zIndex: "-1",
+    borderRadius: `${Math.max(8, width * 0.14)}px`,
+    boxShadow: `0 0 18px ${color}`,
+    pointerEvents: "none",
+    opacity: "0",
+  });
+  flight.root.appendChild(layer);
+  flight.glowLayer = layer;
+  return layer;
+}
+
+export interface MotifKeyframeOptions {
+  steps?: number;
+  singleFace?: boolean;
+  sink?: boolean;
+  settles?: boolean;
+  inPlace?: boolean;
+  hasGlow?: boolean;
+}
+
+/** Pré-échantillonne un vol V1 (`sampleFlight`) en keyframes WAAPI 100 % GPU
+ *  (transform + opacity + flip + lueur sur calque dédié, squash d'atterrissage compris). */
+export function buildMotifKeyframes(
+  motif: AnimMotif,
+  geometry: FlightGeometry,
+  width: number,
+  options: MotifKeyframeOptions = {},
+): {
+  totalDurationMs: number;
+  moveKeyframes: Keyframe[];
+  flipKeyframes: Keyframe[] | null;
+  glowKeyframes: Keyframe[] | null;
+} {
+  const durationMs = Math.max(1, motif.durationMs);
+  const hasSquash = Boolean(motif.squash && !options.inPlace);
+  const totalDurationMs = durationMs + (hasSquash ? SQUASH_MS : 0);
+  const flightSteps = Math.max(6, Math.round(options.steps ?? 20));
+  const squashSteps = hasSquash ? 6 : 0;
+
+  const times: number[] = [];
+  for (let i = 0; i <= flightSteps; i += 1) {
+    times.push((i / flightSteps) * durationMs);
+  }
+  if (options.sink) {
+    const preHide = durationMs * 0.985;
+    if (times.every((t) => Math.abs(t - preHide) > 0.5)) {
+      times.splice(times.length - 1, 0, preHide);
+    }
+  }
+  for (let s = 1; s <= squashSteps; s += 1) {
+    times.push(durationMs + (s / squashSteps) * SQUASH_MS);
+  }
+
+  const moveKeyframes: Keyframe[] = [];
+  const flipKeyframes: Keyframe[] | null = options.singleFace ? null : [];
+  const glowKeyframes: Keyframe[] | null = options.hasGlow ? [] : null;
+
+  for (const local of times) {
+    const offset = clamp(local / totalDurationMs, 0, 1);
+    const raw = sampleFlight(motif, geometry, local);
+    const frame = options.settles
+      ? { ...raw, lift: raw.lift * clamp((durationMs - local) / (durationMs * LIFT_SETTLE), 0, 1) }
+      : raw;
+    const hidden = frame.phase === "waiting" || (local >= durationMs && Boolean(options.sink));
+    const opacity = hidden ? 0 : Number(clamp(frame.opacity, 0, 1).toFixed(3));
+    moveKeyframes.push({
+      offset,
+      transform: motifFrameTransform(frame, width),
+      opacity,
+    });
+    if (flipKeyframes) {
+      flipKeyframes.push({
+        offset,
+        transform: `rotateY(${frame.flip.toFixed(1)}deg)`,
+      });
+    }
+    if (glowKeyframes) {
+      glowKeyframes.push({
+        offset,
+        opacity: !hidden && frame.glow > 0.15 ? Number(clamp(frame.glow, 0, 1).toFixed(3)) : 0,
+      });
+    }
+  }
+
+  return { totalDurationMs, moveKeyframes, flipKeyframes, glowKeyframes };
+}
 
 function applyFrame(flight: Flight, frame: CardFrame, width: number, sink: boolean, color: string) {
   if (!flight.promoted) {
     flight.promoted = true;
     flight.root.style.willChange = "transform, opacity";
   }
-  const height = width * CARD_RATIO;
-  const lift = frame.lift * width * LIFT_RATIO;
-  const scale = frame.scale;
-  flight.root.style.transform = `translate3d(${(frame.x - width / 2).toFixed(2)}px, ${(frame.y - height / 2 - lift).toFixed(2)}px, 0) rotate(${frame.rotate.toFixed(2)}deg) scale(${(scale * frame.scaleX).toFixed(4)}, ${(scale * frame.scaleY).toFixed(4)})`;
+  flight.root.style.transform = motifFrameTransform(frame, width);
   const hidden = frame.phase === "waiting" || (frame.phase === "landed" && sink);
   flight.root.style.opacity = hidden ? "0" : Math.max(0, Math.min(1, frame.opacity)).toFixed(3);
   if (!flight.singleFace) {
     flight.flipper.style.transform = `rotateY(${frame.flip.toFixed(1)}deg)`;
   }
-  const glowActive = frame.glow > 0.15;
-  if (glowActive !== flight.glowActive) {
-    flight.glowActive = glowActive;
-    flight.flipper.style.boxShadow = glowActive
-      ? `0 10px 22px rgba(0, 0, 0, 0.44), 0 0 18px ${color}`
-      : "0 10px 22px rgba(0, 0, 0, 0.44)";
+  const nextGlow = !hidden && frame.glow > 0.15 ? clamp(frame.glow, 0, 1).toFixed(3) : "0";
+  if (nextGlow !== flight.glowOpacity) {
+    flight.glowOpacity = nextGlow;
+    if (nextGlow !== "0" || flight.glowLayer) {
+      ensureGlowLayer(flight, width, color).style.opacity = nextGlow;
+    }
   }
 }
 
@@ -372,7 +473,7 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
       k: spec.k, cardId: spec.cardId, card: spec.card, fromUi: fromUis[spec.k], toUi: toUis[spec.k], fromIdx: fromIdx[spec.k], toIdx: toIdx[spec.k],
       startMs: schedule[spec.k].startMs, endMs: schedule[spec.k].endMs,
       root: nodes.root, flipper: nodes.flipper, faces: Array.from(nodes.flipper.children) as HTMLElement[],
-      frozenFrom: null, lastTo: null, history: [], emittedSparks: 0, departed: false, landed: false, released: false, finalShown: false, glowActive: false, singleFace: spec.singleFace, promoted: false, spriteId: spec.id,
+      frozenFrom: null, lastTo: null, history: [], emittedSparks: 0, departed: false, landed: false, released: false, finalShown: false, glowLayer: null, glowOpacity: "0", singleFace: spec.singleFace, promoted: false, spriteId: spec.id,
     });
   });
   flights.sort((a, b) => a.k - b.k);
@@ -398,6 +499,207 @@ export async function playMotif(ctx: ChoreoContext, run: MotifRun, spriteEls?: M
   // Horloge partagée : le temps passé à créer les sprites ne décale pas les départs.
   const start = await nextFrame();
   const origin = run.epoch ?? start;
+
+  // Voie rapide 100 % WAAPI (thread compositeur GPU, zéro rAF JS par frame) :
+  // active dès que les cibles sont fixes (aucun écartement de main en direct ni afterimages).
+  const canUseWaapi =
+    spreads.length === 0
+    && afterimages === 0
+    && flights.every(
+      (flight) =>
+        typeof flight.root.animate === "function"
+        && (flight.singleFace || typeof flight.flipper.animate === "function"),
+    );
+
+  if (canUseWaapi) {
+    const elapsedAtStart = Math.max(0, start - origin);
+    const deferBatchRemove = flights.length > 1;
+    const steps = ctx.lite ? 14 : 22;
+    const settles = run.mode === "move" && !inPlace && (motif.to.zone === "hand" || motif.to.zone === "deposit");
+    const hasGlow = motif.lanes.glow.some(([, value]) => value > 0.15);
+    const scheduledTimers: Array<ReturnType<typeof setTimeout>> = [];
+    const scheduleAt = (atMs: number, fn: () => void) => {
+      const wait = atMs - elapsedAtStart;
+      if (wait <= 0) fn();
+      else scheduledTimers.push(setTimeout(fn, wait));
+    };
+
+    // 1. Une seule passe de lectures DOM avant toute écriture de style.
+    const geometries = flights.map((flight) => {
+      const realId = run.cards ? flight.cardId : undefined;
+      const from = slotOf(ctx, motif.from, flight.fromUi, flight.fromIdx, realId);
+      const to = inPlace ? from : slotOf(ctx, motif.to, flight.toUi, flight.toIdx, realId);
+      flight.frozenFrom = from;
+      flight.lastTo = to;
+      const fromSlot: MotifSlot = { ...from, scale: from.cardWidth ? from.cardWidth / width : from.scale };
+      const toSlot: MotifSlot = {
+        ...to,
+        scale: to.cardWidth ? to.cardWidth / width : to.scale,
+        face: motif.to.zone === "offscreen" ? from.face : to.face,
+      };
+      return { from: fromSlot, to: toSlot };
+    });
+
+    // 2. Planifie les réactions (flash, onde, burst, couronne, pulse…) sur leur horloge exacte.
+    for (const entry of reactions) {
+      if (!MOTIF_REACTIONS[entry.instance.reaction.type]) continue;
+      scheduleAt(entry.instance.atMs, () => {
+        if (entry.fired) return;
+        entry.fired = true;
+        const flight = flights.find((item) => item.k === entry.instance.flight) ?? flights[0];
+        const node = flight ? fireReaction(ctx, run, entry.instance, flight) : null;
+        if (node) kept.push(node);
+      });
+    }
+
+    const anims: Animation[] = [];
+    const flightDone = flights.map((flight, idx) => {
+      const geometry = geometries[idx]!;
+      const triggerDepart = () => {
+        if (flight.departed) return;
+        flight.departed = true;
+        const hand = motif.from.zone === "hand" && flight.fromUi != null && flight.fromIdx !== undefined ? ctx.registry.hand(flight.fromUi) : null;
+        if (hand && run.mode === "move" && !inPlace) hand.collapseCards?.([flight.fromIdx!], 360);
+        if (hand && inPlace) hand.hideCardsFor?.([flight.fromIdx!], Math.max(0, total - flight.startMs));
+        if (motif.from.zone === "deposit" && flight.fromUi != null && flight.fromIdx !== undefined) {
+          ctx.registry.deposit(flight.fromUi)?.hideCardsFor?.([flight.fromIdx], Math.max(0, total - flight.startMs) + (inPlace ? 0 : 2500));
+        }
+      };
+      scheduleAt(flight.startMs, triggerDepart);
+
+      if (trailEvery > 0) {
+        const sparkCount = Math.floor(motif.durationMs / trailEvery);
+        for (let s = 0; s < sparkCount; s += 1) {
+          const localMs = (s + 0.5) * trailEvery;
+          const pt = sampleFlight(motif, geometry, localMs);
+          scheduleAt(flight.startMs + localMs, () => {
+            if (!flight.released) emitSpark(ctx, pt, flight.k * 977 + s, color);
+          });
+        }
+      }
+
+      const { totalDurationMs, moveKeyframes, flipKeyframes, glowKeyframes } = buildMotifKeyframes(
+        motif,
+        geometry,
+        width,
+        { steps, singleFace: flight.singleFace, sink, settles, inPlace, hasGlow },
+      );
+      const delay = flight.startMs - elapsedAtStart;
+      if (delay <= -totalDurationMs) {
+        const endFrame = sampleFlight(motif, geometry, totalDurationMs);
+        applyFrame(flight, endFrame, width, sink, color);
+        flight.landed = true;
+        run.onLanded?.(flight.k);
+        flight.root.style.willChange = "auto";
+        if (run.release === "landing") {
+          flight.released = true;
+          if (deferBatchRemove) flight.root.style.display = "none";
+          else if (ctx.layer.removeCards) ctx.layer.removeCards([flight.spriteId]);
+          else ctx.layer.removeCard(flight.spriteId);
+        }
+        return Promise.resolve();
+      }
+
+      flight.promoted = true;
+      flight.root.style.willChange = "transform, opacity";
+      const moveAnim = flight.root.animate(moveKeyframes, {
+        duration: totalDurationMs,
+        delay,
+        easing: "linear",
+        fill: "forwards",
+      });
+      anims.push(moveAnim);
+
+      if (!flight.singleFace && flipKeyframes) {
+        flight.flipper.style.transform = `rotateY(${geometry.from.face.toFixed(1)}deg)`;
+        const flipAnim = flight.flipper.animate(flipKeyframes, {
+          duration: totalDurationMs,
+          delay,
+          easing: "linear",
+          fill: "forwards",
+        });
+        anims.push(flipAnim);
+      }
+
+      if (hasGlow && glowKeyframes) {
+        const glowEl = ensureGlowLayer(flight, width, color);
+        if (typeof glowEl.animate === "function") {
+          anims.push(
+            glowEl.animate(glowKeyframes, {
+              duration: totalDurationMs,
+              delay,
+              easing: "linear",
+              fill: "forwards",
+            }),
+          );
+        }
+      }
+
+      scheduleAt(flight.endMs, () => {
+        if (!flight.landed) {
+          flight.landed = true;
+          run.onLanded?.(flight.k);
+        }
+      });
+
+      return moveAnim.finished.then(
+        async () => {
+          if (!flight.landed) {
+            flight.landed = true;
+            run.onLanded?.(flight.k);
+          }
+          if (run.release === "landing" && !flight.released) {
+            await nextFrame();
+            flight.released = true;
+            flight.root.style.willChange = "auto";
+            if (deferBatchRemove) {
+              flight.root.style.display = "none";
+            } else if (ctx.layer.removeCards) {
+              ctx.layer.removeCards([flight.spriteId]);
+            } else {
+              ctx.layer.removeCard(flight.spriteId);
+            }
+          } else {
+            flight.root.style.willChange = "auto";
+          }
+        },
+        () => {
+          flight.root.style.willChange = "auto";
+        },
+      );
+    });
+
+    await Promise.all(flightDone);
+    const tailMs = Math.max(0, total - (performance.now() - origin));
+    if (tailMs > 8) {
+      await new Promise<void>((resolve) => {
+        scheduledTimers.push(setTimeout(resolve, tailMs));
+      });
+    }
+    scheduledTimers.forEach((timer) => clearTimeout(timer));
+
+    if (run.release === "end" || run.release === "landing" || (inPlace && (motif.from.zone === "hand" || motif.from.zone === "deposit"))) {
+      anims.forEach((anim) => {
+        try {
+          anim.cancel();
+        } catch {
+          /* ignore already-cancelled animation */
+        }
+      });
+      const remaining = flights.length > 1
+        ? flights.map((f) => f.spriteId)
+        : flights.filter((f) => !f.released).map((f) => f.spriteId);
+      if (remaining.length > 0) {
+        if (ctx.layer.removeCards) ctx.layer.removeCards(remaining);
+        else remaining.forEach((id) => ctx.layer.removeCard(id));
+      }
+    }
+    if (run.release === "end" || run.release === "landing") {
+      for (const node of kept) void node.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: "forwards" }).finished.then(() => node.remove(), () => node.remove());
+    }
+    return;
+  }
+
   for (let now = start; ; now = await nextFrame()) {
     const elapsed = now - origin;
     // 1. Lectures (positions des zones), 2. écritures : une seule mise en page par image.

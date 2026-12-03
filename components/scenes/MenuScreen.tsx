@@ -358,6 +358,7 @@ const ModeChipButton = memo(function ModeChipButton({
       type="button"
       className={`${styles.modeChip} ${styles[`chip_${mode.tone}`]}${locked ? ` ${styles.modeChipLocked}` : ""}`}
       onClick={() => onOpen(mode.scene)}
+      onPointerDown={onPrefetch ? () => onPrefetch(mode.scene) : undefined}
       onPointerEnter={onPrefetch ? () => onPrefetch(mode.scene) : undefined}
       onFocus={onPrefetch ? () => onPrefetch(mode.scene) : undefined}
       aria-label={`${locked ? "Créer un compte pour jouer à" : "Jouer à"} ${mode.title}`}
@@ -1067,7 +1068,10 @@ export const MenuScreen = memo(function MenuScreen({
     ? Math.min(SPARKS.length, motionFeatures.ambientSparkCount)
     : 0;
 
-  const openLink = useCallback((scene: SceneName) => navigateTo(scene), [navigateTo]);
+  const openLink = useCallback((scene: SceneName) => {
+    preloadScene(scene);
+    navigateTo(scene);
+  }, [navigateTo]);
   const openWallet = useCallback(() => openLink("wallet"), [openLink]);
   const openEvents = useCallback(() => openLink("events"), [openLink]);
   const prefetchSceneStable = useCallback((scene: SceneName) => preloadScene(scene), []);
@@ -1511,6 +1515,7 @@ export const MenuScreen = memo(function MenuScreen({
             type="button"
             className={`${styles.heroPlayBtn}${canResume ? ` ${styles.heroPlayResume}` : ""}`}
             onClick={handlePrimaryPlay}
+            onPointerDown={() => preloadScene("play")}
             onPointerEnter={() => preloadScene("play")}
             onFocus={() => preloadScene("play")}
             aria-label={canResume ? "Reprendre la partie en cours" : "Jouer, choisir une table"}

@@ -118,17 +118,27 @@ export const IDLE_PREFETCH_SCENES = [
 ] as const;
 
 const started = new Set<string>();
+const startedChunks = new Set<string>();
 
-/** Précharge le chunk d'une scène (idempotent). Silencieux en cas d'échec. */
-export function preloadScene(scene: string): void {
-  if (started.has(scene)) return;
-  // Préchargement d'approche : assets indispensables de l'écran (au repos).
-  if (typeof window !== "undefined") prefetchAssets(sceneManifest(scene).critical);
+/** Précharge uniquement le chunk JS d'une scène (idempotent). Permet de lancer le
+ *  téléchargement du module en parallèle de LoadingGate sans attendre la fin des images. */
+export function preloadSceneChunk(scene: string): void {
+  if (startedChunks.has(scene)) return;
   const loader = SCENE_LOADERS[scene];
   if (!loader) return;
-  started.add(scene);
+  startedChunks.add(scene);
   void loader().catch(() => {
     // Réseau/chunk indisponible : on laisse le dynamic() réessayer au clic.
+    startedChunks.delete(scene);
     started.delete(scene);
   });
+}
+
+/** Précharge le chunk et les assets critiques d'une scène (idempotent). Silencieux en cas d'échec. */
+export function preloadScene(scene: string): void {
+  if (started.has(scene)) return;
+  started.add(scene);
+  // Préchargement d'approche : assets indispensables de l'écran (au repos).
+  if (typeof window !== "undefined") prefetchAssets(sceneManifest(scene).critical);
+  preloadSceneChunk(scene);
 }

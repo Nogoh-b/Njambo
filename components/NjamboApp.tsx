@@ -27,7 +27,7 @@ import { SettingsProvider, useSettings } from "@/contexts/SettingsContext";
 import { PerformanceHud } from "@/components/perf/PerformanceHud";
 import { markPerformance } from "@/lib/performanceMetrics";
 import { acquireIdlePreloadPause, schedulePostSplashPreload } from "@/lib/idlePreload";
-import { SCENE_IMPORTS, peekScene } from "@/lib/scenePreload";
+import { SCENE_IMPORTS, peekScene, preloadSceneChunk } from "@/lib/scenePreload";
 import { navCommitted, navDone } from "@/lib/navPerf";
 import { EconomyProvider, useInventory } from "@/contexts/EconomyContext";
 import { LoadingGate } from "@/components/ui/LoadingGate";
@@ -49,9 +49,10 @@ import type { BotDifficulty, GameMode, PowerCardId, Result, RoomDoc, RoomPlayer 
 
 /** Écrans riches en images protégés par la porte de chargement (titre affiché).
  *  Si les assets sont déjà décodés (préchargement post-splash ou survol),
- *  LoadingGate rend immédiatement sans aucune latence. */
+ *  LoadingGate rend immédiatement sans aucune latence.
+ *  Note : `play` partage les icônes déjà décodées du Salon (comme `bot_setup`,
+ *  `online_setup`, `friends_invite`) — ne pas le bloquer derrière LoadingGate. */
 const SCENE_GATES: Record<string, string> = {
-  play: "Ouverture du salon de jeu",
   shop: "Ouverture du marché",
   power_shop: "Ouverture du marché",
   power_collection: "Ta collection arrive",
@@ -306,7 +307,7 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
     return () => window.clearTimeout(timer);
   }, [approachingTable, powersKey, myCosmetics]);
 
-  /* Approche des autres écrans riches : profil → collection, menu → boutique.
+  /* Approche des autres écrans riches : profil → collection, menu → boutique (+ chunk Jouer).
      Différé après la stabilisation de l'ouverture (évite 24 décodages WebP pendant l'entrée du Salon). */
   useEffect(() => {
     if (!revealed) return;
@@ -314,10 +315,17 @@ function SceneRouter({ revealed = true }: { revealed?: boolean }) {
     if (!next) return;
     const delayMs = scene === "menu" ? 1400 : 800;
     const timer = window.setTimeout(() => {
+      if (scene === "menu") preloadSceneChunk("play");
       prefetchAssets(sceneManifest(next).critical);
     }, delayMs);
     return () => window.clearTimeout(timer);
   }, [revealed, scene]);
+
+  /* Pour tout écran protégé par LoadingGate, lancer le chunk JS en parallèle des images
+     au lieu d'attendre que LoadingGate monte ses enfants (évite une double attente en série). */
+  useEffect(() => {
+    if (SCENE_GATES[scene]) preloadSceneChunk(scene);
+  }, [scene]);
 
   /* Notifications d'événement : /?event=<id> au démarrage, ou clic sur une
      notification alors que l'app est déjà ouverte (message du service worker). */
