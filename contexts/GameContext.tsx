@@ -290,6 +290,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       dealRotate: gameplay.dealRotateMs,
       dealPerCard: gameplay.dealPerCardMs,
       dealFlight: gameplay.dealFlightMs,
+      powerMax: gameplay.powerAnnouncementMs,
+      replayBotThinkMin: gameplay.botThinkDelayMs,
+      replayBotThinkMax: gameplay.botThinkDelayMs + 350,
     },
   }), [gameplay]);
 

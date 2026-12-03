@@ -224,11 +224,11 @@
 .suitLight { color: #ffffff; font-weight: 950; }
 .beatTag { color: #ffe573; font-weight: 950; }
 
-/* ── RÉACTIONS ÉMOJI RÉTRACTABLES (EN LIGNE / AMIS) ── */
+/* ── RÉACTIONS ÉMOJI RÉTRACTABLES (EN LIGNE / AMIS — BAS GAUCHE, ZÉRO COLLISION HAUT) ── */
 .reactionDock {
   position: absolute;
   left: max(10px, env(safe-area-inset-left));
-  top: calc(54px + env(safe-area-inset-top));
+  bottom: calc(var(--nj-social-bottom, 128px) + env(safe-area-inset-bottom));
   z-index: 54;
   display: flex;
   align-items: center;
@@ -850,4 +850,248 @@
   background: rgba(29, 228, 190, 0.2);
   color: #78ffdf;
   border: 1px solid rgba(29, 228, 190, 0.45);
+}
+
+/* ═══ MENU TABLE UNIFIÉ ⋯ (Règles · Focus · Quitter) & PASTILLE SÉRIE ═══ */
+.seriesMiniPill {
+  justify-self: start;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 214, 96, 0.36);
+  background: rgba(8, 20, 16, 0.9);
+  color: #ffe88a;
+  font-family: var(--font-display), sans-serif;
+  font-size: 10.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tableMenuWrap {
+  position: relative;
+  justify-self: end;
+}
+
+.tableMenuDots {
+  font-size: 20px;
+  font-weight: 950;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  transform: translateY(-1px);
+}
+
+.tableMenuDot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffe573;
+  box-shadow: 0 0 8px rgba(255, 207, 64, 0.9);
+}
+
+.tableMenuPopover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 90;
+  min-width: 176px;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 214, 96, 0.46);
+  background: linear-gradient(168deg, rgba(16, 30, 25, 0.97), rgba(7, 14, 12, 0.98));
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.66);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tableMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: #fff8ea;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease;
+}
+
+.tableMenuItem:hover,
+.tableMenuItem:active {
+  background: rgba(255, 214, 96, 0.14);
+}
+
+.tableMenuItemDanger {
+  color: #ff9ab0;
+  border-top: 1px solid rgba(255, 240, 195, 0.12);
+  margin-top: 2px;
+  padding-top: 10px;
+}
+
+/* ═══ EFFET POUVOIR ACTIF DANS LE SLOT BAS EXCLUSIF ═══ */
+.handNoticePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1.5px solid var(--hand-notice-accent, #1de4be);
+  background: rgba(6, 17, 15, 0.95);
+  color: #fffaf0;
+  font-family: var(--font-display), sans-serif;
+  font-size: clamp(11px, 2.9vw, 12.5px);
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.52),
+    0 0 16px color-mix(in srgb, var(--hand-notice-accent, #1de4be) 38%, transparent);
+}
+
+/* ═══ BOUTON SOCIAL UNIFIÉ BAS-GAUCHE (Chat + Émojis regroupés) ═══ */
+.socialUnifiedDock {
+  position: absolute;
+  left: calc(max(10px, env(safe-area-inset-left)) + var(--nj-social-left-offset, 0px));
+  bottom: calc(var(--nj-social-bottom, 128px) + env(safe-area-inset-bottom));
+  z-index: 56;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.socialUnifiedBtn {
+  position: relative;
+  height: 38px;
+  min-width: 38px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 214, 96, 0.48);
+  background: rgba(8, 20, 16, 0.92);
+  color: #fff8ea;
+  font-size: 14px;
+  font-weight: 850;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.48);
+  transition: transform 110ms ease, border-color 140ms ease;
+}
+
+.socialUnifiedBtn:hover {
+  border-color: #ffe573;
+  transform: scale(1.04);
+}
+
+.socialUnifiedTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 214, 96, 0.46);
+  background: rgba(8, 19, 16, 0.96);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.56);
+}
+
+.socialUnifiedTab {
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: transparent;
+  color: #cce2d9;
+  font-size: 11px;
+  font-weight: 850;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.socialUnifiedTabActive {
+  background: linear-gradient(180deg, #ffe573, #eb9a10);
+  color: #211003;
+}
+
+.socialUnifiedBadge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff4772;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 950;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* ═══ APERÇU COMPACT DU DERNIER PLI (1 CLIC DEPUIS LE MENU ⋯) ═══ */
+.lastTrickStrip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 88;
+  max-width: min(94vw, 390px);
+  padding: 6px 12px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 214, 96, 0.52);
+  background: linear-gradient(160deg, rgba(14, 28, 23, 0.96), rgba(6, 12, 11, 0.98));
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.62);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.lastTrickMeta {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #ffe573;
+}
+
+.lastTrickCards {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.lastTrickCard {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 240, 195, 0.2);
+  font-size: 11px;
+  color: #fffaf0;
+}
+
+.lastTrickCard small {
+  font-size: 9.5px;
+  color: rgba(255, 248, 234, 0.72);
+  font-weight: 700;
+}
+
+.lastTrickCardWon {
+  border-color: #ffe573;
+  background: rgba(255, 207, 64, 0.18);
+  box-shadow: 0 0 10px rgba(255, 207, 64, 0.34);
 }

@@ -48,6 +48,10 @@ interface EmoteLauncherProps {
   cooldownMs: number;
   bottomOffset?: number;
   leftOffsetPx?: number;
+  /** Contrôle externe optionnel (utilisé par le bouton Social unifié). */
+  externalOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideToggle?: boolean;
   onThrow: (emoji: string, target: FxTarget, options?: EmoteThrowOptions) => void;
   onSelfBubble: (emoji: string) => void;
   onRiposte?: (prompt: RipostePrompt) => void;
@@ -70,12 +74,21 @@ export const EmoteLauncher = memo(function EmoteLauncher({
   cooldownMs,
   bottomOffset,
   leftOffsetPx = 0,
+  externalOpen,
+  onOpenChange,
+  hideToggle = false,
   onThrow,
   onSelfBubble,
   onRiposte,
   onParry,
 }: EmoteLauncherProps) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = externalOpen !== undefined ? externalOpen : internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(open) : next;
+    if (externalOpen === undefined) setInternalOpen(resolved);
+    onOpenChange?.(resolved);
+  };
   const [selected, setSelected] = useState<string>(emotes[0] ?? "🌶️");
   const [ricochetOn, setRicochetOn] = useState(false);
   const [chargePct, setChargePct] = useState<number | null>(null);
@@ -330,20 +343,22 @@ export const EmoteLauncher = memo(function EmoteLauncher({
           </div>
         )}
 
-        <div className={styles.toggleRow}>
-          <button
-            data-nj-skin="none"
-            type="button"
-            className={`${styles.toggleBtn}${isCooling ? ` ${styles.toggleBtnCooldown}` : ""}`}
-            aria-expanded={open}
-            aria-label={open ? "Fermer le lanceur d'émojis" : "Lancer un émoji"}
-            onClick={() => setOpen((v) => !v)}
-          >
-            {open ? "×" : selected}
-          </button>
-          {comboCount >= 2 && <span className={styles.comboBadge}>Combo ×{comboCount}</span>}
-          {open && !allowCharged && !allowDrag && !allowRicochet && <span className={styles.hint}>Choisis une cible</span>}
-        </div>
+        {!hideToggle && (
+          <div className={styles.toggleRow}>
+            <button
+              data-nj-skin="none"
+              type="button"
+              className={`${styles.toggleBtn}${isCooling ? ` ${styles.toggleBtnCooldown}` : ""}`}
+              aria-expanded={open}
+              aria-label={open ? "Fermer le lanceur d'émojis" : "Lancer un émoji"}
+              onClick={() => setOpen((v) => !v)}
+            >
+              {open ? "×" : selected}
+            </button>
+            {comboCount >= 2 && <span className={styles.comboBadge}>Combo ×{comboCount}</span>}
+            {open && !allowCharged && !allowDrag && !allowRicochet && <span className={styles.hint}>Choisis une cible</span>}
+          </div>
+        )}
       </div>
     </>
   );

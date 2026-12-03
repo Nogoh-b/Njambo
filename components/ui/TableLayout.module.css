@@ -124,7 +124,7 @@
 .surface {
   position: absolute;
   z-index: 2;
-  padding: clamp(9px, 1.8vmin, 15px);
+  padding: clamp(6px, 1.35vmin, 13px);
   border-radius: 999px;
   border: 2px solid rgba(255, 214, 96, 0.72);
   background:

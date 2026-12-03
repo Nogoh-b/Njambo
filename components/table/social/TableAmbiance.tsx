@@ -98,14 +98,15 @@ export const TableAmbiance = memo(function TableAmbiance({
         </div>
       )}
 
-      {showHype && (
+      {/* Jauge de Hype contextuelle : masquée au repos (< 40 %) pour garder le haut de la table dégagé */}
+      {showHype && (overdrive || clampedHype >= 40) && (
         <div
           className={`${styles.hypeBar}${overdrive ? ` ${styles.hypeBarOverdrive}` : ""}`}
           data-hype-meter="true"
           data-overdrive={overdrive ? "true" : "false"}
           aria-label={`Ambiance de la table : ${clampedHype} pour cent`}
         >
-          <span>{overdrive ? `⚡ OVERDRIVE ${clampedHype}%` : clampedHype >= 45 ? `🔥 Chaud ${clampedHype}%` : `🔥 Hype ${clampedHype}%`}</span>
+          <span>{overdrive ? `⚡ OVERDRIVE ${clampedHype}%` : `🔥 ${clampedHype}%`}</span>
           <span className={styles.hypeTrack}>
             <span className={styles.hypeFill} style={{ transform: `scaleX(${clampedHype / 100})` }} />
           </span>

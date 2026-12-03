@@ -49,6 +49,8 @@ interface ServerMatch {
     dealRotateMs?: number;
     dealPerCardMs?: number;
     dealFlightMs?: number;
+    powerAnnouncementMs?: number;
+    botThinkDelayMs?: number;
     unlimitedTurns?: boolean;
   };
   result: null | {
@@ -87,6 +89,8 @@ interface Options {
   botCount: number;
   difficulty?: string;
   onResult: (result: Result) => void;
+  /** Lecture temps réel de la configuration gameplay (délais pouvoir & IA modifiables à chaud). */
+  getConfig?: () => import("@/types/game").GameConfig;
   /** Reconnexion directe à un match existant après actualisation (sans relancer startMatch). */
   reconnectMatchId?: string;
   /** Notifié dès que le matchId serveur est connu ou réinitialisé. */
@@ -103,7 +107,7 @@ type ReplayStep =
   | { kind: "play"; action: ServerAction; delayBefore: number }
   | { kind: "trickEnd"; winnerServerIdx: number }
   /** Activation de pouvoir ADVERSE (broadcast) — rejouée en séquence. */
-  | { kind: "power"; activation: PowerCardActivation }
+  | { kind: "power"; activation: PowerCardActivation; delayBefore?: number }
   /** Applique le dernier doc serveur reçu (source de vérité) en fin de file. */
   | { kind: "flush" };
 
@@ -202,6 +206,31 @@ export class AuthoritativeGameSync implements GameSyncActions {
   private status(state: SyncStatus["state"], message?: string) {
     const value = { state, message, updatedAt: Date.now() } satisfies SyncStatus;
     this.syncListeners.forEach((listener) => listener(value));
+  }
+
+  /** Délai minimal de réflexion IA (ms) : config admin temps réel > règles du match > défaut. */
+  private resolveBotThinkMs(): { min: number; max: number } {
+    const live = this.opts.getConfig?.();
+    if (live) {
+      const min = Math.max(0, live.anim.replayBotThinkMin);
+      return { min, max: Math.max(min, live.anim.replayBotThinkMax) };
+    }
+    const ruleMin = Number(this.match?.rules?.botThinkDelayMs);
+    if (Number.isFinite(ruleMin) && ruleMin >= 0) {
+      return { min: ruleMin, max: ruleMin + 350 };
+    }
+    return { min: GAME_CONFIG.anim.replayBotThinkMin, max: GAME_CONFIG.anim.replayBotThinkMax };
+  }
+
+  /** Durée d'affichage d'annonce pouvoir (ms) : config admin temps réel > règles du match > défaut. */
+  private resolvePowerAnnouncementMs(): number {
+    const live = this.opts.getConfig?.();
+    if (live && Number.isFinite(live.anim.powerMax) && live.anim.powerMax > 0) {
+      return live.anim.powerMax;
+    }
+    const ruleMs = Number(this.match?.rules?.powerAnnouncementMs);
+    if (Number.isFinite(ruleMs) && ruleMs > 0) return ruleMs;
+    return GAME_CONFIG.anim.powerMax;
   }
 
   private async requestStart() {
@@ -534,11 +563,17 @@ export class AuthoritativeGameSync implements GameSyncActions {
       this.emittedActions.add(action.playId);
 
       // Pouvoir lancé par ce siège avant sa carte dans le même batch serveur.
+      let botPlayedPowerBeforeCard = false;
       for (const activation of pendingBatchPowers) {
         if (queuedPowerIds.has(activation.playId)) continue;
         if (activation.activatedByUid === action.uid) {
           queuedPowerIds.add(activation.playId);
-          this.replayQueue.push({ kind: "power", activation });
+          const { min, max } = this.resolveBotThinkMs();
+          const powerDelay = this.isBot(activation.activatedByUid)
+            ? min + Math.random() * (max - min)
+            : 0;
+          this.replayQueue.push({ kind: "power", activation, delayBefore: powerDelay });
+          if (this.isBot(activation.activatedByUid)) botPlayedPowerBeforeCard = true;
         }
       }
 
@@ -550,10 +585,15 @@ export class AuthoritativeGameSync implements GameSyncActions {
         this.pendingPlay = null;
       } else {
         // Mon propre coup en tête de file part immédiatement ; les coups adverses
-        // respectent une cadence naturelle et fluide.
+        // respectent le délai minimal IA défini dans l'admin (sauf si le bot vient déjà
+        // d'attendre ce délai + l'animation complète de son pouvoir sur ce même tour).
         const immediate = action.uid === this.opts.uid && this.replayQueue.length === 0 && !this.replaying;
-        const { replayBotThinkMin, replayBotThinkMax } = GAME_CONFIG.anim;
-        const delayBefore = immediate ? 0 : replayBotThinkMin + Math.random() * (replayBotThinkMax - replayBotThinkMin);
+        const { min, max } = this.resolveBotThinkMs();
+        const delayBefore = immediate
+          ? 0
+          : botPlayedPowerBeforeCard
+            ? 350
+            : min + Math.random() * (max - min);
         this.replayQueue.push({ kind: "play", action, delayBefore });
       }
       this.simTrickPlays.push({ uid: action.uid, card: action.card });
@@ -567,7 +607,11 @@ export class AuthoritativeGameSync implements GameSyncActions {
     // Pouvoirs adverses sans carte associée dans ce snapshot (ex. adversaire en ligne).
     for (const activation of pendingBatchPowers) {
       if (queuedPowerIds.has(activation.playId)) continue;
-      this.replayQueue.push({ kind: "power", activation });
+      const { min, max } = this.resolveBotThinkMs();
+      const powerDelay = this.isBot(activation.activatedByUid)
+        ? min + Math.random() * (max - min)
+        : 0;
+      this.replayQueue.push({ kind: "power", activation, delayBefore: powerDelay });
     }
 
     // Un unique flush TERMINAL : il applique toujours le dernier targetMatch.
@@ -639,23 +683,29 @@ export class AuthoritativeGameSync implements GameSyncActions {
     }
 
     if (step.kind === "power") {
-      const direction = step.activation.resolved?.turnDirection;
-      const display = direction === undefined ? null : this.ensureDisplayMatch();
-      if (display) display.turnDirection = direction;
-      // Déjà dédupliquée à l'enfilage — émission directe aux listeners, puis
-      // un beat de lecture avant l'événement suivant.
-      this.powerListeners.forEach((listener) => listener(step.activation));
-      // Ma main échangée par ce pouvoir : montrée maintenant (la table la retient jusqu'à la fin de l'animation).
-      if (step.activation.targetUid === this.opts.uid && step.activation.used) {
-        if (this.heldSwapHand) this.releaseSwapHand();
-        else this.swapPowerShown = true;
-      }
-      // L'événement suivant attend la fin de l'annonce ET de la mise en scène du
-      // pouvoir (même durée que le budget ajouté par le serveur à l'échéance).
-      const pauseMs = this.motionEnabled
-        ? powerAnimationBudgetMs(getPowerModule(step.activation.cardId)?.script, GAME_CONFIG.anim.powerMax)
-        : GAME_CONFIG.anim.powerBeat;
-      this.replayTimer = setTimeout(() => this.pump(), pauseMs);
+      const runPower = () => {
+        if (this.destroyed) return;
+        const direction = step.activation.resolved?.turnDirection;
+        const display = direction === undefined ? null : this.ensureDisplayMatch();
+        if (display) display.turnDirection = direction;
+        // Déjà dédupliquée à l'enfilage — émission directe aux listeners, puis
+        // un beat de lecture avant l'événement suivant.
+        this.powerListeners.forEach((listener) => listener(step.activation));
+        // Ma main échangée par ce pouvoir : montrée maintenant (la table la retient jusqu'à la fin de l'animation).
+        if (step.activation.targetUid === this.opts.uid && step.activation.used) {
+          if (this.heldSwapHand) this.releaseSwapHand();
+          else this.swapPowerShown = true;
+        }
+        // L'événement suivant attend la fin de l'annonce ET de la mise en scène du
+        // pouvoir (calé sur le réglage admin temps réel ou les règles du match).
+        const pauseMs = this.motionEnabled
+          ? powerAnimationBudgetMs(getPowerModule(step.activation.cardId)?.script, this.resolvePowerAnnouncementMs())
+          : GAME_CONFIG.anim.powerBeat;
+        this.replayTimer = setTimeout(() => this.pump(), pauseMs);
+      };
+      const delayBefore = step.delayBefore ?? 0;
+      if (delayBefore <= 0) runPower();
+      else this.replayTimer = setTimeout(runPower, delayBefore);
       return;
     }
 

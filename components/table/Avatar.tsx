@@ -2,7 +2,6 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import { T } from "@/config/theme";
-import { NKAP } from "@/data/mock";
 import { POWER_CARDS_BY_ID } from "@/config/powerCards";
 import { CATEGORY_MOTIF_PALETTE } from "@/components/power/PowerCardMotif";
 import { PowerCardFrame } from "@/components/power/PowerCardFrame";
@@ -43,6 +42,21 @@ const AURA_EMOJI: Record<AuraStyle, string> = {
   lucky: "🍀",
 };
 
+/** Formatage compact du solde Nkap sur la table (ex. 12 500 → « 12,5k », 1 200 000 → « 1,2M »). */
+export function compactNkap(amount: number): string {
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? "−" : "";
+  if (abs >= 1_000_000) {
+    const v = (abs / 1_000_000).toFixed(abs >= 10_000_000 ? 0 : 1).replace(/\.0$/, "").replace(".", ",");
+    return `${sign}${v}M`;
+  }
+  if (abs >= 10_000) {
+    const v = (abs / 1_000).toFixed(abs >= 100_000 ? 0 : 1).replace(/\.0$/, "").replace(".", ",");
+    return `${sign}${v}k`;
+  }
+  return `${sign}${Math.round(abs).toLocaleString("fr-FR")}`;
+}
+
 export const Avatar = memo(function Avatar({
   p,
   active,
@@ -56,12 +70,14 @@ export const Avatar = memo(function Avatar({
   opponentPowers,
 }: AvatarProps) {
   const S = compactHorizontal ? Math.min(size, 44) : size;
-  const R = S / 2 - 4;
+  const ringStrokeW = compactHorizontal ? 3.6 : 4.2;
+  const R = S / 2 - ringStrokeW / 2 - 0.5;
   const C = 2 * Math.PI * R;
+  const totalTurnSec = Math.max(1, turnSeconds);
   const frac = active
     ? unlimitedTime
       ? 1
-      : Math.max(0, Math.min(1, seconds / Math.max(1, turnSeconds)))
+      : Math.max(0, Math.min(1, seconds / totalTurnSec))
     : 0;
 
   const [flash, setFlash] = useState<"gain" | "loss" | null>(null);
@@ -76,6 +92,39 @@ export const Avatar = memo(function Avatar({
   const freezeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deltaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const balancePulseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /* ── Contour minuteur fluide (réduit en continu autour de l'icône sans gel d'1 s au départ) ── */
+  const progressCircleRef = useRef<SVGCircleElement>(null);
+  const prevTickRef = useRef<{ active: boolean; seconds: number }>({ active: false, seconds });
+  useEffect(() => {
+    const circle = progressCircleRef.current;
+    const prev = prevTickRef.current;
+    prevTickRef.current = { active, seconds };
+    if (!active || !circle) return;
+
+    const currentOffset = C * (1 - frac);
+    if (unlimitedTime || frozen || seconds <= 0) {
+      circle.style.transition = "stroke 260ms ease";
+      circle.style.strokeDashoffset = `${currentOffset}`;
+      return;
+    }
+
+    const nextFrac = Math.max(0, (seconds - 1) / totalTurnSec);
+    const nextOffset = C * (1 - nextFrac);
+    const isFreshTurn = !prev.active || seconds > prev.seconds || seconds === totalTurnSec;
+    if (isFreshTurn) {
+      circle.style.transition = "none";
+      circle.style.strokeDashoffset = `${currentOffset}`;
+      // Force le navigateur à prendre le point de départ avant la transition continue.
+      circle.getBoundingClientRect();
+    }
+    const raf = requestAnimationFrame(() => {
+      if (!progressCircleRef.current) return;
+      progressCircleRef.current.style.transition = "stroke-dashoffset 1000ms linear, stroke 260ms ease";
+      progressCircleRef.current.style.strokeDashoffset = `${nextOffset}`;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [active, seconds, totalTurnSec, unlimitedTime, frozen, C, frac]);
 
   useRegisterZone(seatIdx !== undefined ? (`timer:${seatIdx}` as ZoneKey) : undefined, {
     getRect: () => rootRef.current?.getBoundingClientRect() ?? null,
@@ -123,40 +172,62 @@ export const Avatar = memo(function Avatar({
   }, [p.balance]);
 
   const urgent = active && !unlimitedTime && seconds <= 5 && !frozen;
-  const ringStroke = frozen ? "#7fd6ff" : urgent ? "#ff4772" : "#ffcf40";
-  const timerLabel = unlimitedTime ? "∞" : `${seconds}s`;
+  const ringStroke = frozen
+    ? "#7fd6ff"
+    : urgent
+      ? "#ff4772"
+      : !unlimitedTime && frac <= 0.55
+        ? "#ffcf40"
+        : "#1de4be";
+  const iconInset = Math.ceil(ringStrokeW);
 
   const avatarOrb = (
-    <div style={{ position: "relative", width: S, height: S, flex: "0 0 auto" }}>
-      <svg width={S} height={S} style={{ position: "absolute", inset: 0, transform: "rotate(-90deg)" }}>
+    <div
+      title={active ? (unlimitedTime ? "Temps illimité" : `Temps restant : ${seconds}s`) : undefined}
+      style={{ position: "relative", width: S, height: S, flex: "0 0 auto" }}
+    >
+      <span style={{ position: "absolute", inset: iconInset }}>
+        <AvatarIllustration seed={p.emoji || p.name} size={S - iconInset * 2} active={active} />
+      </span>
+      <svg
+        width={S}
+        height={S}
+        data-avatar-timer-ring="true"
+        style={{
+          position: "absolute",
+          inset: 0,
+          zIndex: 2,
+          transform: "rotate(-90deg)",
+          pointerEvents: "none",
+          overflow: "visible",
+        }}
+      >
         <circle
           cx={S / 2}
           cy={S / 2}
           r={R}
           fill="none"
-          stroke={active ? ringStroke : "rgba(255, 240, 195, 0.16)"}
-          strokeOpacity={active ? 0.24 : 1}
-          strokeWidth={active ? (compactHorizontal ? "6.6" : "7") : (compactHorizontal ? "3.6" : "3.8")}
-          style={active ? { transition: "stroke .3s" } : undefined}
+          stroke={active ? ringStroke : "rgba(255, 240, 195, 0.22)"}
+          strokeOpacity={active ? 0.22 : 1}
+          strokeWidth={active ? ringStrokeW : 2}
+          style={active ? { transition: "stroke .26s ease" } : undefined}
         />
         {active && (
           <circle
+            ref={progressCircleRef}
             cx={S / 2}
             cy={S / 2}
             r={R}
             fill="none"
             stroke={ringStroke}
-            strokeWidth={compactHorizontal ? "3.8" : "4"}
+            strokeWidth={ringStrokeW}
             strokeLinecap="round"
             strokeDasharray={C}
             strokeDashoffset={C * (1 - frac)}
-            style={{ transition: "stroke-dashoffset 1s linear, stroke .3s" }}
+            style={{ transition: "stroke-dashoffset 1s linear, stroke .26s ease" }}
           />
         )}
       </svg>
-      <span style={{ position: "absolute", inset: compactHorizontal ? 4 : 5 }}>
-        <AvatarIllustration seed={p.emoji || p.name} size={S - (compactHorizontal ? 8 : 10)} active={active} />
-      </span>
 
       {/* Cosmétiques (phase 5) : cadre par-dessus l'avatar, badge en bas à droite. */}
       {p.cosmetics?.avatarFrame?.imageUrl && (
@@ -226,28 +297,65 @@ export const Avatar = memo(function Avatar({
         </span>
       )}
 
-      {active && !compactHorizontal && (
-        <div
-          title={unlimitedTime ? "Temps illimité" : `Temps restant : ${seconds}s`}
+      {/* Indicateur discret de réflexion (•••) quand c'est le tour d'un adversaire / IA */}
+      {active && !p.isYou && !frozen && (
+        <span
+          aria-hidden="true"
+          data-thinking-dots="true"
           style={{
             position: "absolute",
-            bottom: -7,
+            top: -5,
+            right: -6,
+            zIndex: 4,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 2,
+            padding: "3px 5px",
+            borderRadius: 999,
+            background: "rgba(8, 22, 18, 0.94)",
+            border: `1px solid ${ringStroke}`,
+            boxShadow: "0 2px 6px rgba(0, 0, 0, 0.55)",
+          }}
+        >
+          {[0, 1, 2].map((dot) => (
+            <span
+              key={dot}
+              style={{
+                width: 3.5,
+                height: 3.5,
+                borderRadius: "50%",
+                background: ringStroke,
+                animation: `njThinkDot 1.1s ease-in-out ${dot * 180}ms infinite`,
+              }}
+            />
+          ))}
+        </span>
+      )}
+
+      {/* Alerte numérique discrète uniquement dans les 5 dernières secondes (sinon le contour suffit) */}
+      {urgent && !compactHorizontal && (
+        <div
+          aria-label={`Temps restant : ${seconds}s`}
+          style={{
+            position: "absolute",
+            bottom: -6,
             left: "50%",
             transform: "translateX(-50%)",
-            minWidth: 32,
+            zIndex: 4,
+            minWidth: 22,
             textAlign: "center",
-            background: frozen ? "#13415a" : urgent ? "#7d102b" : "#191108",
+            background: "#7d102b",
             color: "#fff9e6",
-            border: `1.5px solid ${ringStroke}`,
+            border: "1.5px solid #ff4772",
             fontSize: 9.5,
             fontWeight: 950,
             borderRadius: 999,
-            padding: "1px 6px",
-            boxShadow: `0 2px 8px rgba(0, 0, 0, 0.55), 0 0 10px ${ringStroke}55`,
+            padding: "0 5px",
+            boxShadow: "0 2px 8px rgba(0, 0, 0, 0.6), 0 0 10px rgba(255, 71, 114, 0.5)",
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          {timerLabel}
+          {seconds}
         </div>
       )}
     </div>
@@ -260,25 +368,25 @@ export const Avatar = memo(function Avatar({
         style={{
           display: "inline-flex",
           alignItems: "center",
-          gap: 8,
-          padding: "4px 10px 4px 4px",
+          gap: 7,
+          padding: "3px 9px 3px 3px",
           borderRadius: 999,
           border: `1.5px solid ${active ? ringStroke : "rgba(255, 214, 96, 0.34)"}`,
           background: active
             ? "linear-gradient(125deg, rgba(46, 30, 14, 0.95), rgba(9, 20, 16, 0.95))"
             : "rgba(8, 19, 16, 0.92)",
           boxShadow: active
-            ? `0 6px 18px rgba(0, 0, 0, 0.56), 0 0 18px ${ringStroke}48`
+            ? `0 6px 18px rgba(0, 0, 0, 0.56), 0 0 16px ${ringStroke}42`
             : "0 6px 14px rgba(0, 0, 0, 0.44)",
           transition: "border-color 220ms ease",
         }}
       >
         {avatarOrb}
-        <div style={{ display: "grid", gap: 2, lineHeight: 1.05, position: "relative" }}>
+        <div style={{ display: "grid", gap: 1, lineHeight: 1.05, position: "relative" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
             <span
               style={{
-                maxWidth: 72,
+                maxWidth: 74,
                 overflow: "hidden",
                 textOverflow: "ellipsis",
                 whiteSpace: "nowrap",
@@ -289,22 +397,21 @@ export const Avatar = memo(function Avatar({
             >
               {p.name}
             </span>
-            {p.cosmetics?.title && <span className="nj-avatar-title" title={p.cosmetics.title.name}>{p.cosmetics.title.name}</span>}
-            {active && (
+            {urgent && (
               <span
-                title={unlimitedTime ? "Temps illimité" : `Temps restant : ${seconds}s`}
+                aria-label={`Temps restant : ${seconds}s`}
                 style={{
-                  padding: "1px 6px",
+                  padding: "0 5px",
                   borderRadius: 999,
-                  background: frozen ? "#13415a" : urgent ? "#8a1230" : "rgba(255, 207, 64, 0.22)",
-                  border: `1px solid ${ringStroke}`,
+                  background: "#8a1230",
+                  border: "1px solid #ff4772",
                   fontSize: 9.5,
                   fontWeight: 950,
-                  color: urgent ? "#ffd0dc" : frozen ? "#b0ecff" : "#ffe880",
+                  color: "#ffd0dc",
                   fontVariantNumeric: "tabular-nums",
                 }}
               >
-                {timerLabel}
+                {seconds}s
               </span>
             )}
           </div>
@@ -323,7 +430,7 @@ export const Avatar = memo(function Avatar({
                       : "none",
               }}
             >
-              {NKAP(p.balance)}
+              {compactNkap(p.balance)}
             </div>
             {opponentPowers && opponentPowers.length > 0 && (
               <span
@@ -371,7 +478,7 @@ export const Avatar = memo(function Avatar({
               }}
             >
               {floatDiff > 0 ? "+" : ""}
-              {NKAP(floatDiff)}
+              {compactNkap(floatDiff)}
             </div>
           )}
         </div>
@@ -418,7 +525,6 @@ export const Avatar = memo(function Avatar({
         >
           {p.name}
         </div>
-        {p.cosmetics?.title && <span className="nj-avatar-title" style={{ maxWidth: 86, textAlign: "center" }} title={p.cosmetics.title.name}>{p.cosmetics.title.name}</span>}
         <div
           style={{
             fontSize: 9.5,
@@ -434,7 +540,7 @@ export const Avatar = memo(function Avatar({
                   : "none",
           }}
         >
-          {NKAP(p.balance)}
+          {compactNkap(p.balance)}
         </div>
         {floatDiff != null && floatDiff !== 0 && (
           <div
@@ -451,7 +557,7 @@ export const Avatar = memo(function Avatar({
             }}
           >
             {floatDiff > 0 ? "+" : ""}
-            {NKAP(floatDiff)}
+            {compactNkap(floatDiff)}
           </div>
         )}
       </div>

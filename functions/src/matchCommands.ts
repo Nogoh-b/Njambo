@@ -44,6 +44,9 @@ export interface MatchTableRules {
   dealRotateMs?: number;
   dealPerCardMs?: number;
   dealFlightMs?: number;
+  /** Durée d'annonce des cartes pouvoir & attente minimale IA (copiées au départ, surchargeables temps réel côté client). */
+  powerAnnouncementMs?: number;
+  botThinkDelayMs?: number;
   /** Table contre l'IA sans limite de temps par tour (runtime_config/gameplay.unlimitedTurnsBot au départ). */
   unlimitedTurns?: boolean;
   botDifficulty: ServerBotDifficulty;
@@ -161,7 +164,6 @@ function matchCost(mode: MatchMode) {
    moment où le worker d'auto-play peut tirer (matchTimeouts.ts, grâce courte).
    COUPLÉ à GAME_CONFIG.anim (replayBotThinkMax + dropFlight + landSettle + botAfterPlay ;
    trickPause ; dealPerCard/dealFlight) — config/gameConfig.ts. */
-const PLAY_ANIM_MS = GAME_CONFIG.anim.replayBotThinkMax + GAME_CONFIG.anim.dropFlight + GAME_CONFIG.anim.landSettle + GAME_CONFIG.anim.botAfterPlay;
 const TRICK_PAUSE_MS = GAME_CONFIG.anim.trickPause;
 const SERVER_DELIVERY_MARGIN_MS = 2_000;
 /** Temps d'ouverture de table en événement PvP (confirmation « Table complète ! » + ouverture des portes). */
@@ -527,7 +529,9 @@ export async function startMatchHandler(request: CallableRequest<unknown>) {
       rules: {
         powersDisabled, turnSeconds, matchCount, maxEquippedPowers: gameplay.maxEquippedPowers,
         dealShuffleMs: gameplay.dealShuffleMs, dealRotateMs: gameplay.dealRotateMs,
-        dealPerCardMs: gameplay.dealPerCardMs, dealFlightMs: gameplay.dealFlightMs, unlimitedTurns,
+        dealPerCardMs: gameplay.dealPerCardMs, dealFlightMs: gameplay.dealFlightMs,
+        powerAnnouncementMs: gameplay.powerAnnouncementMs, botThinkDelayMs: gameplay.botThinkDelayMs,
+        unlimitedTurns,
         botDifficulty,
         modifiers: tableRules?.modifiers ?? [],
         boss: tableRules?.boss ? { name: tableRules.boss.name, botLevel: tableRules.boss.botLevel, avatarUrl: tableRules.boss.avatarUrl ?? null } : null,
@@ -897,7 +901,9 @@ export async function performGameAction(
         };
         if (!outcome.script.secret) {
           botPowerActivations.push(redactActivationForBroadcast(activation));
-          botPowerAnimMs += powerAnimationBudgetMs(outcome.script, GAME_CONFIG.anim.powerMax);
+          const powerAnnounceMs = Number(match.rules?.powerAnnouncementMs ?? GAME_CONFIG.anim.powerMax) || GAME_CONFIG.anim.powerMax;
+          const botThinkMs = Number(match.rules?.botThinkDelayMs ?? GAME_CONFIG.anim.replayBotThinkMin) || GAME_CONFIG.anim.replayBotThinkMin;
+          botPowerAnimMs += botThinkMs + powerAnimationBudgetMs(outcome.script, powerAnnounceMs);
         }
         return;
       }
@@ -1317,7 +1323,12 @@ export async function performGameAction(
     // coups, le décompte affiché (clampé à turnSeconds) reste plein.
     // Un pouvoir encore en cours d'animation retarde d'autant le replay de ces coups chez les autres.
     const powerAnimLeft = Math.max(0, Number(match.powerAnimUntil ?? 0) - now);
-    const animBudget = powerAnimLeft + botPowerAnimMs + actions.length * PLAY_ANIM_MS + completedTricks * TRICK_PAUSE_MS;
+    const botThinkMaxMs = Math.max(
+      GAME_CONFIG.anim.replayBotThinkMax,
+      (Number(match.rules?.botThinkDelayMs ?? GAME_CONFIG.anim.replayBotThinkMin) || GAME_CONFIG.anim.replayBotThinkMin) + 350,
+    );
+    const playAnimMs = botThinkMaxMs + GAME_CONFIG.anim.dropFlight + GAME_CONFIG.anim.landSettle + GAME_CONFIG.anim.botAfterPlay;
+    const animBudget = powerAnimLeft + botPowerAnimMs + actions.length * playAnimMs + completedTricks * TRICK_PAUSE_MS;
     const update = {
       turnIndex, leaderIndex, trickNumber, trickPlays, deposits, handCounts, potNkap: pot, series,
       ...(turnDirection !== undefined ? { turnDirection } : {}),

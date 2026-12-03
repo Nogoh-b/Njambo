@@ -7,6 +7,7 @@ import {
   DEFAULT_GAMEPLAY_CONFIG,
   GAMEPLAY_MODES,
   PLAYER_COUNTS,
+  TABLE_TIMING_LIMITS,
   type GameplayConfig,
   dealDurationMs,
   validateGameplayConfig,
@@ -68,6 +69,106 @@ export function GameplayAdmin() {
           Temps illimité contre l’IA : aucun minuteur, aucune carte jouée automatiquement
         </label>
         <small className={styles.hint} style={{ display: "block" }}>Tables contre l’IA seulement : entre amis et en ligne, un joueur sans limite pourrait bloquer la table. Les événements gardent leur minuteur. Les pouvoirs qui jouent sur le temps (Sable du Temps, Cri du Chef, Tambour d’Appel) n’ont alors plus d’effet visible.</small>
+        <div className={styles.grid2} style={{ marginTop: 14 }}>
+          <label className={styles.field}>
+            <span>Affichage des annonces pouvoir ({(value.powerAnnouncementMs / 1000).toFixed(1).replace(".", ",")} s)</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <input
+                type="range"
+                data-testid="power-announcement-range"
+                min={TABLE_TIMING_LIMITS.powerAnnouncementMs.min}
+                max={TABLE_TIMING_LIMITS.powerAnnouncementMs.max}
+                step={100}
+                value={value.powerAnnouncementMs}
+                onChange={(e) => setDraft({ ...value, powerAnnouncementMs: Number(e.target.value) })}
+                style={{ flex: 1 }}
+              />
+              <input
+                type="number"
+                data-testid="power-announcement-ms"
+                aria-label="Durée d’affichage des annonces pouvoir (ms)"
+                min={TABLE_TIMING_LIMITS.powerAnnouncementMs.min}
+                max={TABLE_TIMING_LIMITS.powerAnnouncementMs.max}
+                step={100}
+                value={value.powerAnnouncementMs}
+                onChange={(e) => setDraft({ ...value, powerAnnouncementMs: Number(e.target.value) })}
+                style={{ width: 88 }}
+              />
+            </div>
+            <small>{TABLE_TIMING_LIMITS.powerAnnouncementMs.min} à {TABLE_TIMING_LIMITS.powerAnnouncementMs.max} ms (défaut : {DEFAULT_GAMEPLAY_CONFIG.powerAnnouncementMs} ms). Temps d’affichage du bandeau pouvoir avant son effet ; un tap permet toujours de passer.</small>
+          </label>
+          <label className={styles.field}>
+            <span>Attente IA avant action ({(value.botThinkDelayMs / 1000).toFixed(1).replace(".", ",")} s)</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <input
+                type="range"
+                data-testid="bot-think-delay-range"
+                min={TABLE_TIMING_LIMITS.botThinkDelayMs.min}
+                max={TABLE_TIMING_LIMITS.botThinkDelayMs.max}
+                step={100}
+                value={value.botThinkDelayMs}
+                onChange={(e) => setDraft({ ...value, botThinkDelayMs: Number(e.target.value) })}
+                style={{ flex: 1 }}
+              />
+              <input
+                type="number"
+                data-testid="bot-think-delay-ms"
+                aria-label="Temps d’attente minimal de l’IA avant une action (ms)"
+                min={TABLE_TIMING_LIMITS.botThinkDelayMs.min}
+                max={TABLE_TIMING_LIMITS.botThinkDelayMs.max}
+                step={100}
+                value={value.botThinkDelayMs}
+                onChange={(e) => setDraft({ ...value, botThinkDelayMs: Number(e.target.value) })}
+                style={{ width: 88 }}
+              />
+            </div>
+            <small>{TABLE_TIMING_LIMITS.botThinkDelayMs.min} à {TABLE_TIMING_LIMITS.botThinkDelayMs.max} ms (défaut : {DEFAULT_GAMEPLAY_CONFIG.botThinkDelayMs} ms). Délai minimal respecté par l’IA quand c’est son tour avant de jouer un pouvoir ou une carte.</small>
+          </label>
+          <label className={styles.field}>
+            <span>Durée des révélations de cartes ({(value.revealDurationMs / 1000).toFixed(1).replace(".", ",")} s)</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <input
+                type="range"
+                data-testid="reveal-duration-range"
+                min={TABLE_TIMING_LIMITS.revealDurationMs.min}
+                max={TABLE_TIMING_LIMITS.revealDurationMs.max}
+                step={100}
+                value={value.revealDurationMs}
+                onChange={(e) => setDraft({ ...value, revealDurationMs: Number(e.target.value) })}
+                style={{ flex: 1 }}
+              />
+              <input
+                type="number"
+                data-testid="reveal-duration-ms"
+                aria-label="Durée d’affichage des révélations (ms)"
+                min={TABLE_TIMING_LIMITS.revealDurationMs.min}
+                max={TABLE_TIMING_LIMITS.revealDurationMs.max}
+                step={100}
+                value={value.revealDurationMs}
+                onChange={(e) => setDraft({ ...value, revealDurationMs: Number(e.target.value) })}
+                style={{ width: 88 }}
+              />
+            </div>
+            <small>{TABLE_TIMING_LIMITS.revealDurationMs.min} à {TABLE_TIMING_LIMITS.revealDurationMs.max} ms (défaut : {DEFAULT_GAMEPLAY_CONFIG.revealDurationMs} ms). Temps d’affichage des cartes révélées (Œil du Sorcier, Oracle…) ; fermable d’un tap.</small>
+          </label>
+        </div>
+        {(value.powerAnnouncementMs !== DEFAULT_GAMEPLAY_CONFIG.powerAnnouncementMs ||
+          value.botThinkDelayMs !== DEFAULT_GAMEPLAY_CONFIG.botThinkDelayMs ||
+          value.revealDurationMs !== DEFAULT_GAMEPLAY_CONFIG.revealDurationMs) && (
+          <button
+            type="button"
+            className={styles.btn}
+            style={{ marginTop: 10 }}
+            onClick={() => setDraft({
+              ...value,
+              powerAnnouncementMs: DEFAULT_GAMEPLAY_CONFIG.powerAnnouncementMs,
+              botThinkDelayMs: DEFAULT_GAMEPLAY_CONFIG.botThinkDelayMs,
+              revealDurationMs: DEFAULT_GAMEPLAY_CONFIG.revealDurationMs,
+            })}
+          >
+            Réinitialiser délais pouvoir, IA & révélations
+          </button>
+        )}
       </AdminPanel>
 
       <AdminPanel

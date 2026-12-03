@@ -37,6 +37,10 @@ interface TableChatProps {
   bottomOffset?: number;
   /** Décalage horizontal (px) quand EmoteLauncher est affiché juste à gauche. */
   leftOffsetPx?: number;
+  /** Contrôle externe optionnel (utilisé par le bouton Social unifié). */
+  externalOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideToggle?: boolean;
   seatPosition: (uiIdx: number) => { left: string; top: string };
   onSend: (text: string, quick: boolean) => void;
   onLikeBubble?: (key: string) => void;
@@ -53,11 +57,20 @@ export const TableChat = memo(function TableChat({
   allowLikes = false,
   bottomOffset,
   leftOffsetPx = 0,
+  externalOpen,
+  onOpenChange,
+  hideToggle = false,
   seatPosition,
   onSend,
   onLikeBubble,
 }: TableChatProps) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = externalOpen !== undefined ? externalOpen : internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(open) : next;
+    if (externalOpen === undefined) setInternalOpen(resolved);
+    onOpenChange?.(resolved);
+  };
   const [draft, setDraft] = useState("");
   const [seenCount, setSeenCount] = useState(messages.length);
   const [coolingUntil, setCoolingUntil] = useState(0);
@@ -125,10 +138,10 @@ export const TableChat = memo(function TableChat({
         );
       })}
 
-      {/* Flux ticker translucide (Itération 2 — 2 derniers messages sans bloquer le jeu) */}
+      {/* Flux ticker translucide compact (1 dernier message sans encombrer le bas d'écran) */}
       {showTicker && !open && bubbles.length > 0 && (
         <div className={styles.ticker} style={dockStyle} aria-hidden="true">
-          {bubbles.slice(-2).map((item) => (
+          {bubbles.slice(-1).map((item) => (
             <div key={`tk-${item.key}`} className={styles.tickerLine}>
               <strong>{item.fromName} :</strong>
               <span>{item.text}</span>
@@ -211,20 +224,22 @@ export const TableChat = memo(function TableChat({
         </div>
       )}
 
-      {/* Bouton 💬 discret */}
-      <div className={styles.dock} style={dockStyle} data-table-chat-dock="true">
-        <button
-          data-nj-skin="none"
-          type="button"
-          className={styles.toggleBtn}
-          aria-expanded={open}
-          aria-label={open ? "Fermer le chat de table" : "Ouvrir le chat de table"}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <span>💬</span>
-          {unread > 0 && <span className={styles.unreadBadge}>{unread > 9 ? "9+" : unread}</span>}
-        </button>
-      </div>
+      {/* Bouton 💬 discret (masqué lorsque le bouton Social unifié le pilote) */}
+      {!hideToggle && (
+        <div className={styles.dock} style={dockStyle} data-table-chat-dock="true">
+          <button
+            data-nj-skin="none"
+            type="button"
+            className={styles.toggleBtn}
+            aria-expanded={open}
+            aria-label={open ? "Fermer le chat de table" : "Ouvrir le chat de table"}
+            onClick={() => setOpen((v) => !v)}
+          >
+            <span>💬</span>
+            {unread > 0 && <span className={styles.unreadBadge}>{unread > 9 ? "9+" : unread}</span>}
+          </button>
+        </div>
+      )}
     </>
   );
 });

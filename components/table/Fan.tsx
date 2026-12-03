@@ -30,6 +30,36 @@ export interface CardReleasePoint {
   height: number;
 }
 
+/** Ordre d'affichage alterné noir / rouge / noir / rouge pour distinguer les couleurs en un clin d'œil. */
+const SUIT_SORT_ORDER: Record<string, number> = {
+  "♠": 0,
+  "♥": 1,
+  "♣": 2,
+  "♦": 3,
+};
+
+/** Calcule l'indice de slot visuel (0..k-1) de chaque carte triée par couleur puis valeur croissante,
+ *  sans déplacer les nœuds DOM (les index moteur et les ancrages ZoneRegistry restent 100 % alignés). */
+export function computeSortedHandSlots(
+  cards: readonly Pick<Card, "id" | "suit" | "value">[],
+  collapsedIds?: ReadonlySet<string>,
+): number[] {
+  const visible = cards
+    .map((card, index) => ({ card, index }))
+    .filter(({ card }) => !(collapsedIds?.has(card.id) ?? false));
+  visible.sort((a, b) => {
+    const suitDiff = (SUIT_SORT_ORDER[a.card.suit] ?? 9) - (SUIT_SORT_ORDER[b.card.suit] ?? 9);
+    if (suitDiff !== 0) return suitDiff;
+    if (a.card.value !== b.card.value) return a.card.value - b.card.value;
+    return a.card.id.localeCompare(b.card.id);
+  });
+  const slots = new Array<number>(cards.length).fill(0);
+  visible.forEach(({ index }, slot) => {
+    slots[index] = slot;
+  });
+  return slots;
+}
+
 interface FanProps {
   cards: Card[];
   w: number;
@@ -50,6 +80,14 @@ interface FanProps {
   legal: number[] | null;
   /** Index de carte focalisée au clavier (← / → sur desktop). */
   focusedCardIdx?: number | null;
+  /** Index de carte pré-sélectionnée (mode 2-taps mobile). */
+  armedCardIdx?: number | null;
+  /** Trie visuellement la main du joueur par couleur & valeur (sans casser les index moteur). */
+  autoSortHand?: boolean;
+  /** Cartes jouables qui battent la carte dominante actuelle du pli (repère discret or). */
+  winningCardIds?: ReadonlySet<string>;
+  /** Cartes « 3 » jouables au 5e pli Ngata qui doublent les gains (pastille ×2). */
+  ngataDoubleCardIds?: ReadonlySet<string>;
   onCardClick: (cardIdx: number, release?: CardReleasePoint) => void;
   /** Vrai si les animations sont activées (drag + hover). */
   motionOn?: boolean;
@@ -93,6 +131,8 @@ interface FanCardProps {
   playable: boolean;
   draggable: boolean;
   focused: boolean;
+  armed: boolean;
+  visualSlot: number;
   cardClassName?: string;
   rot: number;
   lift: number;
@@ -119,6 +159,8 @@ const FanCard = memo(function FanCard({
   playable,
   draggable,
   focused,
+  armed,
+  visualSlot,
   cardClassName,
   rot,
   lift,
@@ -147,10 +189,10 @@ const FanCard = memo(function FanCard({
       visibility: isHidden ? "hidden" : "visible",
       pointerEvents: isCollapsed ? "none" : undefined,
       transition: reflowTransition,
-      zIndex: focused ? 60 : undefined,
+      zIndex: focused || armed ? 60 : faceUp ? visualSlot + 1 : undefined,
       ...(!faceUp ? { "--opp-idx": index } : {}),
     } as CSSProperties),
-    [faceUp, focused, index, isCollapsed, isHidden, reflowTransition, shiftX, w],
+    [armed, faceUp, focused, index, isCollapsed, isHidden, reflowTransition, shiftX, visualSlot, w],
   );
 
   const anim = useMemo<MotionProps | undefined>(() => {
@@ -193,10 +235,10 @@ const FanCard = memo(function FanCard({
       card={card}
       hidden={!faceUp}
       w={w}
-      rot={focused ? 0 : rot}
-      lift={focused ? -w * 0.34 : lift}
+      rot={focused || armed ? 0 : rot}
+      lift={focused || armed ? -w * 0.36 : lift}
       dim={dim}
-      glow={playable || focused}
+      glow={playable || focused || armed}
       onClick={selectable || playable ? handleTap : undefined}
       dealDelay={dealDelay}
       dealDuration={dealDuration}
@@ -233,6 +275,10 @@ export const Fan = memo(function Fan({
   dealLaunchMs,
   legal,
   focusedCardIdx = null,
+  armedCardIdx = null,
+  autoSortHand = false,
+  winningCardIds,
+  ngataDoubleCardIds,
   onCardClick,
   motionOn = true,
   getDropRect,
@@ -274,11 +320,15 @@ export const Fan = memo(function Fan({
     const n = count ?? cardsRef.current.length;
     const { x, y, scale } = elementCenterAndScale(root, seatAngle);
     const current = n === cardsRef.current.length;
+    const visualIdx =
+      current && faceUp && autoSortHand && !dealing && cardIdx >= 0 && cardIdx < cardsRef.current.length
+        ? computeSortedHandSlots(cardsRef.current)[cardIdx]
+        : cardIdx;
     const lift = (index: number, total: number) =>
       (current && faceUp && legal?.includes(index) ? -w * 0.24 : fanRestLift(index, total)) * scale;
     return fanPose(
       { center: { x, y }, axis: seatAngle, cardWidth: w * scale, step: (w / 2) * scale, rotStep: 8, face: faceUp ? 0 : 180, lift },
-      cardIdx,
+      visualIdx,
       n,
     );
   };
@@ -437,8 +487,13 @@ export const Fan = memo(function Fan({
 
   const visibleCount = cards.reduce((acc, card) => acc + (collapsed.ids.has(card.id) ? 0 : 1), 0);
   const totalSlots = visibleCount + room.count;
-  const isReflowing = collapsed.ids.size > 0 || room.count > 0;
-  const reflowDurationMs = collapsed.ids.size > 0 ? (collapsed.ms || 180) : (room.ms || 180);
+  const sortActive = Boolean(faceUp && autoSortHand && !dealing);
+  const sortedSlots = useMemo(
+    () => (sortActive ? computeSortedHandSlots(cards, collapsed.ids) : null),
+    [cards, collapsed.ids, sortActive],
+  );
+  const isReflowing = collapsed.ids.size > 0 || room.count > 0 || sortActive;
+  const reflowDurationMs = collapsed.ids.size > 0 ? (collapsed.ms || 180) : room.count > 0 ? (room.ms || 180) : 220;
   const c = (Math.max(1, visibleCount) - 1) / 2;
   let visibleCursor = 0;
   const oppRootClass = !faceUp
@@ -465,11 +520,16 @@ export const Fan = memo(function Fan({
         const playable = selection ? selectable : Boolean(faceUp && legal?.includes(ci));
         const draggable = !selection && playable && motionOn && !dealing;
         const focused = faceUp && playable && focusedCardIdx === ci;
+        const armed = faceUp && playable && !selection && armedCardIdx === ci;
         const highlighted =
           highlight != null &&
           (highlight.cardIdx === ci || (highlight.cardIds?.includes(card.id) ?? false));
         const isCollapsed = collapsed.ids.has(card.id);
-        const slotIdx = isCollapsed ? Math.min(visibleCursor, Math.max(0, visibleCount - 1)) : visibleCursor++;
+        const slotIdx = isCollapsed
+          ? Math.min(visibleCursor, Math.max(0, visibleCount - 1))
+          : sortedSlots
+            ? sortedSlots[ci]
+            : visibleCursor++;
         const shiftX = isCollapsed ? 0 : ((slotIdx - ci) - (totalSlots - cards.length) / 2) * (w * 0.5);
         const oppCardClass = !faceUp
           ? activeTurn && !dealing
@@ -480,9 +540,14 @@ export const Fan = memo(function Fan({
               ].filter(Boolean).join(" ")
             : styles.oppCardIdle
           : undefined;
+        const isNgataDouble = faceUp && playable && !selection && Boolean(ngataDoubleCardIds?.has(card.id));
+        const isWinning = faceUp && playable && !selection && !isNgataDouble && Boolean(winningCardIds?.has(card.id));
         const cardClassName = [
           highlighted ? HIGHLIGHT_CLASS[highlight.style] : "",
           oppCardClass ?? "",
+          armed ? styles.playerCardArmed : "",
+          !armed && isNgataDouble ? styles.playerCardNgataDouble : "",
+          !armed && isWinning ? styles.playerCardWinning : "",
         ].filter(Boolean).join(" ") || undefined;
         const isHidden = isCollapsed || hiddenIndexes.has(ci) || tempHidden.has(card.id);
         const reflowTransition = !dealing && isReflowing ? `translate ${reflowDurationMs}ms cubic-bezier(.22,1,.36,1)` : undefined;
@@ -497,6 +562,8 @@ export const Fan = memo(function Fan({
             playable={playable}
             draggable={draggable}
             focused={focused}
+            armed={armed}
+            visualSlot={slotIdx}
             cardClassName={cardClassName}
             rot={(slotIdx - c) * 8}
             lift={playable ? -w * 0.24 : Math.pow(Math.abs(slotIdx - c), 1.5) * 4}

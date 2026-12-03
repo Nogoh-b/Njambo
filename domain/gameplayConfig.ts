@@ -22,6 +22,12 @@ export interface GameplayConfig {
   opponentCardScale: number;
   /** Taille des cartes du joueur en % de l'échelle de base (admin, Règles des parties). */
   playerCardScale: number;
+  /** Durée d'affichage du bandeau d'annonce d'une carte pouvoir (ms, temps réel via admin). */
+  powerAnnouncementMs: number;
+  /** Temps d'attente minimal de l'IA avant toute action sur son tour : pouvoir ou carte (ms, temps réel via admin). */
+  botThinkDelayMs: number;
+  /** Durée d'affichage des cartes révélées au centre (Œil du Sorcier, Oracle… en ms, temps réel via admin). */
+  revealDurationMs: number;
   matchesByMode: Record<GameplayMode, MatchCounts>;
 }
 
@@ -45,6 +51,13 @@ export const CARD_SCALE_LIMITS = {
   playerPct: { min: 80, max: 130 },
 } as const;
 
+/** Bornes des délais d'annonces de pouvoir, révélations et réflexion IA (ms, réglables dans l'admin). */
+export const TABLE_TIMING_LIMITS = {
+  powerAnnouncementMs: { min: 800, max: 6000 },
+  botThinkDelayMs: { min: 500, max: 8000 },
+  revealDurationMs: { min: 1500, max: 8000 },
+} as const;
+
 export const DEFAULT_GAMEPLAY_CONFIG: GameplayConfig = {
   turnSeconds: 15,
   maxEquippedPowers: 3,
@@ -56,6 +69,9 @@ export const DEFAULT_GAMEPLAY_CONFIG: GameplayConfig = {
   unlimitedTurnsBot: false,
   opponentCardScale: 92,
   playerCardScale: 100,
+  powerAnnouncementMs: 2200,
+  botThinkDelayMs: 2000,
+  revealDurationMs: 4000,
   matchesByMode: {
     bot: { 2: 1, 3: 1, 4: 1 },
     friends: { 2: 1, 3: 1, 4: 1 },
@@ -108,6 +124,15 @@ export function normalizeGameplayConfig(raw: unknown): GameplayConfig {
     playerCardScale: validInt(source.playerCardScale, CARD_SCALE_LIMITS.playerPct.min, CARD_SCALE_LIMITS.playerPct.max)
       ? source.playerCardScale
       : DEFAULT_GAMEPLAY_CONFIG.playerCardScale,
+    powerAnnouncementMs: validInt(source.powerAnnouncementMs, TABLE_TIMING_LIMITS.powerAnnouncementMs.min, TABLE_TIMING_LIMITS.powerAnnouncementMs.max)
+      ? source.powerAnnouncementMs
+      : DEFAULT_GAMEPLAY_CONFIG.powerAnnouncementMs,
+    botThinkDelayMs: validInt(source.botThinkDelayMs, TABLE_TIMING_LIMITS.botThinkDelayMs.min, TABLE_TIMING_LIMITS.botThinkDelayMs.max)
+      ? source.botThinkDelayMs
+      : DEFAULT_GAMEPLAY_CONFIG.botThinkDelayMs,
+    revealDurationMs: validInt(source.revealDurationMs, TABLE_TIMING_LIMITS.revealDurationMs.min, TABLE_TIMING_LIMITS.revealDurationMs.max)
+      ? source.revealDurationMs
+      : DEFAULT_GAMEPLAY_CONFIG.revealDurationMs,
     matchesByMode,
   };
 }
@@ -127,6 +152,9 @@ export function validateGameplayConfig(raw: unknown): boolean {
     && (source.unlimitedTurnsBot === undefined || typeof source.unlimitedTurnsBot === "boolean")
     && (source.opponentCardScale === undefined || validInt(source.opponentCardScale, CARD_SCALE_LIMITS.opponentPct.min, CARD_SCALE_LIMITS.opponentPct.max))
     && (source.playerCardScale === undefined || validInt(source.playerCardScale, CARD_SCALE_LIMITS.playerPct.min, CARD_SCALE_LIMITS.playerPct.max))
+    && (source.powerAnnouncementMs === undefined || validInt(source.powerAnnouncementMs, TABLE_TIMING_LIMITS.powerAnnouncementMs.min, TABLE_TIMING_LIMITS.powerAnnouncementMs.max))
+    && (source.botThinkDelayMs === undefined || validInt(source.botThinkDelayMs, TABLE_TIMING_LIMITS.botThinkDelayMs.min, TABLE_TIMING_LIMITS.botThinkDelayMs.max))
+    && (source.revealDurationMs === undefined || validInt(source.revealDurationMs, TABLE_TIMING_LIMITS.revealDurationMs.min, TABLE_TIMING_LIMITS.revealDurationMs.max))
     && GAMEPLAY_MODES.every((mode) => PLAYER_COUNTS.every((count) => validInt(object(modes[mode])[count], 1, 20)));
 }
 

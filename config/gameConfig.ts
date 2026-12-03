@@ -43,18 +43,18 @@ export const GAME_CONFIG: GameConfig = {
     powerFlight: 700,
     trickPause: 780,
     moment: 950,
-    // Annonce d'une carte pouvoir (carte au centre + titre/texte) avant sa mise en scène.
-    powerMax: 2200,
+    // Annonce d'une carte pouvoir (bandeau compact + texte) avant sa mise en scène (réglable admin).
+    powerMax: DEFAULT_GAMEPLAY_CONFIG.powerAnnouncementMs,
     landSettle: 60,
     // Animations coupées : courte pause après un pouvoir. Sinon, la pause suit la durée
     // réelle de l'animation (engine/power/animBudget.ts).
     powerBeat: 420,
     // Cadence de l'IA (table locale ET replay serveur) : un temps de
-    // « réflexion » avant chaque carte adverse, puis une pause après son
-    // atterrissage, pour qu'on voie la partie se dérouler.
+    // « réflexion » minimal (2 s par défaut, réglable dans l'admin) avant chaque
+    // action adverse (pouvoir ou carte), puis une pause après atterrissage.
     // COUPLÉ au budget de deadline serveur (functions/src/matchCommands.ts).
-    replayBotThinkMin: 560,
-    replayBotThinkMax: 920,
+    replayBotThinkMin: DEFAULT_GAMEPLAY_CONFIG.botThinkDelayMs,
+    replayBotThinkMax: DEFAULT_GAMEPLAY_CONFIG.botThinkDelayMs + 350,
     botAfterPlay: 280,
   },
   economy: {

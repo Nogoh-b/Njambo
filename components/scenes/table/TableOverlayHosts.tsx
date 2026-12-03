@@ -9,8 +9,9 @@
    - les vols de cartes, éclats, bannières, flashs, teintes, hype ;
    - le chat de table, les bulles, combos, ripostes et parades (TableSocialStore). */
 
-import { memo, useCallback, useRef, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
+import { memo, useCallback, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from "react";
 import { PlayCard } from "@/components/cards/PlayCard";
+import tableStyles from "../TableScreen.module.css";
 import { Avatar, type OpponentPowerSlot } from "@/components/table/Avatar";
 import { DepositZone } from "@/components/table/DepositZone";
 import { Fan, type CardReleasePoint } from "@/components/table/Fan";
@@ -217,6 +218,10 @@ export const SeatFanHost = memo(function SeatFanHost({
   dealOffsetMs,
   legal,
   focusedCardIdx,
+  armedCardIdx,
+  autoSortHand = false,
+  winningCardIds,
+  ngataDoubleCardIds,
   onCardClick,
   getDropRect,
   getDeckRect,
@@ -252,6 +257,10 @@ export const SeatFanHost = memo(function SeatFanHost({
   dealOffsetMs: number;
   legal: number[] | null;
   focusedCardIdx?: number | null;
+  armedCardIdx?: number | null;
+  autoSortHand?: boolean;
+  winningCardIds?: ReadonlySet<string>;
+  ngataDoubleCardIds?: ReadonlySet<string>;
   onCardClick: (cardIdx: number, release?: CardReleasePoint) => void;
   getDropRect?: () => DOMRect | null;
   getDeckRect?: () => DOMRect | null;
@@ -337,6 +346,10 @@ export const SeatFanHost = memo(function SeatFanHost({
         dealOffsetMs={dealOffsetMs}
         legal={player.isYou ? legal : null}
         focusedCardIdx={player.isYou ? focusedCardIdx : null}
+        armedCardIdx={player.isYou ? armedCardIdx : null}
+        autoSortHand={player.isYou && autoSortHand}
+        winningCardIds={player.isYou ? winningCardIds : undefined}
+        ngataDoubleCardIds={player.isYou ? ngataDoubleCardIds : undefined}
         onCardClick={onCardClick}
         motionOn={motionEnabled}
         getDropRect={player.isYou ? getDropRect : undefined}
@@ -478,19 +491,22 @@ export const TableBanner = memo(function TableBanner({
   deckStore,
   overlayStore,
   isGameEnded,
+  suppressed = false,
   portrait,
   motionEnabled,
 }: {
   deckStore: DeckMotionStore;
   overlayStore: TableOverlayStore;
   isGameEnded: boolean;
+  /** Masque la bannière quand une annonce prioritaire (pouvoir ou moment cérémoniel) occupe déjà l'écran. */
+  suppressed?: boolean;
   portrait: boolean;
   motionEnabled: boolean;
 }) {
   const deckStage = useSyncExternalStore(deckStore.subscribe, deckStore.getStage, deckStore.getStage);
   const banner = useSyncExternalStore(overlayStore.subscribe, overlayStore.getBanner, overlayStore.getBanner);
   const text = banner || (deckStage === "shuffling" ? "Mélange des cartes…" : "");
-  if (isGameEnded || !text) return null;
+  if (isGameEnded || suppressed || !text) return null;
   return (
     <div
       role="status"
@@ -732,6 +748,15 @@ export const TableSocialHost = memo(function TableSocialHost({
     socialStore.getSnapshot,
     socialStore.getSnapshot,
   );
+  const unified = showChat && showEmoteLauncher;
+  const [activeTab, setActiveTab] = useState<"emote" | "chat" | null>(null);
+  const [seenChatCount, setSeenChatCount] = useState(0);
+  const unreadChat = activeTab === "chat" ? 0 : Math.max(0, social.chatMessages.length - seenChatCount);
+
+  const openTab = (tab: "emote" | "chat" | null) => {
+    setActiveTab(tab);
+    if (tab === "chat") setSeenChatCount(social.chatMessages.length);
+  };
 
   return (
     <>
@@ -746,7 +771,10 @@ export const TableSocialHost = memo(function TableSocialHost({
           showTicker={chatShowTicker}
           allowLikes={chatAllowLikes}
           bottomOffset={bottomOffset}
-          leftOffsetPx={leftOffsetPx + (showEmoteLauncher ? 46 : 0)}
+          leftOffsetPx={leftOffsetPx}
+          externalOpen={unified ? activeTab === "chat" : undefined}
+          onOpenChange={unified ? (next) => openTab(next ? "chat" : null) : undefined}
+          hideToggle={unified}
           seatPosition={seatPosition}
           onSend={onSendChat}
           onLikeBubble={onLikeBubble}
@@ -766,11 +794,64 @@ export const TableSocialHost = memo(function TableSocialHost({
           cooldownMs={emoteCooldownMs}
           bottomOffset={bottomOffset}
           leftOffsetPx={leftOffsetPx}
+          externalOpen={unified ? activeTab === "emote" : undefined}
+          onOpenChange={unified ? (next) => openTab(next ? "emote" : null) : undefined}
+          hideToggle={unified}
           onThrow={onThrowEmote}
           onSelfBubble={onSelfBubble}
           onRiposte={onRiposte}
           onParry={onParry}
         />
+      )}
+      {unified && (
+        <div
+          className={tableStyles.socialUnifiedDock}
+          style={
+            {
+              "--nj-social-bottom": `${bottomOffset}px`,
+              "--nj-social-left-offset": `${leftOffsetPx}px`,
+            } as CSSProperties
+          }
+          data-social-unified-dock="true"
+        >
+          <button
+            data-nj-skin="none"
+            type="button"
+            className={tableStyles.socialUnifiedBtn}
+            aria-expanded={activeTab !== null}
+            aria-label={activeTab !== null ? "Fermer le social" : "Ouvrir émojis et chat"}
+            onClick={() => openTab(activeTab !== null ? null : "emote")}
+          >
+            <span>{activeTab !== null ? "×" : "💬"}</span>
+            {activeTab === null && unreadChat > 0 && (
+              <span className={tableStyles.socialUnifiedBadge}>{unreadChat > 9 ? "9+" : unreadChat}</span>
+            )}
+          </button>
+          {activeTab !== null && (
+            <div className={tableStyles.socialUnifiedTabs} role="tablist" aria-label="Outils sociaux">
+              <button
+                data-nj-skin="none"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "emote"}
+                className={`${tableStyles.socialUnifiedTab}${activeTab === "emote" ? ` ${tableStyles.socialUnifiedTabActive}` : ""}`}
+                onClick={() => openTab("emote")}
+              >
+                🌶️ Émojis
+              </button>
+              <button
+                data-nj-skin="none"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "chat"}
+                className={`${tableStyles.socialUnifiedTab}${activeTab === "chat" ? ` ${tableStyles.socialUnifiedTabActive}` : ""}`}
+                onClick={() => openTab("chat")}
+              >
+                💬 Chat{unreadChat > 0 ? ` (${unreadChat})` : ""}
+              </button>
+            </div>
+          )}
+        </div>
       )}
     </>
   );

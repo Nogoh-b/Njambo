@@ -61,8 +61,8 @@
 
 .buriedCard {
   position: absolute;
-  background: #efe4cc;
-  border: 1px solid rgba(27, 16, 16, 0.24);
+  background: linear-gradient(160deg, #dcd0b6, #b8aa8e);
+  border: 1px solid rgba(27, 16, 16, 0.28);
   pointer-events: none;
   z-index: 1;
 }

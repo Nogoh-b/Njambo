@@ -156,7 +156,10 @@ export interface OrchestratorDeps {
   liteMotion: boolean;
   balancedMotion: boolean;
   /** Durée d'affichage de l'overlay d'activation. */
+  /** Durée d'affichage du bandeau d'annonce pouvoir (ms, piloté en temps réel par l'admin). */
   overlayMs: number;
+  /** Durée d'affichage des cartes révélées au centre (Œil du Sorcier, Oracle…, ms, piloté par l'admin). */
+  revealDurationMs?: number;
   /** Durée d'un vol de carte (cfg.anim.dropFlight). */
   flightMs: number;
   /** uid d'activation ("local", "bot-N", uid Firebase) → index UI (0 = moi). */
@@ -199,6 +202,8 @@ export interface OrchestratorDeps {
 interface PowerOverlayState {
   key: string;
   cardId: PowerCardId;
+  tone: PowerTone;
+  durationMs: number;
   blocked?: boolean;
   /** Titre à la place de « BLOQUÉ » (« RENVOYÉ », « ANNULÉ »). */
   blockedTitle?: string;
@@ -219,6 +224,10 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
   run(activation: PowerCardActivation): void;
   clearAuras(): void;
   fxActive: boolean;
+  /** Vrai tant que le bandeau d'annonce pouvoir est visible (coordonne le canal unique d'annonces). */
+  overlayActive: boolean;
+  /** Effet actif sur la main du joueur (affiché dans le slot bas exclusif à la place de la pilule de tour). */
+  activeHandNotice: { text: string; tone: string } | null;
   /** Joueurs (index UI, hors moi) dont une carte est scellée ou imposée : leur main reste avancée, bien visible. */
   heldSeats: number[];
   element: ReactNode;
@@ -228,6 +237,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
   const [bursts, setBursts] = useState<PowerParticleBurst[]>([]);
   const fxTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const overlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const overlayWaitResolverRef = useRef<(() => void) | null>(null);
   const auraSeatsRef = useRef<Set<number>>(new Set());
   const burstTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const depsRef = useRef(deps);
@@ -238,6 +248,9 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
   const dropCharge = useCallback((key: string) => setCharges((current) => current.filter((charge) => charge.key !== key)), []);
 
   useEffect(() => () => {
+    if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
+    overlayWaitResolverRef.current?.();
+    overlayWaitResolverRef.current = null;
     burstTimersRef.current.forEach((timer) => clearTimeout(timer));
     burstTimersRef.current = [];
   }, []);
@@ -286,15 +299,56 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
     burstTimersRef.current.push(timer);
   }, []);
 
+  const dismissOverlay = useCallback(() => {
+    if (overlayTimerRef.current) {
+      clearTimeout(overlayTimerRef.current);
+      overlayTimerRef.current = null;
+    }
+    setOverlay(null);
+    const resolve = overlayWaitResolverRef.current;
+    overlayWaitResolverRef.current = null;
+    resolve?.();
+  }, []);
+
+  const waitOverlay = useCallback((durationMs: number) => new Promise<void>((resolve) => {
+    const prev = overlayWaitResolverRef.current;
+    prev?.();
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (overlayWaitResolverRef.current === finish) overlayWaitResolverRef.current = null;
+      resolve();
+    };
+    overlayWaitResolverRef.current = finish;
+    const timer = setTimeout(finish, durationMs);
+    burstTimersRef.current.push(timer);
+  }), []);
+
   const showOverlay = useCallback((cardId: PowerCardId, blocked: boolean, noEffect: boolean, text?: string, from?: DOMRect | null, blockedTitle?: string) => {
     const d = depsRef.current;
     if (!d.motionEnabled) return;
     if (overlayTimerRef.current) clearTimeout(overlayTimerRef.current);
-    setOverlay({ key: `${cardId}-${Date.now()}`, cardId, blocked, blockedTitle, noEffect, text, launch: launchStyle(from, screenLaunchTarget()) });
+    const def = POWER_CARDS_BY_ID[cardId];
+    const durationMs = Math.max(600, d.overlayMs);
+    setOverlay({
+      key: `${cardId}-${Date.now()}`,
+      cardId,
+      tone: blocked ? "pink" : ((def?.tone as PowerTone) ?? "gold"),
+      durationMs,
+      blocked,
+      blockedTitle,
+      noEffect,
+      text,
+      launch: launchStyle(from, screenLaunchTarget()),
+    });
     overlayTimerRef.current = setTimeout(() => {
       setOverlay(null);
       overlayTimerRef.current = null;
-    }, d.overlayMs);
+      const resolve = overlayWaitResolverRef.current;
+      overlayWaitResolverRef.current = null;
+      resolve?.();
+    }, durationMs);
   }, []);
 
   const triggerFx = useCallback((tone: PowerTone) => {
@@ -391,17 +445,17 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
     const protectorName = nameOf(protectorUi, countered ? "un joueur" : "la cible");
     const blockedText = !blocker ? undefined
       : countered
-        ? protectorUi === 0 ? `Annulé par ton ${blocker.name}` : `Annulé par le ${blocker.name} de ${protectorName}`
+        ? protectorUi === 0 ? `🤫 Annulé (${blocker.name})` : `🤫 Annulé par ${protectorName}`
         : reflected
-          ? protectorUi === 0 ? `Ton ${blocker.name} renvoie l'attaque à ${attackerName}`
-            : mine ? `Le ${blocker.name} de ${protectorName} te renvoie l'attaque`
-              : `Le ${blocker.name} de ${protectorName} renvoie l'attaque à ${attackerName}`
-          : protectorUi === 0 ? `Bloqué par ton ${blocker.name}` : `Bloqué par le ${blocker.name} de ${protectorName}`;
+          ? protectorUi === 0 ? `🪞 Renvoyé à ${attackerName}`
+            : mine ? `🪞 Renvoyé par ${protectorName}`
+              : `🪞 ${protectorName} renvoie à ${attackerName}`
+          : protectorUi === 0 ? `🛡️ Bloqué (${blocker.name})` : `🛡️ Bloqué par ${protectorName}`;
     const blockedTitle = countered ? "ANNULÉ" : reflected ? "RENVOYÉ" : undefined;
     // Bluff (Masque du Bluffeur) : la cible et les autres savent que l'attaquant a vu une fausse main.
     const bluffer = activation.bluffedByCardId ? POWER_CARDS_BY_ID[activation.bluffedByCardId] : undefined;
     const bluffText = bluffer
-      ? targetUi === 0 ? `Ton ${bluffer.name} a trompé ${attackerName} : fausse main` : `Le ${bluffer.name} de ${nameOf(targetUi, "la cible")} a trompé ${attackerName}`
+      ? targetUi === 0 ? `🎭 ${attackerName} voit une fausse main` : `🎭 ${nameOf(targetUi, "La cible")} bluffe ${attackerName}`
       : undefined;
     showOverlay(activation.cardId, blocked, noEffect, blocked ? blockedText : bluffText ?? othersText ?? echoText, activatorUi != null ? d.powerSlotRect?.(activation.cardId, activatorUi) : null, blockedTitle);
 
@@ -458,7 +512,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
           const which = forced.select.kind === "weakest" ? "faible" : "forte";
           reflectCharges.push({
             key: `${activation.playId}-force`, ui: activatorUi, force: forced.select.kind,
-            handTag: `🪞 ${def.name} renvoyé : ta plus ${which} carte est imposée`, avatarTag: `⛓ Plus ${which} imposée`,
+            handTag: `🪞 Plus ${which} carte imposée`, avatarTag: which === "faible" ? "⛓ Min" : "⛓ Max",
             landing: "spark", tone: def.tone, depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
           });
         }
@@ -469,7 +523,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
             key: `${activation.playId}-seal`, ui: sealedUi,
             lockedCardId: sealedUi === 0 ? d.getPlayers()[0]?.hand[highlight.cardIdx]?.id : undefined,
             lockedIndex: sealedUi === 0 ? undefined : highlight.cardIdx,
-            handTag: `🪞 ${def.name} renvoyé : une de tes cartes est scellée`, avatarTag: "🔒 1 carte scellée",
+            handTag: "🪞 1 carte scellée", avatarTag: "🔒 ×1",
             landing: "spark", tone: def.tone, depositLen: d.getPlayers()[sealedUi]?.deposit.length ?? 0,
           });
         }
@@ -509,7 +563,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
             dropAura();
           }
         };
-        burstTimersRef.current.push(setTimeout(() => { void revealOnTable(def.name, targetUi, target.hand, targetUi === 0, 5000, laugh); }, d.overlayMs));
+        burstTimersRef.current.push(setTimeout(() => { void revealOnTable(def.name, targetUi, target.hand, targetUi === 0, d.revealDurationMs ?? 4000, laugh); }, d.overlayMs));
       } else {
         playGameSound("power_fx_mask_bluff", { maxLoadDelayMs: 3000 });
         dropAura();
@@ -530,8 +584,8 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         ui: activatorUi,
         valueBonus: boost.valueBonus,
         suit,
-        handTag: boost.valueBonus ? `⚡ Prochaine carte +${boost.valueBonus}` : `⇄ Prochaine carte en ${suit ?? "couleur demandée"}`,
-        avatarTag: boost.valueBonus ? `⚡ +${boost.valueBonus}` : `⇄ ${suit ?? "couleur"}`,
+        handTag: boost.valueBonus ? `⚡ Prochaine carte +${boost.valueBonus}` : `⇄ Prochaine en ${suit ?? "tendance"}`,
+        avatarTag: boost.valueBonus ? `⚡+${boost.valueBonus}` : `⇄${suit ?? ""}`,
         landing: boost.valueBonus ? "bolt" : "dye",
         tone: def.tone,
         depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
@@ -546,8 +600,8 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         key: `${activation.playId}-force`,
         ui: forcedUi,
         force,
-        handTag: `⛓ ${def.name} : ta plus ${which} carte est imposée`,
-        avatarTag: `⛓ Plus ${which} imposée`,
+        handTag: `⛓ Plus ${which} carte imposée`,
+        avatarTag: which === "faible" ? "⛓ Min" : "⛓ Max",
         landing: "spark",
         tone: def.tone,
         depositLen: d.getPlayers()[forcedUi]?.deposit.length ?? 0,
@@ -564,18 +618,18 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         lockedCardId: sealedUi === 0 ? d.getPlayers()[0]?.hand[sealedIdx]?.id : undefined,
         // Chez les autres : la place de la carte (de dos) porte chaînes et cadenas, tout le tour.
         lockedIndex: sealedUi === 0 ? undefined : sealedIdx,
-        handTag: `🔒 ${def.name} : une de tes cartes est scellée`,
-        avatarTag: "🔒 1 carte scellée",
+        handTag: "🔒 1 carte scellée",
+        avatarTag: "🔒 ×1",
         landing: "spark",
         tone: def.tone,
         depositLen: d.getPlayers()[sealedUi]?.deposit.length ?? 0,
       });
     }
     // Secondes retirées pour le prochain tour (Sable du Temps : la cible ; Cri du Chef : tous les adversaires) :
-    // « ⏳ −6 s » sous chaque avatar concerné jusqu'à sa carte, pour tous.
+    // « ⏳ −6s » sous chaque avatar concerné jusqu'à sa carte, pour tous.
     const sand = ops.find((op) => op.op === "timerDelta" && (op.player === "target" || op.player === "all_opponents") && op.seconds < 0);
     if (sand && sand.op === "timerDelta" && activatorUi != null) {
-      const lost = `−${Math.abs(sand.seconds)} s`;
+      const lost = `−${Math.abs(sand.seconds)}s`;
       // Joueurs protégés (Noix de Kola…) : épargnés, pas de badge.
       const spared = new Set((activation.resolved?.protectedSeats ?? []).map((seat) => d.uiIndexFromSeat(seat)));
       const losers = (sand.player === "target"
@@ -585,8 +639,8 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         pendingCharges.push({
           key: `${activation.playId}-${ui}-sand`,
           ui,
-          handTag: `⏳ ${def.name} : ${lost} à ton prochain tour`,
-          avatarTag: `⏳ ${lost}`,
+          handTag: `⏳ ${lost} au prochain tour`,
+          avatarTag: `⏳${lost}`,
           landing: "spark",
           tone: def.tone,
           depositLen: d.getPlayers()[ui]?.deposit.length ?? 0,
@@ -621,7 +675,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         ui: activatorUi,
         insured: true,
         handTag: "",
-        avatarTag: `🐚 Assuré · ${Math.round(refundOp.ratio * 100)} % si défaite`,
+        avatarTag: `🐚${Math.round(refundOp.ratio * 100)}%`,
         landing: "spark",
         tone: def.tone,
         depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
@@ -634,22 +688,21 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         ui: activatorUi,
         insured: true,
         handTag: "",
-        avatarTag: "🗿 Protégé de la mise double",
+        avatarTag: "🗿 Anti×2",
         landing: "spark",
         tone: def.tone,
         depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
       });
     }
-    // Protections (bouclier, gris-gris, kola, miroir) : badge jusqu'à ce qu'elles servent (retiré ci-dessus) ou à la fin
-    // de la manche. Masque (bluff des révélations) : chez son porteur seul (activation secrète).
+    // Protections (bouclier, gris-gris, kola, miroir) : micro-badges icônes compacts jusqu'à consommation.
     const shieldOp = ops.find((op) => op.op === "grantShield");
     if (shieldOp && shieldOp.op === "grantShield" && activatorUi != null) {
       const blocks = shieldOp.blocks;
-      const badge = shieldOp.reflect ? { suffix: "mirror", tag: "🪞 Miroir" }
-        : blocks.includes("targeted") ? { suffix: "shield", tag: "🛡 Bouclier" }
-          : blocks.includes("reveal") ? { suffix: "mask", tag: "🎭 Masque (secret)" }
-            : blocks.includes("restrict") ? { suffix: "amulet", tag: "🧿 Protégé des entraves" }
-              : { suffix: "kola", tag: "🌰 Temps protégé" };
+      const badge = shieldOp.reflect ? { suffix: "mirror", tag: "🪞" }
+        : blocks.includes("targeted") ? { suffix: "shield", tag: "🛡️" }
+          : blocks.includes("reveal") ? { suffix: "mask", tag: "🎭" }
+            : blocks.includes("restrict") ? { suffix: "amulet", tag: "🧿" }
+              : { suffix: "kola", tag: "🌰" };
       pendingCharges.push({
         key: `${activation.playId}-${badge.suffix}`,
         ui: activatorUi,
@@ -664,7 +717,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
       });
     }
-    // Silence du Sorcier : badge sous l'avatar de son porteur, pour tous, jusqu'à ce qu'il annule un pouvoir.
+    // Silence du Sorcier : micro-badge sous l'avatar de son porteur jusqu'à ce qu'il annule un pouvoir.
     if (ops.some((op) => op.op === "counterNextPower") && activatorUi != null) {
       pendingCharges.push({
         key: `${activation.playId}-silence`,
@@ -673,7 +726,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
         // L'effet porte l'id de la carte jouée (celle de l'écho pour un pouvoir rejoué).
         sourceCardId: activation.cardId,
         handTag: "",
-        avatarTag: "🤫 Silence",
+        avatarTag: "🤫",
         landing: "spark",
         tone: def.tone,
         depositLen: d.getPlayers()[activatorUi]?.deposit.length ?? 0,
@@ -701,10 +754,10 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
     if (transactional) d.beginStateTransition();
     let scriptStarted = false;
     void (async () => {
-      // La présentation de la carte est une phase distincte : aucun effet de
-      // zone ne démarre tant que l'overlay d'activation n'a pas disparu.
+      // La présentation de la carte est une phase distincte (durée configurable dans l'admin,
+      // raccourcissable d'un tap sur le bandeau) : aucun effet de zone ne démarre avant.
       if (d.motionEnabled) {
-        await sleep(d.overlayMs);
+        await waitOverlay(Math.max(600, d.overlayMs));
         await afterNextPaint();
       }
       scriptStarted = true;
@@ -1014,7 +1067,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
               const target = players[ui];
               return mine ? bySeat ?? (index === 0 ? activation.revealedHand : undefined) ?? target.hand : target.hand;
             };
-            const durationMs = cue.durationMs ?? 5000;
+            const durationMs = d.revealDurationMs ?? cue.durationMs ?? 4000;
             if (!d.motionEnabled) {
               playGameSound("power_fx_sorcerer_eye", { maxLoadDelayMs: 3000 });
               if (mine) void d.registry.reveal()?.open({ title: def.name, playerName: players[revealUis[0]].name, cards: handFor(revealUis[0], 0), durationMs });
@@ -1034,7 +1087,7 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
             // autres (ils savent combien de cartes ont été lues, pas lesquelles).
             const count = resolved?.peekCount ?? resolved?.peek?.length ?? 0;
             if (count === 0) break;
-            const durationMs = cue.durationMs ?? 4000;
+            const durationMs = d.revealDurationMs ?? cue.durationMs ?? 4000;
             const peek = mine ? resolved?.peek ?? [] : [];
             const cards: Card[] = peek.length === count ? peek
               : Array.from({ length: count }, (_, index) => ({ id: `peek-${index}`, rank: "?", value: 0, suit: "", color: "" }));
@@ -1131,7 +1184,10 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
           }
 
           case "toast":
-            d.showTableReaction(fillPlaceholders(cue.text), cue.tone ?? "gold", undefined);
+            // Évite le doublon texte : quand les animations sont actives, le bandeau pouvoir a déjà annoncé l'effet.
+            if (!d.motionEnabled) {
+              d.showTableReaction(fillPlaceholders(cue.text), cue.tone ?? "gold", undefined);
+            }
             break;
           }
           const afterMs = cue.afterMs
@@ -1249,40 +1305,49 @@ export function usePowerFxOrchestrator(deps: OrchestratorDeps): {
       {deps.motionEnabled && overlay && POWER_CARDS_BY_ID[overlay.cardId] && (
         <div
           key={overlay.key}
-          className="nj-power-activation-overlay"
-          aria-hidden="true"
-          style={{ animationDuration: `${deps.overlayMs}ms` }}
+          className="nj-power-banner-overlay"
+          data-power-banner="true"
         >
-          <div
-            className={`nj-power-activation-card${overlay.launch ? " is-launch" : ""}`}
-            style={{ ...overlay.launch, animationDuration: `${deps.overlayMs}ms` }}
+          <button
+            type="button"
+            data-nj-skin="none"
+            className="nj-power-banner-card"
+            onClick={dismissOverlay}
+            aria-label="Passer l'annonce de carte pouvoir"
+            style={{
+              "--power-banner-tone": BLOCK_COLORS[overlay.tone] ?? T[overlay.tone] ?? T.gold,
+              "--power-banner-ms": `${overlay.durationMs}ms`,
+            } as CSSProperties}
           >
-            <PowerCardView card={POWER_CARDS_BY_ID[overlay.cardId]} showMeta={false} />
-          </div>
-          <div
-            className={`nj-power-activation-copy${overlay.launch ? " is-launch" : ""}`}
-            style={overlay.launch ? { animationDuration: `${deps.overlayMs}ms` } : undefined}
-          >
-            <strong>
-              {overlay.blocked
-                ? overlay.blockedTitle ?? "BLOQUÉ"
-                : overlay.noEffect
-                  ? "SANS EFFET"
-                  : POWER_CARDS_BY_ID[overlay.cardId].activationTitle}
-            </strong>
-            <span>
-              {overlay.blocked
-                ? overlay.text ?? "Protection activée"
-                : overlay.noEffect
-                  ? "Rien à améliorer — carte non consommée"
-                  : overlay.text ?? POWER_CARDS_BY_ID[overlay.cardId].activationText}
-            </span>
-          </div>
+            <div className="nj-power-banner-thumb" aria-hidden="true">
+              <PowerCardView card={POWER_CARDS_BY_ID[overlay.cardId]} compact disableParticles showMeta={false} />
+            </div>
+            <div className="nj-power-banner-copy">
+              <strong>
+                {overlay.blocked
+                  ? overlay.blockedTitle ?? "BLOQUÉ"
+                  : overlay.noEffect
+                    ? "SANS EFFET"
+                    : POWER_CARDS_BY_ID[overlay.cardId].activationTitle}
+              </strong>
+              <span>
+                {overlay.blocked
+                  ? overlay.text ?? "Protection activée"
+                  : overlay.noEffect
+                    ? "Aucun effet — carte conservée"
+                    : overlay.text ?? POWER_CARDS_BY_ID[overlay.cardId].activationText}
+              </span>
+            </div>
+            <span className="nj-power-banner-skip" aria-hidden="true">×</span>
+            <span className="nj-power-banner-progress" aria-hidden="true" />
+          </button>
         </div>
       )}
     </>
   );
 
   const heldSeats = charges.filter((charge) => charge.ui !== 0 && (charge.force || charge.lockedIndex !== undefined)).map((charge) => charge.ui);
-  return { run, clearAuras, fxActive: !!powerFx || !!overlay, heldSeats, element };
+  const selfCharge = charges.find((charge) => charge.ui === 0 && Boolean(charge.handTag));
+  const activeHandNotice = selfCharge ? { text: selfCharge.handTag, tone: selfCharge.tone ?? "teal" } : null;
+  return { run, clearAuras, fxActive: !!powerFx || !!overlay, overlayActive: !!overlay, activeHandNotice, heldSeats, element };
 }

@@ -344,7 +344,8 @@ export async function usePowerCardHandler(request: CallableRequest<unknown>) {
 
     // Budget d'animation : annonce + mise en scène du script (même calcul que le replay client).
     // Activation secrète : seul le lanceur la voit, simple annonce.
-    const animBudgetMs = playedScript.secret ? GAME_CONFIG.anim.powerMax : powerAnimationBudgetMs(playedScript, GAME_CONFIG.anim.powerMax);
+    const powerAnnounceMs = Number((match.rules as { powerAnnouncementMs?: unknown } | undefined)?.powerAnnouncementMs ?? GAME_CONFIG.anim.powerMax) || GAME_CONFIG.anim.powerMax;
+    const animBudgetMs = playedScript.secret ? powerAnnounceMs : powerAnimationBudgetMs(playedScript, powerAnnounceMs);
     const update: DocumentData = clean({
       potNkap: pot,
       turnDirection,

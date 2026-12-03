@@ -305,144 +305,143 @@ export function computeTableLayoutGeometry(
     };
   }
 
-  /* ═══════════════ LES 5 NOUVELLES DISPOSITIONS (MAINS ADVERSES TOUJOURS VISIBLES) ═══════════════ */
+  /* ═══════════════ LES 5 NOUVELLES DISPOSITIONS (PACK RESPIRATION · MAINS VISIBLES · ARCHES TOUS) ═══════════════ */
   const playerScale = (cfg.playerCardScale ?? 100) / 100;
   const oppConfigScale = (cfg.opponentCardScale ?? 92) / 100;
   const heroBoost =
     variant === "perspective_25d"
-      ? 1.08
+      ? 1.05
       : variant === "thumb_console"
-        ? 1.07
+        ? 1.05
         : variant === "octo_pro" && showProSideRail
-          ? 1.09
-          : 1.04;
-  const baseYouW = Math.max(52, Math.min(82, vmin * 0.172 * heroBoost));
-  const youW = Math.round(Math.max(46, Math.min(114, baseYouW * playerScale)));
+          ? 1.08
+          : 1.02;
+  const showThumbConsole = variant === "thumb_console";
+  // En portrait 4 joueurs, on calibre légèrement la largeur de main pour laisser les coins bas libres (avatar + pouvoirs sur 1 seul étage).
+  const portrait4Tighten = portrait && playerCount >= 4 && !showThumbConsole ? 0.94 : 1;
+  const baseYouW = Math.max(50, Math.min(80, vmin * 0.168 * heroBoost * portrait4Tighten));
+  const youW = Math.round(Math.max(46, Math.min(112, baseYouW * playerScale)));
 
   // Mains adverses compactes & 100 % visibles, modulées en temps réel par `opponentHandScalePct` (55–100 %).
-  const oppCountTightener = portrait && playerCount >= 4 && (variant === "diamond_sabot" || variant === "thumb_console") ? 0.84 : 1;
-  const oppBaseRatio = portrait ? 0.56 : shortLandscape ? 0.54 : 0.62;
+  const isPortraitHorizon = portrait;
+  const oppCountTightener = isPortraitHorizon && playerCount >= 4 ? 0.8 : 0.94;
+  const oppBaseRatio = portrait ? 0.52 : shortLandscape ? 0.52 : 0.58;
   const botW = Math.round(
     Math.max(
       24,
-      Math.min(72, youW * oppBaseRatio * Math.min(1.05, oppConfigScale) * oppUserFactor * oppCountTightener),
+      Math.min(68, youW * oppBaseRatio * Math.min(1.05, oppConfigScale) * oppUserFactor * oppCountTightener),
     ),
   );
 
-  const depBoost = variant === "diamond_sabot" ? 0.88 : variant === "perspective_25d" ? 0.78 : 0.77;
-  const depW = Math.round(Math.max(40, Math.min(92, youW * depBoost)));
-  const deckW = Math.round(youW * (variant === "diamond_sabot" ? 0.56 : 0.62));
+  const depBoost = variant === "diamond_sabot" ? 0.86 : variant === "perspective_25d" ? 0.8 : 0.79;
+  const depW = Math.round(Math.max(40, Math.min(90, youW * depBoost)));
+  const deckW = Math.round(youW * 0.56);
   const fanHy = youW * 1.45;
   const fanHb = botW * 1.45;
 
-  const showThumbConsole = variant === "thumb_console";
-  const consoleHeightPx = showThumbConsole ? (portrait ? 202 : shortLandscape ? 106 : 142) : 0;
+  const consoleHeightPx = showThumbConsole ? (portrait ? 176 : shortLandscape ? 100 : 134) : 0;
+  // Bas en 1 seul étage sur mobile portrait (libère +55 à +70 px de feutre vert)
   const cockpitBottom = showThumbConsole
     ? portrait
-      ? 12
+      ? 10
       : 14
-    : Math.round(fanHy * (portrait ? 0.96 : 0.92)) + 8;
+    : portrait
+      ? 10
+      : Math.round(fanHy * 0.88) + 8;
 
-  // Dimensions des plateaux par variante
+  // Dimensions des plateaux par variante — rebords proches des bords pour maximiser le feutre libre
   let tableInset: string;
   let tableCenterTop: string;
   if (variant === "squircle_rail") {
     tableInset = portrait
-      ? "54px 10px 158px 10px"
+      ? "104px 6px 96px 6px"
       : shortLandscape
-        ? "46px 14px 74px 14px"
-        : "56px 22px 110px 22px";
-    tableCenterTop = portrait ? "44%" : "46%";
+        ? "42px 10px 66px 10px"
+        : "50px 16px 96px 16px";
+    tableCenterTop = portrait ? "49%" : "47%";
   } else if (variant === "diamond_sabot") {
     tableInset = portrait
-      ? "134px 12px 150px 12px"
+      ? "108px 8px 98px 8px"
       : shortLandscape
-        ? "48px 16px 76px 16px"
-        : "58px 26px 114px 26px";
-    tableCenterTop = portrait ? "48%" : "48%";
+        ? "44px 12px 68px 12px"
+        : "52px 20px 98px 20px";
+    tableCenterTop = portrait ? "49%" : "48%";
   } else if (variant === "thumb_console") {
     tableInset = portrait
-      ? "142px 10px 210px 10px"
+      ? "110px 6px 182px 6px"
       : shortLandscape
-        ? "48px 16px 112px 16px"
-        : "58px 22px 148px 22px";
-    tableCenterTop = portrait ? "46%" : "44%";
+        ? "44px 12px 104px 12px"
+        : "52px 18px 138px 18px";
+    tableCenterTop = portrait ? "46%" : "45%";
   } else if (variant === "octo_pro") {
     tableInset = showProSideRail
       ? shortLandscape
-        ? "14px 14px 72px 14px"
-        : "18px 20px 100px 20px"
+        ? "12px 12px 66px 12px"
+        : "16px 16px 92px 16px"
       : portrait
-        ? "54px 8px 154px 8px"
-        : "48px 14px 78px 14px";
-    tableCenterTop = showProSideRail ? "46%" : portrait ? "45%" : "46%";
+        ? "104px 6px 96px 6px"
+        : "44px 10px 70px 10px";
+    tableCenterTop = showProSideRail ? "46%" : portrait ? "49%" : "47%";
   } else {
     // perspective_25d
     tableInset = portrait
-      ? "11% 5% 15.5% 5%"
+      ? "106px 4% 98px 4%"
       : shortLandscape
-        ? "12% 7% 14.5% 7%"
-        : "10% 6% 14.5% 6%";
-    tableCenterTop = portrait ? "47%" : "47%";
+        ? "10% 5% 13% 5%"
+        : "8.5% 4.5% 12.5% 4.5%";
+    tableCenterTop = portrait ? "49%" : "47%";
   }
 
-  // Aide : tribune haute en portrait pour `diamond_sabot` et `thumb_console`
-  const isTopTribunePortrait = portrait && (variant === "diamond_sabot" || variant === "thumb_console");
-
-  // Arche héroïque joueur (élargie en 2.5D pour l'effet Orbite) + arches adverses proportionnelles à leurs mains
-  const arcWidthBoost = variant === "perspective_25d" ? 0.98 : 0.92;
-  const targetArcHeight = Math.round(fanHy * (portrait ? (variant === "perspective_25d" ? 1.42 : 1.24) : shortLandscape ? 1.12 : 1.32));
+  // Arches présentes sur TOUS les joueurs, affinées pour les adversaires (zéro surcharge)
+  const arcWidthBoost = variant === "perspective_25d" ? 0.94 : 0.88;
+  const targetArcHeight = Math.round(fanHy * (portrait ? (variant === "perspective_25d" ? 1.26 : 1.14) : shortLandscape ? 1.06 : 1.24));
   const handArcWidth = Math.min(Math.round(stageW * arcWidthBoost), Math.round(targetArcHeight * PLAYER_HAND_ARC_ASPECT));
   const handArcHeight = Math.round(handArcWidth / PLAYER_HAND_ARC_ASPECT);
-  const oppArcMaxW = isTopTribunePortrait && playerCount >= 4 ? Math.round(stageW * 0.31) : Math.round(vmin * 0.44);
-  const oppArcWidth = Math.min(oppArcMaxW, Math.max(96, Math.round(botW * 4.35)));
+  const oppArcMaxW = isPortraitHorizon && playerCount >= 4 ? Math.round(stageW * 0.26) : Math.round(vmin * 0.34);
+  const oppArcWidth = Math.min(oppArcMaxW, Math.max(80, Math.round(botW * 3.15)));
   const oppArcHeight = Math.round(oppArcWidth / PLAYER_HAND_ARC_ASPECT);
 
-  // Main du joueur local beaucoup plus lisible (et 100 % entière sur Pupitre Pouce)
-  const playerHandTuckY = showThumbConsole ? 0 : Math.round(fanHy * 0.24);
+  // Main du joueur local bien lisible
+  const playerHandTuckY = showThumbConsole ? 0 : Math.round(fanHy * 0.2);
   const playerRestScale = showThumbConsole ? 0.94 : variant === "perspective_25d" ? 0.9 : 0.86;
-  const sideEdgeTop = portrait ? "42%" : "44%";
+  const sideEdgeTop = portrait ? "42%" : "45%";
 
-  // Placement du sabot latéral pour `diamond_sabot`
-  const sabotMode = variant === "diamond_sabot";
+  // Sabot latéral actif après la donne sur les 5 dispositions modernes → libère tout le cœur du tapis !
+  const sabotMode = true;
   const sabotPos: PointPercent = portrait
-    ? { left: "34px", top: "24%" }
+    ? { left: "34px", top: variant === "thumb_console" ? "26%" : "25%" }
     : shortLandscape
-      ? { left: "48px", top: "62%" }
-      : { left: "66px", top: "59%" };
+      ? { left: "46px", top: "62%" }
+      : { left: "62px", top: "60%" };
 
-  // Aide : diagonale haute à 3 joueurs (supprime le vide haut de l'ovale actuel !)
-  const isDiagonal3P =
-    playerCount === 3 &&
-    !isTopTribunePortrait &&
-    (variant === "squircle_rail" || variant === "octo_pro" || variant === "perspective_25d" || variant === "diamond_sabot" || variant === "thumb_console");
+  // Diagonale 10h / 2h à 3 joueurs en paysage (en portrait, l'horizon haut gère 2J / 3J / 4J)
+  const isDiagonal3P = playerCount === 3 && !isPortraitHorizon;
 
   const topAvatarPx = showProSideRail
     ? shortLandscape
-      ? 14
-      : 20
+      ? 12
+      : 16
     : portrait
-      ? isTopTribunePortrait
-        ? 48
-        : 54
+      ? 46
       : shortLandscape
-        ? 44
-        : 54;
+        ? 42
+        : 48;
 
-  const topFanOffsetPx = topAvatarPx + (portrait ? 54 : shortLandscape ? 46 : 58);
+  // Pods adverses soudés (avatar + main serrée juste dessous, plus de vide inutile)
+  const topFanOffsetPx = topAvatarPx + (portrait ? 40 : shortLandscape ? 42 : 48);
 
   const fanAnchor = (edge: TableSeatEdge, seatIdx?: number): FanAnchorPose => {
     const idx = seatIdx ?? (edge === "bottom" ? 0 : 1);
     if (edge === "bottom" || idx === 0) {
       if (showThumbConsole) {
-        const yFromBottom = portrait ? 104 : shortLandscape ? 46 : 64;
+        const yFromBottom = portrait ? 92 : shortLandscape ? 44 : 60;
         return {
           left: "50%",
           top: `calc(100% - ${yFromBottom}px - env(safe-area-inset-bottom))`,
           angle: 0,
         };
       }
-      const bleedY = Math.round(fanHy * (portrait ? 0.44 : shortLandscape ? 0.44 : 0.48));
+      const bleedY = Math.round(fanHy * (portrait ? 0.42 : shortLandscape ? 0.42 : 0.46));
       return {
         left: "50%",
         top: `calc(100% - ${bleedY}px - env(safe-area-inset-bottom))`,
@@ -450,26 +449,29 @@ export function computeTableLayoutGeometry(
       };
     }
 
-    // Tribune haute portrait (2J / 3J / 4J) : tous les éventails visibles en haut du tapis
-    if (isTopTribunePortrait) {
+    // Horizon courbe en haut (portrait 2J / 3J / 4J) : libère 100 % des bords gauche et droit du tapis !
+    if (isPortraitHorizon) {
       const oppIdx = idx - 1;
       const oppCount = Math.max(1, playerCount - 1);
-      const xs = oppCount === 1 ? ["50%"] : oppCount === 2 ? ["25%", "75%"] : ["18%", "50%", "82%"];
-      const angles = oppCount === 1 ? [180] : oppCount === 2 ? [170, 190] : [174, 180, 186];
+      const xs = oppCount === 1 ? ["50%"] : oppCount === 2 ? ["25%", "75%"] : ["17%", "50%", "83%"];
+      const angles = oppCount === 1 ? [180] : oppCount === 2 ? [168, 192] : [166, 180, 194];
+      // En 2.5D à 4 joueurs, les pods latéraux descendent de 10 px pour épouser l'arc de profondeur
+      const arcDropPx =
+        variant === "perspective_25d" && oppCount === 3 && (oppIdx === 0 || oppIdx === 2) ? 10 : 0;
       return {
         left: xs[oppIdx] ?? "50%",
-        top: `calc(${topFanOffsetPx}px + env(safe-area-inset-top))`,
+        top: `calc(${topFanOffsetPx + arcDropPx}px + env(safe-area-inset-top))`,
         angle: angles[oppIdx] ?? 180,
       };
     }
 
-    // Diagonale 10h / 2h à 3 joueurs : exploite tout le haut de la table !
+    // Paysage 3 joueurs : diagonale 10h / 2h
     if (isDiagonal3P && (edge === "left" || edge === "right")) {
       const isLeft = edge === "left";
       return {
-        left: portrait ? (isLeft ? "22%" : "78%") : isLeft ? "20%" : "80%",
-        top: `calc(${topFanOffsetPx + (portrait ? 6 : 2)}px + env(safe-area-inset-top))`,
-        angle: isLeft ? 162 : 198,
+        left: isLeft ? "20%" : "80%",
+        top: `calc(${topFanOffsetPx + 2}px + env(safe-area-inset-top))`,
+        angle: isLeft ? 164 : 196,
       };
     }
 
@@ -481,68 +483,48 @@ export function computeTableLayoutGeometry(
       };
     }
 
-    // 4 joueurs gauche / droite : éventails 100 % DANS l'écran (zéro rognage)
-    const sideInsetPx = Math.round(Math.max(36, botW * 1.45));
-    const sideTopPct = portrait
-      ? variant === "perspective_25d"
-        ? "37%"
-        : "40%"
-      : shortLandscape
-        ? "48%"
-        : "47%";
+    // Paysage 4 joueurs gauche / droite : collés proprement aux flancs
+    const sideInsetPx = Math.round(Math.max(32, botW * 1.32));
+    const sideTopPct = shortLandscape ? "48%" : "47%";
     if (edge === "left") {
-      return { left: `${sideInsetPx}px`, top: sideTopPct, angle: 112 };
+      return { left: `${sideInsetPx}px`, top: sideTopPct, angle: 108 };
     }
-    return { left: `calc(100% - ${sideInsetPx}px)`, top: sideTopPct, angle: 248 };
+    return { left: `calc(100% - ${sideInsetPx}px)`, top: sideTopPct, angle: 252 };
   };
 
   const depositPos = (edge: TableSeatEdge, seatIdx?: number): PointPercent => {
     const idx = seatIdx ?? (edge === "bottom" ? 0 : 1);
     if (edge === "bottom" || idx === 0) {
-      if (variant === "diamond_sabot") return { left: "50%", top: portrait ? "60%" : "62%" };
-      if (variant === "thumb_console") return { left: "50%", top: portrait ? "59%" : "60%" };
-      if (variant === "perspective_25d") return { left: "50%", top: portrait ? "62%" : "62%" };
-      return { left: "50%", top: portrait ? "60%" : showProSideRail ? "64%" : "62%" };
+      if (variant === "thumb_console") return { left: "50%", top: portrait ? "58%" : "60%" };
+      return { left: "50%", top: portrait ? "62%" : showProSideRail ? "63%" : "61%" };
     }
 
     if (playerCount === 2) {
       return {
         left: "50%",
-        top: variant === "diamond_sabot" ? (portrait ? "36%" : "35%") : portrait ? "31%" : "30%",
+        top: portrait ? "36%" : "32%",
       };
     }
 
     if (playerCount === 3) {
       const isLeft = edge === "left";
-      if (variant === "diamond_sabot") {
-        return {
-          left: portrait ? (isLeft ? "34%" : "66%") : isLeft ? "39%" : "61%",
-          top: portrait ? "39%" : "39%",
-        };
-      }
       return {
-        left: portrait ? (isLeft ? "31%" : "69%") : isLeft ? "34%" : "66%",
-        top: portrait ? "36%" : "38%",
+        left: portrait ? (isLeft ? "32%" : "68%") : isLeft ? "36%" : "64%",
+        top: portrait ? "40%" : "39%",
       };
     }
 
-    // 4 joueurs
+    // 4 joueurs — losange central aéré (zéro collision avec la pioche garée en sabot ni avec les flancs)
     if (edge === "top") {
       return {
         left: "50%",
-        top: variant === "diamond_sabot" ? (portrait ? "34%" : "33%") : portrait ? "29%" : "29%",
+        top: portrait ? "35%" : "31%",
       };
     }
     const isLeft = edge === "left";
-    if (variant === "diamond_sabot") {
-      return {
-        left: portrait ? (isLeft ? "28%" : "72%") : isLeft ? "36%" : "64%",
-        top: portrait ? "48%" : "48%",
-      };
-    }
     return {
-      left: portrait ? (isLeft ? "28%" : "72%") : isLeft ? "32%" : "68%",
-      top: portrait ? "48%" : "48%",
+      left: portrait ? (isLeft ? "27%" : "73%") : isLeft ? "33%" : "67%",
+      top: portrait ? "49%" : "47%",
     };
   };
 
@@ -557,36 +539,40 @@ export function computeTableLayoutGeometry(
       }
       return portrait
         ? {
-            left: "max(10px, env(safe-area-inset-left))",
-            bottom: `calc(${cockpitBottom}px + env(safe-area-inset-bottom))`,
+            // Angle bas-gauche sur le même étage que ta main → supprime le double étage !
+            left: "max(8px, env(safe-area-inset-left))",
+            bottom: `calc(10px + env(safe-area-inset-bottom))`,
           }
         : {
-            left: `max(${variant === "perspective_25d" ? 22 : 16}px, env(safe-area-inset-left))`,
-            bottom: `max(${variant === "perspective_25d" ? 18 : 14}px, env(safe-area-inset-bottom))`,
+            left: `max(${variant === "perspective_25d" ? 20 : 14}px, env(safe-area-inset-left))`,
+            bottom: `max(${variant === "perspective_25d" ? 16 : 14}px, env(safe-area-inset-bottom))`,
           };
     }
 
-    if (isTopTribunePortrait) {
+    if (isPortraitHorizon) {
       const oppIdx = idx - 1;
       const oppCount = Math.max(1, playerCount - 1);
+      const arcDropPx =
+        variant === "perspective_25d" && oppCount === 3 && (oppIdx === 0 || oppIdx === 2) ? 10 : 0;
+      const topCss = `calc(${topAvatarPx + arcDropPx}px + env(safe-area-inset-top))`;
       if (oppCount === 1) {
-        return { left: "50%", top: `calc(${topAvatarPx}px + env(safe-area-inset-top))`, transform: "translateX(-50%)" };
+        return { left: "50%", top: topCss, transform: "translateX(-50%)" };
       }
       if (oppCount === 2) {
         return oppIdx === 0
-          ? { left: "max(10px, env(safe-area-inset-left))", top: `calc(${topAvatarPx}px + env(safe-area-inset-top))` }
-          : { right: "max(10px, env(safe-area-inset-right))", top: `calc(${topAvatarPx}px + env(safe-area-inset-top))` };
+          ? { left: "max(10px, env(safe-area-inset-left))", top: topCss }
+          : { right: "max(10px, env(safe-area-inset-right))", top: topCss };
       }
-      if (oppIdx === 0) return { left: "max(6px, env(safe-area-inset-left))", top: `calc(${topAvatarPx}px + env(safe-area-inset-top))` };
-      if (oppIdx === 1) return { left: "50%", top: `calc(${topAvatarPx}px + env(safe-area-inset-top))`, transform: "translateX(-50%)" };
-      return { right: "max(6px, env(safe-area-inset-right))", top: `calc(${topAvatarPx}px + env(safe-area-inset-top))` };
+      if (oppIdx === 0) return { left: "max(6px, env(safe-area-inset-left))", top: topCss };
+      if (oppIdx === 1) return { left: "50%", top: topCss, transform: "translateX(-50%)" };
+      return { right: "max(6px, env(safe-area-inset-right))", top: topCss };
     }
 
     if (isDiagonal3P && (edge === "left" || edge === "right")) {
-      const horizMargin = portrait ? 12 : variant === "perspective_25d" ? 28 : 22;
+      const horizMargin = variant === "perspective_25d" ? 24 : 18;
       return edge === "left"
-        ? { left: `max(${horizMargin}px, env(safe-area-inset-left))`, top: `calc(${topAvatarPx + 4}px + env(safe-area-inset-top))` }
-        : { right: `max(${horizMargin}px, env(safe-area-inset-right))`, top: `calc(${topAvatarPx + 4}px + env(safe-area-inset-top))` };
+        ? { left: `max(${horizMargin}px, env(safe-area-inset-left))`, top: `calc(${topAvatarPx + 2}px + env(safe-area-inset-top))` }
+        : { right: `max(${horizMargin}px, env(safe-area-inset-right))`, top: `calc(${topAvatarPx + 2}px + env(safe-area-inset-top))` };
     }
 
     if (edge === "top") {
@@ -597,14 +583,8 @@ export function computeTableLayoutGeometry(
       };
     }
 
-    // 4 joueurs gauche / droite
-    const sideAvatarTop = portrait
-      ? variant === "perspective_25d"
-        ? "26%"
-        : "27%"
-      : shortLandscape
-        ? "26%"
-        : "31%";
+    // Paysage 4 joueurs gauche / droite
+    const sideAvatarTop = shortLandscape ? "24%" : "29%";
     return edge === "left"
       ? { left: "max(8px, env(safe-area-inset-left))", top: sideAvatarTop }
       : { right: "max(8px, env(safe-area-inset-right))", top: sideAvatarTop };
@@ -617,44 +597,45 @@ export function computeTableLayoutGeometry(
     ...avatarPos(seatEdge(i), i),
   }) as CSSProperties);
 
-  // Placement des contrôles bas : ZERO collision Avatar / Social en Portrait ET en Paysage/Bureau !
+  // Placement bas sur 1 seul étage en portrait : Avatar coin bas-gauche, Social juste au-dessus, Pouvoirs coin bas-droit
   const powerTrayBottom = showThumbConsole
     ? portrait
       ? 10
       : 14
     : portrait
-      ? cockpitBottom
+      ? 12
       : variant === "perspective_25d"
-        ? 18
+        ? 16
         : 14;
 
   const socialBottomOffset = showThumbConsole
     ? portrait
-      ? 12
+      ? 60
       : 16
     : portrait
-      ? cockpitBottom + 4
+      ? 62
       : variant === "perspective_25d"
-        ? 20
+        ? 18
         : 16;
 
-  // À droite de la capsule Avatar compacte (~154 px en portrait, ~180 px en paysage) → 0 chevauchement !
-  const socialLeftOffsetPx = portrait ? 156 : variant === "perspective_25d" ? 196 : 186;
+  // En portrait : Social ancré juste au-dessus de l'avatar bas-gauche (léger décalage de 2 px) ; en paysage : à droite de la capsule avatar
+  const socialLeftOffsetPx = portrait ? 2 : variant === "perspective_25d" ? 182 : 172;
 
-  const turnStatusBottomOffset = (hasPowersOnTable: boolean, isTestPowerMode: boolean) => {
+  const turnStatusBottomOffset = () => {
     if (showThumbConsole) {
-      return portrait ? 186 : shortLandscape ? 94 : 130;
+      return portrait ? 168 : shortLandscape ? 90 : 122;
     }
     if (portrait) {
-      return cockpitBottom + (hasPowersOnTable && !isTestPowerMode ? 54 : 48);
+      // Juste au-dessus de ta main (libère +55 à +68 px de tapis par rapport à avant !)
+      return Math.round(fanHy * 1.12) + 8;
     }
     if (variant === "perspective_25d") {
-      return Math.round(fanHy * (shortLandscape ? 1.18 : 1.38));
+      return Math.round(fanHy * (shortLandscape ? 1.14 : 1.32));
     }
-    return Math.round(fanHy * (shortLandscape ? 1.14 : 1.32));
+    return Math.round(fanHy * (shortLandscape ? 1.1 : 1.26));
   };
 
-  const rafaleBottomOffset = portrait ? cockpitBottom + 88 : 74;
+  const rafaleBottomOffset = portrait ? Math.round(fanHy * 1.18) + 48 : 74;
 
   const arcAnchor = (edge: TableSeatEdge, seatIdx?: number): PlayerHandArcAnchor | undefined => {
     const idx = seatIdx ?? (edge === "bottom" ? 0 : 1);
@@ -669,7 +650,7 @@ export function computeTableLayoutGeometry(
     const pose = fanAnchor(edge, idx);
     return {
       ...pose,
-      baseOffsetPx: Math.round(fanHb * 0.56),
+      baseOffsetPx: Math.round(fanHb * 0.52),
     };
   };
 

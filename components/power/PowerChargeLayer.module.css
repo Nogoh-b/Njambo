@@ -3,7 +3,7 @@
 .root {
   position: fixed;
   inset: 0;
-  z-index: 1400;
+  z-index: 44;
   pointer-events: none;
 }
 
@@ -82,17 +82,19 @@
 /* ── Bonus de pot jusqu'à la fin de la manche (Bénédiction du Chef, Pluie d'Étoiles) ── */
 .potTag {
   position: absolute;
-  transform: translate(-50%, 6px);
-  padding: 4px 10px;
-  border: 1.5px solid var(--charge-color);
+  transform: translate(-50%, 5px);
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 2px 8px;
+  border: 1px solid var(--charge-color);
   border-radius: 999px;
-  background: rgba(24, 16, 4, .92);
+  background: rgba(20, 14, 4, .92);
   color: #fff3d6;
-  font: 900 11px/1 var(--font-display, sans-serif);
+  font: 900 10px/1.2 var(--font-display, sans-serif);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 14px color-mix(in srgb, var(--charge-color) 60%, transparent);
-  animation: crackle 2.2s ease-in-out infinite;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .5), 0 0 10px color-mix(in srgb, var(--charge-color) 45%, transparent);
 }
 .potEnd { position: absolute; display: grid; place-items: center; }
 .potBurst {
@@ -125,19 +127,27 @@
 .sealed { position: absolute; }
 .sealedArt { position: absolute; left: -12px; top: -12px; pointer-events: none; }
 
-/* ── Joueur chargé (adversaire) ── */
-.avatarTag {
+/* ── Joueur chargé (adversaire) — rangée horizontale compacte de micro-badges ── */
+.avatarTagRow {
   position: absolute;
   transform: translate(-50%, 4px);
-  padding: 3px 8px;
-  border: 1.5px solid var(--charge-color);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  max-width: 152px;
+  flex-wrap: nowrap;
+}
+
+.avatarTag {
+  padding: 2px 6px;
+  border: 1px solid var(--charge-color);
   border-radius: 999px;
   background: rgba(6, 16, 14, .92);
   color: #eafffb;
-  font: 900 11px/1 var(--font-display, sans-serif);
+  font: 900 10px/1.15 var(--font-display, sans-serif);
   white-space: nowrap;
-  box-shadow: 0 0 12px color-mix(in srgb, var(--charge-color) 60%, transparent);
-  animation: crackle 1.6s ease-in-out infinite;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .5), 0 0 8px color-mix(in srgb, var(--charge-color) 45%, transparent);
 }
 
 /* ── Foudre sur la carte posée ── */

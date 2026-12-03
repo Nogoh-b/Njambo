@@ -2528,17 +2528,17 @@ html[data-gxe-active] .njb--solid {
   overflow: hidden;
   color: var(--moment-tone);
   font-family: var(--font-display), system-ui, sans-serif;
-  font-size: 5.15rem;
+  font-size: clamp(1.75rem, 6.2vw, 3.1rem);
   font-weight: 950;
   letter-spacing: 0;
-  line-height: 0.86;
+  line-height: 0.94;
   text-transform: uppercase;
   overflow-wrap: anywhere;
   text-shadow:
     0 4px 0 rgba(5, 5, 12, 0.42),
     0 10px 26px rgba(0, 0, 0, 0.38),
     0 0 24px color-mix(in srgb, var(--moment-tone) 40%, transparent);
-  -webkit-text-stroke: 1px rgba(255, 248, 232, 0.46);
+  -webkit-text-stroke: 0.8px rgba(255, 248, 232, 0.44);
   opacity: 0;
   /* Pop du titre piloté par GSAP ; le reflet ::after reste en CSS. */
 }
@@ -2555,17 +2555,17 @@ html[data-gxe-active] .njb--solid {
 
 .nj-moment-copy span {
   max-width: min(86vw, 420px);
-  min-height: 30px;
+  min-height: 28px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  padding: 7px 13px;
+  padding: 6px 12px;
   color: rgba(255, 244, 223, 0.94);
   background: rgba(5, 5, 12, 0.56);
   border: 1px solid color-mix(in srgb, var(--moment-tone) 38%, rgba(255, 248, 232, 0.16));
   box-shadow: 0 10px 22px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 248, 232, 0.12);
-  font-size: 0.86rem;
+  font-size: clamp(0.76rem, 2.6vw, 0.88rem);
   font-weight: 900;
   letter-spacing: 0;
   opacity: 0;
@@ -2573,7 +2573,20 @@ html[data-gxe-active] .njb--solid {
 }
 
 .nj-moment-doubleWin .nj-moment-copy strong {
-  font-size: 6.4rem;
+  font-size: clamp(2.1rem, 7.2vw, 3.7rem);
+}
+
+@keyframes njThinkDot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.28;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
 }
 
 .nj-moment-particles {
@@ -3529,42 +3542,176 @@ html[data-gxe-active] .njb--solid {
   animation: powerActivationCard 2.2s cubic-bezier(.2,.9,.25,1.12) both;
 }
 
+/* ── Bandeau compact d'annonce Pouvoir (non-bloquant, responsive portrait/paysage, tap pour passer) ── */
+.nj-power-banner-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 530;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: calc(56px + env(safe-area-inset-top)) 12px 0;
+}
+
+.nj-power-banner-card {
+  position: relative;
+  pointer-events: auto;
+  cursor: pointer;
+  width: min(92vw, 392px);
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 30px 11px 9px;
+  border-radius: 18px;
+  overflow: hidden;
+  text-align: left;
+  border: 1.5px solid color-mix(in srgb, var(--power-banner-tone, var(--gold)) 64%, rgba(255, 248, 224, 0.28));
+  background:
+    radial-gradient(ellipse 75% 110% at 0% 0%, color-mix(in srgb, var(--power-banner-tone, var(--gold)) 18%, transparent), transparent 68%),
+    linear-gradient(155deg, rgba(14, 28, 23, 0.96), rgba(6, 12, 11, 0.97));
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.56),
+    0 0 22px color-mix(in srgb, var(--power-banner-tone, var(--gold)) 22%, transparent);
+  animation: powerBannerLife var(--power-banner-ms, 2200ms) cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+.nj-power-banner-thumb {
+  flex: 0 0 auto;
+  width: 46px;
+  --nj-power-card-compact-w: 46px;
+  --nj-power-card-compact-font: 7px;
+}
+
+.nj-power-banner-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.nj-power-banner-copy strong {
+  max-width: 100%;
+  color: var(--power-banner-tone, var(--gold));
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-size: clamp(13px, 3.6vw, 16px);
+  font-weight: 950;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+}
+
+.nj-power-banner-copy span {
+  max-width: 100%;
+  color: rgba(255, 248, 234, 0.92);
+  font-size: clamp(11px, 3vw, 12.5px);
+  font-weight: 750;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.nj-power-banner-skip {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 248, 234, 0.65);
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.nj-power-banner-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--power-banner-tone, var(--gold));
+  box-shadow: 0 0 8px var(--power-banner-tone, var(--gold));
+  transform-origin: left center;
+  animation: powerBannerProgress var(--power-banner-ms, 2200ms) linear both;
+}
+
+@keyframes powerBannerLife {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.95); }
+  10% { opacity: 1; transform: translateY(0) scale(1); }
+  88% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-8px) scale(0.98); }
+}
+
+@keyframes powerBannerProgress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .nj-power-banner-overlay {
+    padding-top: calc(46px + env(safe-area-inset-top));
+  }
+  .nj-power-banner-card {
+    padding: 6px 26px 9px 7px;
+    gap: 9px;
+    width: min(86vw, 356px);
+  }
+  .nj-power-banner-thumb {
+    width: 38px;
+    --nj-power-card-compact-w: 38px;
+  }
+}
+
 .nj-power-activation-copy {
   position: absolute;
   z-index: 2;
   top: calc(50% + 82px);
+  max-width: min(92vw, 380px);
   display: grid;
   justify-items: center;
   gap: 6px;
   text-align: center;
-  padding: 12px 18px;
-  border-radius: 22px;
-  background: linear-gradient(180deg, rgba(5, 5, 12, 0.78), rgba(5, 5, 12, 0.6));
-  border: 1px solid rgba(255, 248, 232, 0.12);
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(5, 5, 12, 0.84), rgba(5, 5, 12, 0.7));
+  border: 1px solid rgba(255, 248, 232, 0.14);
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
 }
 
 .nj-power-activation-copy strong {
   color: var(--gold);
   font-family: var(--font-display), system-ui, sans-serif;
-  font-size: 4rem;
+  font-size: clamp(1.1rem, 4.2vw, 1.85rem);
   font-weight: 950;
-  letter-spacing: 0;
-  line-height: 0.9;
-  text-shadow: 0 4px 0 rgba(5, 5, 12, 0.4), 0 0 22px rgba(242, 187, 69, 0.34);
+  letter-spacing: 0.01em;
+  line-height: 1.05;
+  text-shadow: 0 3px 0 rgba(5, 5, 12, 0.4), 0 0 16px rgba(242, 187, 69, 0.34);
 }
 
 .nj-power-activation-copy span {
-  min-height: 28px;
+  min-height: 24px;
   display: inline-flex;
   align-items: center;
-  border-radius: 999px;
-  padding: 6px 12px;
-  color: rgba(255, 244, 223, 0.9);
+  border-radius: 12px;
+  padding: 5px 10px;
+  color: rgba(255, 244, 223, 0.92);
   background: rgba(5, 5, 12, 0.58);
   border: 1px solid rgba(255, 248, 232, 0.18);
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 850;
+  line-height: 1.25;
 }
 
 .nj-result-aura {
@@ -5251,13 +5398,13 @@ html[data-gxe-active] .njb--solid {
   }
 
   .nj-moment-copy strong {
-    font-size: 3.15rem;
-    line-height: 0.9;
-    -webkit-text-stroke-width: 0.7px;
+    font-size: clamp(1.6rem, 7.6vw, 2.35rem);
+    line-height: 0.94;
+    -webkit-text-stroke-width: 0.6px;
   }
 
   .nj-moment-doubleWin .nj-moment-copy strong {
-    font-size: 4.35rem;
+    font-size: clamp(1.85rem, 8.8vw, 2.8rem);
   }
 
   .nj-moment-copy span {
@@ -5283,7 +5430,7 @@ html[data-gxe-active] .njb--solid {
   }
 
   .nj-power-activation-copy strong {
-    font-size: 2.45rem;
+    font-size: 1.35rem;
   }
 }
 
@@ -5306,12 +5453,12 @@ html[data-gxe-active] .njb--solid {
   }
 
   .nj-moment-copy strong {
-    font-size: 3.35rem;
-    line-height: 0.88;
+    font-size: clamp(1.5rem, 5.2vw, 2.25rem);
+    line-height: 0.92;
   }
 
   .nj-moment-doubleWin .nj-moment-copy strong {
-    font-size: 4.45rem;
+    font-size: clamp(1.75rem, 6.2vw, 2.7rem);
   }
 
   .nj-moment-copy span {

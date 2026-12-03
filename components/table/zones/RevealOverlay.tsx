@@ -177,10 +177,12 @@ const STAGGER_MS = 130;
 const FLIP_MS = 320;
 
 /** Révélation sur la table : cartes une par une de la main de la cible vers le centre (face visible pour le lanceur, de
- *  dos pour les autres), tenue `durationMs`, puis retour une par une. Aucun fond, aucun clic capté : on joue en regardant. */
+ *  dos pour les autres), tenue `durationMs` (fermable d'un tap), puis retour une par une. Le fond reste traversable. */
 function TableRevealView({ reveal, onDone }: { reveal: TableReveal; onDone(): void }) {
   const slotRefs = useRef<Array<HTMLDivElement | null>>([]);
   const titleRef = useRef<HTMLDivElement | null>(null);
+  const barRef = useRef<HTMLSpanElement | null>(null);
+  const skipHoldRef = useRef<(() => void) | null>(null);
   const doneRef = useRef(onDone);
   useLayoutEffect(() => { doneRef.current = onDone; });
 
@@ -192,6 +194,7 @@ function TableRevealView({ reveal, onDone }: { reveal: TableReveal; onDone(): vo
       return { x: reveal.from.left + reveal.from.width / 2 - (box.left + box.width / 2), y: reveal.from.top + reveal.from.height / 2 - (box.top + box.height / 2) };
     };
     let cancelled = false;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
     const run = async () => {
       if (titleRef.current) void titleRef.current.animate([{ opacity: 0, translate: "0 6px" }, { opacity: 1, translate: "0 0" }], { duration: 300, fill: "forwards" });
       if (slots.length > 0) {
@@ -214,31 +217,69 @@ function TableRevealView({ reveal, onDone }: { reveal: TableReveal; onDone(): vo
         return face?.animate([{ transform: "rotateY(-90deg)" }, { transform: "rotateY(0deg)" }], { duration: FLIP_MS / 2, delay: delay + FLY_MS + FLIP_MS / 2, fill: "both" }).finished.catch(() => undefined);
       }));
       if (cancelled) return;
-      await new Promise((resolve) => setTimeout(resolve, reveal.durationMs));
+      if (barRef.current) {
+        void barRef.current.animate(
+          [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }],
+          { duration: reveal.durationMs, easing: "linear", fill: "forwards" },
+        );
+      }
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+          if (skipHoldRef.current === finish) skipHoldRef.current = null;
+          resolve();
+        };
+        skipHoldRef.current = finish;
+        holdTimer = setTimeout(finish, reveal.durationMs);
+      });
       if (cancelled) return;
       // Retour : les cartes repartent une par une vers la main de la cible.
-      if (titleRef.current) void titleRef.current.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: "forwards" });
+      if (titleRef.current) void titleRef.current.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: "forwards" });
       await Promise.all(slots.map((slot, index) => {
         const { x, y } = offsetOf(slot);
         return slot.animate([
           { transform: "translate(0, 0) scale(1)", opacity: 1 },
           { transform: `translate(${x}px, ${y}px) scale(.45)`, opacity: 0 },
-        ], { duration: 360, delay: index * 90, easing: "cubic-bezier(.5,0,.8,.5)", fill: "both" }).finished.catch(() => undefined);
+        ], { duration: 300, delay: index * 70, easing: "cubic-bezier(.5,0,.8,.5)", fill: "both" }).finished.catch(() => undefined);
       }));
       if (!cancelled) doneRef.current();
     };
     void run();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (holdTimer) clearTimeout(holdTimer);
+      skipHoldRef.current = null;
+    };
   }, [reveal]);
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 72, display: "grid", placeItems: "center", pointerEvents: "none" }} data-reveal-table>
-      <div style={{ textAlign: "center", transform: "translateY(-6%)" }}>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-label="Fermer la révélation"
+        onClick={() => skipHoldRef.current?.()}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " " || e.key === "Escape") skipHoldRef.current?.(); }}
+        style={{ textAlign: "center", transform: "translateY(-14%)", pointerEvents: "auto", cursor: "pointer" }}
+      >
         <div ref={titleRef} style={{
-          ...displayFont, display: "inline-block", fontWeight: 900, fontSize: 14, color: "#ffd6e4", marginBottom: 10, opacity: 0,
-          padding: "4px 12px", borderRadius: 999, background: "rgba(24,8,18,.88)", border: `1px solid ${T.pink}`, boxShadow: `0 0 12px ${T.pink}55`,
+          ...displayFont, position: "relative", overflow: "hidden", display: "inline-flex", alignItems: "center", gap: 8,
+          fontWeight: 900, fontSize: 13, color: "#ffd6e4", marginBottom: 10, opacity: 0,
+          padding: "5px 12px 7px", borderRadius: 999, background: "rgba(24,8,18,.92)", border: `1px solid ${T.pink}`, boxShadow: `0 0 14px ${T.pink}55`,
         }}>
-          {reveal.caption ?? (reveal.faceUp ? `Main de ${reveal.playerName}` : `L'œil lit la main de ${reveal.playerName}`)}
+          <span>{reveal.caption ?? (reveal.faceUp ? `Main de ${reveal.playerName}` : `L'œil lit la main de ${reveal.playerName}`)}</span>
+          <span aria-hidden="true" style={{ fontSize: 13, opacity: 0.72, lineHeight: 1 }}>×</span>
+          <span
+            ref={barRef}
+            aria-hidden="true"
+            style={{
+              position: "absolute", left: 10, right: 10, bottom: 2, height: 2, borderRadius: 999,
+              background: T.pink, transformOrigin: "left center",
+            }}
+          />
         </div>
         <div style={{ display: "flex", gap: 6, justifyContent: "center", flexWrap: "wrap", maxWidth: 360, padding: "0 12px" }}>
           {reveal.cards.map((card, index) => (

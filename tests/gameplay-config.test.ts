@@ -69,6 +69,27 @@ describe("réglages des tables", () => {
     expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, playerCardScale: 79 })).toBe(false);
     expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, playerCardScale: 131 })).toBe(false);
   });
+  it("délais annonce pouvoir, révélations & attente IA : défauts (2,2 s / 4,0 s / 2,0 s) et bornes admin", () => {
+    expect(normalizeGameplayConfig({})).toMatchObject({ powerAnnouncementMs: 2200, botThinkDelayMs: 2000, revealDurationMs: 4000 });
+    expect(normalizeGameplayConfig({ powerAnnouncementMs: 3200, botThinkDelayMs: 2800, revealDurationMs: 5500 })).toMatchObject({
+      powerAnnouncementMs: 3200,
+      botThinkDelayMs: 2800,
+      revealDurationMs: 5500,
+    });
+    expect(normalizeGameplayConfig({ powerAnnouncementMs: 100, botThinkDelayMs: 99_000, revealDurationMs: 500 })).toMatchObject({
+      powerAnnouncementMs: 2200,
+      botThinkDelayMs: 2000,
+      revealDurationMs: 4000,
+    });
+    expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, powerAnnouncementMs: 800, botThinkDelayMs: 500, revealDurationMs: 1500 })).toBe(true);
+    expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, powerAnnouncementMs: 6000, botThinkDelayMs: 8000, revealDurationMs: 8000 })).toBe(true);
+    expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, powerAnnouncementMs: 799 })).toBe(false);
+    expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, powerAnnouncementMs: 6001 })).toBe(false);
+    expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, botThinkDelayMs: 499 })).toBe(false);
+    expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, botThinkDelayMs: 8001 })).toBe(false);
+    expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, revealDurationMs: 1499 })).toBe(false);
+    expect(validateGameplayConfig({ ...DEFAULT_GAMEPLAY_CONFIG, revealDurationMs: 8001 })).toBe(false);
+  });
   it("rythme d'une partie : celui de ses règles, sinon la valeur de repli ; durée de la donne", () => {
     const fallback = { perCardMs: 110, flightMs: 520 };
     expect(dealTimingOf({ dealPerCardMs: 150, dealFlightMs: 700 }, fallback)).toEqual({ perCardMs: 150, flightMs: 700 });

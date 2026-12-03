@@ -725,6 +725,12 @@ export interface GameConfig {
   opponentCardScale: number;
   /** Taille des cartes du joueur en % de l'échelle de base (admin, Règles des parties). */
   playerCardScale: number;
+  /** Durée d'affichage du bandeau d'annonce d'une carte pouvoir (ms, admin). */
+  powerAnnouncementMs: number;
+  /** Délai minimal de réflexion de l'IA avant toute action (pouvoir ou carte, ms, admin). */
+  botThinkDelayMs: number;
+  /** Durée d'affichage des cartes révélées sur la table (Œil du Sorcier, Oracle… en ms, admin). */
+  revealDurationMs: number;
   matchesByMode: import("../domain/gameplayConfig").GameplayConfig["matchesByMode"];
   ranks: { min: number; max: number };
   suits: Suit[];

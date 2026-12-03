@@ -61,52 +61,108 @@ function useAnimatedNumber(target: number, enabled: boolean): number {
   return displayed;
 }
 
+export interface LastTrickSnapshot {
+  trickNo: number;
+  winnerName: string;
+  plays: Array<{
+    playerName: string;
+    rank: string;
+    suit: string;
+    isRed: boolean;
+    won: boolean;
+  }>;
+}
+
 export const TableTopHud = memo(function TableTopHud({
   trickNo,
   cardsPerPlayer,
   isFinalTrick,
-  displayedPot,
   ledSuit,
   suitIsRed,
-  portrait,
-  motionEnabled,
   hasSeenQuickHelp,
   gameMode,
   connectionStatus,
+  seriesSummary,
+  showFocusToggle = false,
+  focusMuted = false,
+  onToggleFocus,
+  audioEnabled,
+  onToggleAudio,
+  autoSortHand,
+  onToggleAutoSort,
+  confirmTapToPlay,
+  onToggleConfirmTap,
+  lastTrick,
   onOpenQuickHelp,
   onMenuTap,
 }: {
   trickNo: number;
   cardsPerPlayer: number;
   isFinalTrick: boolean;
-  displayedPot: number;
   ledSuit: string | null;
   suitIsRed: boolean;
-  portrait: boolean;
-  motionEnabled: boolean;
   hasSeenQuickHelp: boolean;
   gameMode: "bot" | "online" | "friends" | "event";
   connectionStatus: { label: string; urgent: boolean } | null;
+  seriesSummary?: { label: string; detail: string } | null;
+  showFocusToggle?: boolean;
+  focusMuted?: boolean;
+  onToggleFocus?: () => void;
+  audioEnabled?: boolean;
+  onToggleAudio?: () => void;
+  autoSortHand?: boolean;
+  onToggleAutoSort?: () => void;
+  confirmTapToPlay?: boolean;
+  onToggleConfirmTap?: () => void;
+  lastTrick?: LastTrickSnapshot | null;
   onOpenQuickHelp: () => void;
   onMenuTap: () => void;
 }) {
-  const animatedPot = useAnimatedNumber(displayedPot, motionEnabled);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [peekLastTrick, setPeekLastTrick] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!peekLastTrick) return;
+    const t = setTimeout(() => setPeekLastTrick(false), 3800);
+    return () => clearTimeout(t);
+  }, [peekLastTrick, lastTrick?.trickNo]);
+
+  useEffect(() => {
+    if (!lastTrick) setPeekLastTrick(false);
+  }, [lastTrick]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuOpen]);
 
   return (
     <TableStatusBar>
-      <button
-        data-nj-skin="none"
-        type="button"
-        onClick={onOpenQuickHelp}
-        aria-label="Aide et mémo des règles"
-        className={`${styles.helpBtn}${hasSeenQuickHelp ? "" : ` ${styles.helpBtnNew}`}`}
-      >
-        ?
-      </button>
+      {seriesSummary ? (
+        <span className={styles.seriesMiniPill} title={seriesSummary.detail} aria-label={seriesSummary.detail}>
+          {seriesSummary.label}
+        </span>
+      ) : (
+        <span aria-hidden="true" style={{ pointerEvents: "none" }} />
+      )}
 
       <div
         className={`${styles.royalCapsule}${isFinalTrick ? ` ${styles.royalCapsuleFinal}` : ""}`}
-        aria-label={`Tour ${Math.min(trickNo, cardsPerPlayer)} sur ${cardsPerPlayer}, pot ${NKAP(displayedPot)}, tendance ${ledSuit ?? "libre"}`}
+        aria-label={`Tour ${Math.min(trickNo, cardsPerPlayer)} sur ${cardsPerPlayer}, tendance ${ledSuit ?? "libre"}`}
       >
         {/* Progression visuelle des 5 plis (la 5e = couronne Ngata) */}
         <span
@@ -141,15 +197,10 @@ export const TableTopHud = memo(function TableTopHud({
 
         <span className={styles.capsuleSep} aria-hidden="true" />
 
-        {/* En portrait : évite la redondance avec le médaillon Pot central (affiche Ngata ×2 au 5e tour ou Pot en paysage) */}
-        {portrait && isFinalTrick ? (
+        {/* Zéro doublon de Pot : le Pot reste unique sur le tapis central */}
+        {isFinalTrick ? (
           <span className={styles.capsuleNgataTag} title="Dernier pli décisif — un 3 double les gains">
             NGATA · 3=×2
-          </span>
-        ) : !portrait ? (
-          <span className={styles.capsulePot}>
-            <NjamboIcon name="coin" tone="gold" size={15} />
-            <span>{NKAP(animatedPot)}</span>
           </span>
         ) : (
           <span className={styles.capsuleTrickLabel}>
@@ -168,9 +219,152 @@ export const TableTopHud = memo(function TableTopHud({
         </span>
       </div>
 
-      <TableMenuButton onClick={onMenuTap} label="Retour au menu">
-        <NjamboIcon name="home" tone="light" size={20} />
-      </TableMenuButton>
+      {/* Menu unique ⋯ : regroupe Règles (?), Mode Focus (🔇/🔊) et Quitter (🏠) */}
+      <div ref={menuRef} className={styles.tableMenuWrap}>
+        <TableMenuButton
+          onClick={() => setMenuOpen((v) => !v)}
+          label={menuOpen ? "Fermer le menu de la table" : "Menu de la table"}
+        >
+          <span className={styles.tableMenuDots} aria-hidden="true">⋯</span>
+          {!hasSeenQuickHelp && !menuOpen && <span className={styles.tableMenuDot} aria-hidden="true" />}
+        </TableMenuButton>
+
+        {menuOpen && (
+          <div className={styles.tableMenuPopover} role="menu" aria-label="Options de la table">
+            <button
+              data-nj-skin="none"
+              type="button"
+              role="menuitem"
+              className={styles.tableMenuItem}
+              onClick={() => {
+                setMenuOpen(false);
+                onOpenQuickHelp();
+              }}
+            >
+              <span aria-hidden="true">?</span>
+              <span>Règles & mémo</span>
+            </button>
+
+            {showFocusToggle && onToggleFocus && (
+              <button
+                data-nj-skin="none"
+                type="button"
+                role="menuitem"
+                className={styles.tableMenuItem}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onToggleFocus();
+                }}
+              >
+                <span aria-hidden="true">{focusMuted ? "🔊" : "🔇"}</span>
+                <span>{focusMuted ? "Réactiver le social" : "Mode Focus"}</span>
+              </button>
+            )}
+
+            {onToggleAudio && (
+              <button
+                data-nj-skin="none"
+                type="button"
+                role="menuitem"
+                className={styles.tableMenuItem}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onToggleAudio();
+                }}
+              >
+                <span aria-hidden="true">{audioEnabled ? "🔊" : "🔇"}</span>
+                <span>{audioEnabled ? "Sons : activés" : "Sons : coupés"}</span>
+              </button>
+            )}
+
+            {onToggleAutoSort && (
+              <button
+                data-nj-skin="none"
+                type="button"
+                role="menuitem"
+                className={styles.tableMenuItem}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onToggleAutoSort();
+                }}
+              >
+                <span aria-hidden="true">🃏</span>
+                <span>Tri auto : {autoSortHand ? "ON" : "OFF"}</span>
+              </button>
+            )}
+
+            {onToggleConfirmTap && (
+              <button
+                data-nj-skin="none"
+                type="button"
+                role="menuitem"
+                className={styles.tableMenuItem}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onToggleConfirmTap();
+                }}
+              >
+                <span aria-hidden="true">👆</span>
+                <span>2 taps pour jouer : {confirmTapToPlay ? "ON" : "OFF"}</span>
+              </button>
+            )}
+
+            {lastTrick && lastTrick.plays.length > 0 && (
+              <button
+                data-nj-skin="none"
+                type="button"
+                role="menuitem"
+                className={styles.tableMenuItem}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setPeekLastTrick(true);
+                }}
+              >
+                <span aria-hidden="true">⏮</span>
+                <span>Dernier pli (Pli {lastTrick.trickNo})</span>
+              </button>
+            )}
+
+            <button
+              data-nj-skin="none"
+              type="button"
+              role="menuitem"
+              className={`${styles.tableMenuItem} ${styles.tableMenuItemDanger}`}
+              onClick={() => {
+                setMenuOpen(false);
+                onMenuTap();
+              }}
+            >
+              <NjamboIcon name="home" tone="light" size={14} />
+              <span>Quitter la partie</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {peekLastTrick && lastTrick && (
+        <button
+          data-nj-skin="none"
+          type="button"
+          className={styles.lastTrickStrip}
+          data-last-trick-strip="true"
+          onClick={() => setPeekLastTrick(false)}
+          aria-label="Fermer l'aperçu du dernier pli"
+        >
+          <span className={styles.lastTrickMeta}>Pli {lastTrick.trickNo} · {lastTrick.winnerName}</span>
+          <span className={styles.lastTrickCards}>
+            {lastTrick.plays.map((play, idx) => (
+              <span
+                key={`${play.playerName}-${idx}`}
+                className={`${styles.lastTrickCard}${play.won ? ` ${styles.lastTrickCardWon}` : ""}`}
+              >
+                <b className={play.isRed ? styles.suitRed : styles.suitLight}>{play.rank}{play.suit}</b>
+                <small>{play.playerName.slice(0, 6)}</small>
+              </span>
+            ))}
+          </span>
+        </button>
+      )}
 
       {gameMode !== "bot" && connectionStatus && (
         <TableStatusMessage urgent={connectionStatus.urgent}>
@@ -184,6 +378,39 @@ export const TableTopHud = memo(function TableTopHud({
         </TableStatusMessage>
       )}
     </TableStatusBar>
+  );
+});
+
+const HAND_NOTICE_COLORS: Record<string, string> = {
+  gold: "#ffcf40",
+  teal: "#1de4be",
+  pink: "#ff5b82",
+  cobalt: "#6fa8ff",
+};
+
+/** Effet actif sur ta main (affiché dans le slot bas exclusif à la place de la pilule de tour). */
+export const TableHandNoticePill = memo(function TableHandNoticePill({
+  bottomOffset,
+  motionEnabled,
+  text,
+  tone,
+}: {
+  bottomOffset: number;
+  motionEnabled: boolean;
+  text: string;
+  tone: string;
+}) {
+  const accent = HAND_NOTICE_COLORS[tone] ?? HAND_NOTICE_COLORS.teal;
+  return (
+    <TableTurnStatus bottomOffset={bottomOffset} motionEnabled={motionEnabled}>
+      <div
+        className={styles.handNoticePill}
+        data-hand-notice="true"
+        style={{ "--hand-notice-accent": accent } as CSSProperties}
+      >
+        {text}
+      </div>
+    </TableTurnStatus>
   );
 });
 
@@ -228,13 +455,13 @@ export const TableTurnPill = memo(function TableTurnPill({
         <span className={styles.turnDot} aria-hidden="true" />
         {!ledSuit ? (
           isFinalTrick ? (
-            <span>🔥 Ngata (5e tour) · {hasThreeForDouble ? "Un 3 peut doubler (×2) !" : "Donne la tendance !"}</span>
+            <span>🔥 Ngata · {hasThreeForDouble ? "Un 3 double (×2) !" : "Tendance libre"}</span>
           ) : (
-            <span>À toi · Donne la tendance</span>
+            <span>À toi · Tendance libre</span>
           )
         ) : hasLedSuit ? (
           <span>
-            À toi · Suis <b className={suitClass}>{ledSuit}</b>
+            Suis <b className={suitClass}>{ledSuit}</b>
             {dominantPlay ? (
               canBeatDominant ? (
                 <>
@@ -251,10 +478,10 @@ export const TableTurnPill = memo(function TableTurnPill({
           </span>
         ) : (
           <span>
-            Hors <b className={suitClass}>{ledSuit}</b> · Défausse libre
+            Hors <b className={suitClass}>{ledSuit}</b> · Libre
           </span>
         )}
-        {turnDirection === -1 && <span>· Sens inversé</span>}
+        {turnDirection === -1 && <span>· ⇄</span>}
       </div>
     </TableTurnStatus>
   );

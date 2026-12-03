@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useSfx } from "@gxe/react";
 
 import { usePowerFxOrchestrator } from "@/components/power/PowerFxOrchestrator";
@@ -117,7 +117,14 @@ import {
   TransientAnimationLayer,
   TurnSpotlightHost,
 } from "./table/TableOverlayHosts";
-import { TablePowerDeck, TableProSideRail, TableTopHud, TableTurnPill } from "./table/TableHud";
+import {
+  TableHandNoticePill,
+  TablePowerDeck,
+  TableProSideRail,
+  TableTopHud,
+  TableTurnPill,
+  type LastTrickSnapshot,
+} from "./table/TableHud";
 import { PowerPreviewModal, QuickHelpModal, QuitConfirmModal, TestPowerDrawer } from "./table/TableModals";
 import { SEAT_ANGLE, seatPanFor, useTableLayout } from "./table/useTableLayout";
 import { useDealChoreography } from "./table/useDealChoreography";
@@ -169,7 +176,6 @@ const ACADEMY_CHOICE_MS = 60_000;
 const ROUND_INTRO_MS = GAME_CONFIG.anim.roundIntro;
 const MOMENT_DEFAULT_MS = GAME_CONFIG.anim.moment;
 const TABLE_REACTION_MS = GAME_CONFIG.anim.moment;
-const POWER_OVERLAY_MS = GAME_CONFIG.anim.powerMax;
 
 function isLiteMotion(level: MotionLevel): boolean {
   return level === "lite";
@@ -224,7 +230,7 @@ export function TableScreen({
     return () => markPerformance("table:unmount");
   }, []);
 
-  const { profile, cfg } = useGameStable();
+  const { profile, cfg, musicOn, setMusicOn, sfxOn, setSfxOn } = useGameStable();
   const latestConfigRef = useRef(cfg);
   latestConfigRef.current = cfg;
   const powerLimit = cfg?.maxEquippedPowers ?? MAX_EQUIPPED_POWERS;
@@ -372,6 +378,59 @@ export function TableScreen({
       return true;
     }
   });
+  const [autoSortHand, setAutoSortHand] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    try {
+      return window.localStorage.getItem("njambo:table-auto-sort:v1") !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const [confirmTapToPlay, setConfirmTapToPlay] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem("njambo:table-confirm-tap:v1") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [armedCardIdx, setArmedCardIdx] = useState<number | null>(null);
+  const [lastTrick, setLastTrick] = useState<LastTrickSnapshot | null>(null);
+  const confirmTapRef = useRef(confirmTapToPlay);
+  confirmTapRef.current = confirmTapToPlay;
+  const armedCardIdxRef = useRef(armedCardIdx);
+  armedCardIdxRef.current = armedCardIdx;
+
+  const toggleAutoSortHand = useCallback(() => {
+    setAutoSortHand((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("njambo:table-auto-sort:v1", next ? "1" : "0");
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleConfirmTapToPlay = useCallback(() => {
+    setConfirmTapToPlay((prev) => {
+      const next = !prev;
+      if (!next) setArmedCardIdx(null);
+      try {
+        window.localStorage.setItem("njambo:table-confirm-tap:v1", next ? "1" : "0");
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleTableAudio = useCallback(() => {
+    const next = !(sfxOn || musicOn);
+    setSfxOn(next);
+    setMusicOn(next);
+  }, [musicOn, setMusicOn, setSfxOn, sfxOn]);
   const [previewPowerCard, setPreviewPowerCard] = useState<PowerCardId | null>(null);
   const [reactionsOpen, setReactionsOpen] = useState(false);
   const [testDrawerOpen, setTestDrawerOpen] = useState(false);
@@ -1067,7 +1126,8 @@ export function TableScreen({
     motionEnabled,
     liteMotion,
     balancedMotion,
-    overlayMs: POWER_OVERLAY_MS,
+    overlayMs: cfg.anim.powerMax,
+    revealDurationMs: cfg.revealDurationMs,
     flightMs: A.powerFlight,
     uiIndexFromUid: uiIndexFromPowerUid,
     uiIndexFromSeat,
@@ -1094,8 +1154,18 @@ export function TableScreen({
   const activeTableFx = baseTableFx || orchestrator.fxActive;
 
   useEffect(() => {
-    if (phase === "result" || phase === "dealing") clearAurasRef.current();
+    if (phase === "result" || phase === "dealing") {
+      clearAurasRef.current();
+      setLastTrick(null);
+      setArmedCardIdx(null);
+    }
   }, [phase]);
+
+  useEffect(() => {
+    if (!isYourTurnReady || powerChoiceConfirm || targetingCard || phase !== "turns") {
+      setArmedCardIdx(null);
+    }
+  }, [isYourTurnReady, phase, powerChoiceConfirm, targetingCard]);
 
   /* ----- Nettoyage global au démontage ----- */
   useEffect(() => {
@@ -1256,15 +1326,9 @@ export function TableScreen({
         triggerHaptic(isLastTrick ? "ngata" : "turnStart");
         if (isLastTrick) {
           showTableReaction(
-            "DERNIER TOUR 🔥",
+            "NGATA 🔥",
             "gold",
-            currentLed ? `Suis ${currentLed} — Le gagnant rafle le pot !` : "Pose ta carte maîtresse pour le pot !",
-          );
-        } else {
-          showTableReaction(
-            "À TOI DE JOUER",
-            "teal",
-            currentLed ? `Suis la tendance ${currentLed}` : "Donne la tendance",
+            currentLed ? `Suis ${currentLed} · Pot en jeu !` : "Dernier pli décisif !",
           );
         }
       }
@@ -1357,6 +1421,7 @@ export function TableScreen({
         stake: mise,
         botCount: initialBotCount,
         difficulty: initialDifficulty,
+        getConfig: () => latestConfigRef.current,
         onResult,
         reconnectMatchId,
         onMatchId: onMatchIdChange,
@@ -1609,6 +1674,25 @@ export function TableScreen({
     const unsubTrickEnd = sync.onTrickEnd((winnerIdx) => {
       if (pausedRef.current) return;
       const winnerName = playersRef.current[winnerIdx]?.name ?? "Joueur";
+      const snapState = gameStateRef.current;
+      const snapPlayers = playersRef.current;
+      if (snapState && snapState.trickPlays.length > 0) {
+        setLastTrick({
+          trickNo: snapState.trickNo,
+          winnerName: snapPlayers[winnerIdx]?.isYou ? "Toi" : winnerName,
+          plays: snapState.trickPlays.map((tp) => {
+            const p = snapPlayers[tp.playerIdx];
+            const suit = tp.card.effectiveSuit ?? tp.card.suit;
+            return {
+              playerName: p?.isYou ? "Toi" : p?.name ?? `J${tp.playerIdx + 1}`,
+              rank: String(tp.card.effectiveValue ?? tp.card.rank),
+              suit,
+              isRed: suit === "♥" || suit === "♦",
+              won: tp.playerIdx === winnerIdx,
+            };
+          }),
+        });
+      }
       const landDelay = Math.max(0, animationEndsAtRef.current - Date.now()) + A.landSettle;
 
       const announce = () => {
@@ -1863,9 +1947,15 @@ export function TableScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ----- Jouer une carte (clic / drag / flick / clavier) ----- */
+  /* ----- Jouer une carte (clic / drag / flick / clavier ; option 2-taps mobile) ----- */
   const handleCardClick = useCallback((cardIdx: number, release?: CardReleasePoint) => {
     if (pausedRef.current || !syncRef.current || animatingRef.current || !isYourTurnRef.current) return;
+    if (confirmTapRef.current && !release && armedCardIdxRef.current !== cardIdx) {
+      setArmedCardIdx(cardIdx);
+      triggerHaptic("cardTap");
+      return;
+    }
+    setArmedCardIdx(null);
     if (release) {
       pendingReleaseRef.current = {
         cardIdx,
@@ -2238,6 +2328,45 @@ export function TableScreen({
   const previewUsed = Boolean(previewDef?.disabled) || (!DEV.unlimitedPowers && Boolean(previewPowerCard && usedPowers.has(previewPowerCard)));
   const previewBlockedReason = previewPowerCard && !previewUsed ? powerBlockedReason(previewPowerCard) : null;
   const previewCanActivate = Boolean(previewPowerCard && isYourTurnReady && !previewUsed && !previewBlockedReason && !animatingRef.current);
+  const seriesSummary =
+    gameState.series && gameState.series.total > 1
+      ? {
+          label: `M ${gameState.series.round}/${gameState.series.total}`,
+          detail: `Manche ${gameState.series.round}/${gameState.series.total} · ${players
+            .map((player, index) => `${player.isYou ? "Toi" : player.name} : ${gameState.series!.scores[index] ?? 0}`)
+            .join(" · ")}`,
+        }
+      : null;
+  const majorOverlayActive = orchestrator.overlayActive || Boolean(momentOverlay);
+  const bottomSlotBusy = Boolean(powerChoiceConfirm || targetingCard || orchestrator.fxActive || previewPowerCard);
+
+  /* Repères tactiques visuels dans ta main (cartes gagnantes du pli + 3 qui double au Ngata) */
+  const { winningCardIds, ngataDoubleCardIds } = useMemo(() => {
+    const winning = new Set<string>();
+    const ngata = new Set<string>();
+    if (!isYourTurnReady || !yourHand || !yourLegal) {
+      return { winningCardIds: winning, ngataDoubleCardIds: ngata };
+    }
+    let bestVal = -1;
+    if (ledSuit) {
+      for (const tp of trickPlays) {
+        const s = tp.card.effectiveSuit ?? tp.card.suit;
+        const v = tp.card.effectiveValue ?? tp.card.value;
+        if (s === ledSuit && v > bestVal) bestVal = v;
+      }
+    }
+    for (const idx of yourLegal) {
+      const card = yourHand[idx];
+      if (!card) continue;
+      if (isFinalTrick && cfg.lastCardThreeDoubles && card.value === 3 && (!ledSuit || card.suit === ledSuit)) {
+        ngata.add(card.id);
+      }
+      if (ledSuit && bestVal >= 0 && card.suit === ledSuit && card.value > bestVal) {
+        winning.add(card.id);
+      }
+    }
+    return { winningCardIds: winning, ngataDoubleCardIds: ngata };
+  }, [cfg.lastCardThreeDoubles, isFinalTrick, isYourTurnReady, ledSuit, trickPlays, yourHand, yourLegal]);
 
   return (
     <ZoneRegistryProvider registry={zoneRegistry}>
@@ -2412,6 +2541,10 @@ export function TableScreen({
                 dealOffsetMs={deal.dealShuffleMs}
                 legal={p.isYou ? yourLegal : null}
                 focusedCardIdx={p.isYou ? focusedCardIdx : null}
+                armedCardIdx={p.isYou ? armedCardIdx : null}
+                autoSortHand={p.isYou && autoSortHand}
+                winningCardIds={p.isYou ? winningCardIds : undefined}
+                ngataDoubleCardIds={p.isYou ? ngataDoubleCardIds : undefined}
                 onCardClick={handleCardClick}
                 getDropRect={p.isYou ? getYourDropRect : undefined}
                 getDeckRect={getDeckRect}
@@ -2428,26 +2561,45 @@ export function TableScreen({
           })}
 
           {/* Avatars + minuteurs */}
-          {players.map((p, i) => (
-            <TimerAvatar
-              key={"av" + p.name}
-              store={timerStore}
-              spotlightStore={spotlightStore}
-              player={p}
-              seatIdx={i}
-              isGameEnded={isGameEnded}
-              roundIntro={roundIntro}
-              liteMotion={liteMotion}
-              turnSeconds={turnSeconds}
-              size={p.isYou ? 44 : layout.compactOpponentAvatar ? (portrait ? 34 : 38) : portrait ? 44 : 50}
-              compactHorizontal={p.isYou || layout.compactOpponentAvatar}
-              showCardCount={!p.isYou && layout.alwaysVisibleOppHands}
-              unlimitedTime={(isLocalSync && DEV.unlimitedTime) || gameState.unlimitedTurns === true}
-              opponentPowers={opponentPowersBySeat[i]}
-              style={avatarStylesBySeat[i]!}
-              motionEnabled={motionEnabled}
-            />
-          ))}
+          {players.map((p, i) => {
+            const portraitModern = portrait && layout.variant !== "classic";
+            const useCompactCapsule = p.isYou
+              ? !portraitModern || layout.showThumbConsole
+              : layout.compactOpponentAvatar && !(portraitModern && n >= 4);
+            const avatarSize = p.isYou
+              ? portraitModern && !layout.showThumbConsole
+                ? 38
+                : 44
+              : layout.compactOpponentAvatar
+                ? portrait
+                  ? n >= 4
+                    ? 32
+                    : 34
+                  : 38
+                : portrait
+                  ? 44
+                  : 50;
+            return (
+              <TimerAvatar
+                key={"av" + p.name}
+                store={timerStore}
+                spotlightStore={spotlightStore}
+                player={p}
+                seatIdx={i}
+                isGameEnded={isGameEnded}
+                roundIntro={roundIntro}
+                liteMotion={liteMotion}
+                turnSeconds={turnSeconds}
+                size={avatarSize}
+                compactHorizontal={useCompactCapsule}
+                showCardCount={!p.isYou && layout.alwaysVisibleOppHands}
+                unlimitedTime={(isLocalSync && DEV.unlimitedTime) || gameState.unlimitedTurns === true}
+                opponentPowers={opponentPowersBySeat[i]}
+                style={avatarStylesBySeat[i]!}
+                motionEnabled={motionEnabled}
+              />
+            );
+          })}
         </div>
 
         {/* Top HUD épuré (remplacé par le Rail Pro sur `octo_pro` bureau/paysage large) */}
@@ -2456,14 +2608,22 @@ export function TableScreen({
             trickNo={trickNo}
             cardsPerPlayer={cfg.cardsPerPlayer}
             isFinalTrick={isFinalTrick}
-            displayedPot={displayedPot}
             ledSuit={ledSuit}
             suitIsRed={suitIsRed}
-            portrait={portrait}
-            motionEnabled={motionEnabled}
             hasSeenQuickHelp={hasSeenQuickHelp}
             gameMode={gameMode}
             connectionStatus={connectionStatus}
+            seriesSummary={seriesSummary}
+            showFocusToggle={!isGameEnded && tableExp.focusMode}
+            focusMuted={focusMuted}
+            onToggleFocus={() => setFocusMuted((v) => !v)}
+            audioEnabled={sfxOn || musicOn}
+            onToggleAudio={toggleTableAudio}
+            autoSortHand={autoSortHand}
+            onToggleAutoSort={toggleAutoSortHand}
+            confirmTapToPlay={confirmTapToPlay}
+            onToggleConfirmTap={toggleConfirmTapToPlay}
+            lastTrick={lastTrick}
             onOpenQuickHelp={openQuickHelp}
             onMenuTap={handleMenuTap}
           />
@@ -2504,32 +2664,24 @@ export function TableScreen({
 
         <TableLiveRegionHost overlayStore={overlayStore} />
 
-        {gameState.series && gameState.series.total > 1 && (
-          <div className={styles.seriesScore} role="status" aria-live="polite">
-            <strong>
-              Manche {gameState.series.round} / {gameState.series.total}
-            </strong>
-            <span>
-              {players
-                .map((player, index) => `${player.isYou ? "Toi" : player.name} : ${gameState.series!.scores[index] ?? 0}`)
-                .join(" · ")}
-            </span>
-            {phase === "trickEnd" && gameState.series.lastWinnerName && (
-              <span>{gameState.series.lastWinnerName} remporte la manche</span>
-            )}
-          </div>
-        )}
-
         <TableBanner
           deckStore={deckMotionStore}
           overlayStore={overlayStore}
           isGameEnded={isGameEnded}
+          suppressed={majorOverlayActive}
           portrait={portrait}
           motionEnabled={motionEnabled}
         />
 
-        {/* Ligne tactique 1 ligne */}
-        {isYourTurnReady && (
+        {/* Slot contextuel bas exclusif : jamais empilé avec choix/ciblage/annonce pouvoir */}
+        {!bottomSlotBusy && orchestrator.activeHandNotice ? (
+          <TableHandNoticePill
+            bottomOffset={turnStatusBottom}
+            motionEnabled={motionEnabled}
+            text={orchestrator.activeHandNotice.text}
+            tone={orchestrator.activeHandNotice.tone}
+          />
+        ) : !bottomSlotBusy && isYourTurnReady ? (
           <TableTurnPill
             bottomOffset={turnStatusBottom}
             motionEnabled={motionEnabled}
@@ -2541,7 +2693,7 @@ export function TableScreen({
             liveDominantIdx={liveDominantIdx}
             turnDirection={gameState.turnDirection}
           />
-        )}
+        ) : null}
 
         {!isGameEnded && motionEnabled && momentOverlay && (
           <GameMomentOverlay key={momentOverlay.key} moment={momentOverlay} motionLevel={motionLevel} />
@@ -2549,7 +2701,10 @@ export function TableScreen({
 
         {!isGameEnded && orchestrator.element}
 
-        <TableReactionHost overlayStore={overlayStore} enabled={!isGameEnded && motionEnabled && !liteMotion} />
+        <TableReactionHost
+          overlayStore={overlayStore}
+          enabled={!isGameEnded && motionEnabled && !liteMotion && !majorOverlayActive}
+        />
 
         {powerChoiceConfirm && <PowerChoiceBar state={powerChoiceConfirm} registry={zoneRegistry} />}
 
@@ -2596,7 +2751,7 @@ export function TableScreen({
             parallaxLightRef={parallaxLightRef}
             showMood={tableExp.moodStates}
             mood={tableMood}
-            showChipStack={tableExp.chipStack}
+            showChipStack={tableExp.chipStack && !sabotDocked}
             pot={displayedPot}
             trickNo={trickNo}
             centerTop={tableCenterTop}
@@ -2606,20 +2761,6 @@ export function TableScreen({
             rafaleBottom={layout.rafaleBottomOffset}
             onRafale={social.handleRafale}
           />
-        )}
-
-        {!isGameEnded && tableExp.focusMode && !layout.showProSideRail && (
-          <button
-            data-nj-skin="none"
-            type="button"
-            className={`${chatStyles.focusBtn}${focusMuted ? ` ${chatStyles.focusBtnMuted}` : ""}`}
-            aria-pressed={focusMuted}
-            aria-label={focusMuted ? "Réactiver le chat et les émojis" : "Mode Focus : couper le chat et les émojis"}
-            title={focusMuted ? "Réactiver le chat et les émojis" : "Mode Focus (couper le social)"}
-            onClick={() => setFocusMuted((v) => !v)}
-          >
-            {focusMuted ? "🔇" : "🔊"}
-          </button>
         )}
 
         {!isGameEnded && (tableExp.tableChat || (tableExp.emoteThrow && social.emoteTargets.length > 0)) && (
@@ -2655,7 +2796,11 @@ export function TableScreen({
         )}
 
         {!isGameEnded && !(tableExp.emoteThrow && social.emoteTargets.length > 0) && isOnline && (
-          <div className={styles.reactionDock} aria-label="Réactions">
+          <div
+            className={styles.reactionDock}
+            style={{ "--nj-social-bottom": `${layout.socialBottomOffset}px` } as CSSProperties}
+            aria-label="Réactions"
+          >
             <button
               data-nj-skin="none"
               type="button"

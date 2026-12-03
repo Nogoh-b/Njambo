@@ -149,9 +149,9 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
           if (!handsEmpty) {
             potBeforeRef.current.set(charge.key, potNow);
             potEndRef.current.delete(charge.key);
-            const target = charge.pot.amount ? potNow + charge.pot.amount : potNow * (charge.pot.factor ?? 1);
             const what = charge.pot.amount ? `+${NKAP(charge.pot.amount)}` : `×${charge.pot.factor}`;
-            if (potRect) nextFrames.push({ key: charge.key, ui: charge.ui, x: potRect.left, y: potRect.top, w: potRect.width, h: potRect.height, kind: "pot", text: `${charge.pot.icon ?? "⭐"} ${what} pour ${charge.pot.owner} · ${NKAP(potNow)} → ${NKAP(target)}`, color, crackle: false });
+            const shortOwner = charge.pot.owner.length > 9 ? `${charge.pot.owner.slice(0, 8)}…` : charge.pot.owner;
+            if (potRect) nextFrames.push({ key: charge.key, ui: charge.ui, x: potRect.left, y: potRect.top, w: potRect.width, h: potRect.height, kind: "pot", text: `${charge.pot.icon ?? "⭐"} ${what} · ${shortOwner}`, color, crackle: false });
             continue;
           }
           const before = potBeforeRef.current.get(charge.key) ?? potNow;
@@ -160,7 +160,8 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
           potEndRef.current.set(charge.key, endedAt);
           const won = potNow >= target - 0.5;
           if (!won && performance.now() - endedAt < POT_SETTLE_MS) {
-            if (potRect) nextFrames.push({ key: charge.key, ui: charge.ui, x: potRect.left, y: potRect.top, w: potRect.width, h: potRect.height, kind: "pot", text: `${charge.pot.icon ?? "⭐"} ${charge.pot.amount ? `+${NKAP(charge.pot.amount)}` : `×${charge.pot.factor}`} pour ${charge.pot.owner}`, color, crackle: false });
+            const shortOwner = charge.pot.owner.length > 9 ? `${charge.pot.owner.slice(0, 8)}…` : charge.pot.owner;
+            if (potRect) nextFrames.push({ key: charge.key, ui: charge.ui, x: potRect.left, y: potRect.top, w: potRect.width, h: potRect.height, kind: "pot", text: `${charge.pot.icon ?? "⭐"} ${charge.pot.amount ? `+${NKAP(charge.pot.amount)}` : `×${charge.pot.factor}`} · ${shortOwner}`, color, crackle: false });
             continue;
           }
           done.add(charge.key);
@@ -181,9 +182,7 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
             continue;
           }
           const rect = registry.timer(charge.ui)?.getRect();
-          // Plusieurs protections sur ce joueur (Cauris, Totem, Bouclier) : badges empilés sous son avatar.
-          const below = 22 * charges.filter((other) => other.insured && other.ui === charge.ui && !done.has(other.key)).indexOf(charge);
-          if (rect) nextFrames.push({ key: charge.key, ui: charge.ui, x: rect.left, y: rect.top, w: rect.width, h: rect.height + below, kind: "avatar", text: charge.avatarTag, color, crackle: false });
+          if (rect) nextFrames.push({ key: charge.key, ui: charge.ui, x: rect.left, y: rect.top, w: rect.width, h: rect.height, kind: "avatar", text: charge.avatarTag, color, crackle: false });
           continue;
         }
         const deposit = players[charge.ui]?.deposit ?? [];
@@ -320,6 +319,17 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
 
   if ((charges.length === 0 || frames.length === 0) && strikes.length === 0) return null;
   const live = charges.length > 0;
+  // Regroupe tous les micro-badges d'un même avatar sur UNE rangée horizontale compacte.
+  const avatarRows = new Map<number, { x: number; y: number; items: Frame[] }>();
+  for (const frame of frames) {
+    if (frame.kind !== "avatar" || !frame.text) continue;
+    const entry = avatarRows.get(frame.ui);
+    if (entry) {
+      entry.items.push(frame);
+    } else {
+      avatarRows.set(frame.ui, { x: frame.x + frame.w / 2, y: frame.y + frame.h, items: [frame] });
+    }
+  }
   return (
     <div className={`${styles.root} ${motion ? "" : styles.still}`} aria-hidden="true" data-power-charge>
       {live && spot && <>
@@ -339,14 +349,24 @@ export const PowerChargeLayer = memo(function PowerChargeLayer({ charges, regist
             <i className={styles.spark} style={{ left: "48%", animationDelay: "420ms" }} />
             <i className={styles.spark} style={{ left: "82%", animationDelay: "860ms" }} />
           </>}
-          <span className={styles.handTag}>{frame.text}</span>
         </div>
       ) : frame.kind === "glow" ? (
         <div key={frame.key} className={styles.handGlow} style={{ left: frame.x - 8, top: frame.y - 8, width: frame.w + 16, height: frame.h + 16, "--charge-color": frame.color } as CSSProperties} />
       ) : frame.kind === "pot" ? (
-        <span key={frame.key} className={styles.potTag} style={{ left: `clamp(110px, ${frame.x + frame.w / 2}px, calc(100vw - 110px))`, top: frame.y + frame.h, "--charge-color": frame.color } as CSSProperties}>{frame.text}</span>
-      ) : (
-        <span key={frame.key} className={styles.avatarTag} style={{ left: `clamp(80px, ${frame.x + frame.w / 2}px, calc(100vw - 80px))`, top: frame.y + frame.h, "--charge-color": frame.color } as CSSProperties}>{frame.text}</span>
+        <span key={frame.key} className={styles.potTag} style={{ left: `clamp(90px, ${frame.x + frame.w / 2}px, calc(100vw - 90px))`, top: frame.y + frame.h, "--charge-color": frame.color } as CSSProperties}>{frame.text}</span>
+      ) : null)}
+      {live && [...avatarRows.entries()].map(([ui, row]) => (
+        <div
+          key={`avatar-row-${ui}`}
+          className={styles.avatarTagRow}
+          style={{ left: `clamp(76px, ${row.x}px, calc(100vw - 76px))`, top: row.y }}
+        >
+          {row.items.map((item) => (
+            <span key={item.key} className={styles.avatarTag} style={{ "--charge-color": item.color } as CSSProperties}>
+              {item.text}
+            </span>
+          ))}
+        </div>
       ))}
       {live && badges.map((badge) => (
         <span key={badge.key} className={styles.value} style={{ left: badge.x, top: badge.y, transform: `translate(-50%, -50%) rotate(${badge.rotate}deg)` }}>{badge.text}</span>

@@ -808,9 +808,11 @@ export class LocalGameSync implements GameSyncActions {
 
       const activated = this.activatePower(cardId, botIdx, targetIdx);
       if (!activated) continue;
+      const liveCfg = this.opts.getConfig?.() ?? this.opts.cfg;
+      const minThink = Math.max(0, liveCfg.anim.replayBotThinkMin);
       // Activation secrète : rien n'est montré, simple beat. Animations coupées : idem.
-      if (script.secret || !this.motionEnabled) return this.opts.cfg.anim.powerBeat;
-      return powerAnimationBudgetMs(script, this.opts.cfg.anim.powerMax);
+      if (script.secret || !this.motionEnabled) return Math.max(liveCfg.anim.powerBeat, minThink);
+      return powerAnimationBudgetMs(script, liveCfg.anim.powerMax);
     }
     return 0;
   }
@@ -821,10 +823,15 @@ export class LocalGameSync implements GameSyncActions {
     if (!p || p.isYou || this.phase !== "turns") return;
 
     // Pause après la carte précédente d'une IA (le temps qu'elle atterrisse et
-    // qu'on la lise), puis temps de « réflexion » avant de jouer.
-    const { replayBotThinkMin, replayBotThinkMax } = this.opts.cfg.anim;
+    // qu'on la lise), puis temps de « réflexion » minimal configurable admin (défaut >= 2 s)
+    // avant toute action (carte pouvoir ou carte simple).
+    const liveCfg = this.opts.getConfig?.() ?? this.opts.cfg;
+    const minThink = Math.max(0, liveCfg.anim.replayBotThinkMin);
+    const maxThink = Math.max(minThink, liveCfg.anim.replayBotThinkMax);
     const afterPrevious = Math.max(0, this.botAfterPlayUntil - Date.now());
-    const think = replayBotThinkMin + Math.random() * (replayBotThinkMax - replayBotThinkMin);
+    const rawThink = minThink + Math.random() * (maxThink - minThink);
+    const untimed = DEV.unlimitedTime || liveCfg.unlimitedTurnsBot;
+    const think = untimed ? rawThink : Math.min(rawThink, Math.max(400, (this.seconds - 1) * 1000));
 
     this.botHandle = setTimeout(() => {
       const seatIdx = this.turnIdx;

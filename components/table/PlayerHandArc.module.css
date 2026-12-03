@@ -72,13 +72,26 @@
 
 .root[data-floating-arc="true"] {
   bottom: calc(-1 * var(--nj-arc-base-offset, 0px));
-  transform: translateX(-50%) scale(0.92);
-  opacity: 0.84;
+  transform: translateX(-50%) scale(0.88);
+  opacity: 0.78;
+}
+
+/* Arches adverses discrètes au repos pour laisser respirer la table → pleine lumière à leur tour */
+.root[data-floating-arc="true"][data-variant="opponent"] {
+  transform: translateX(-50%) scale(0.84);
+  opacity: 0.42;
+}
+
+.root[data-floating-arc="true"][data-variant="opponent"][data-state="dealing"] {
+  transform: translateX(-50%) scale(0.9);
+  opacity: 0.65;
 }
 
 .root[data-floating-arc="true"][data-state="active"],
-.root[data-floating-arc="true"][data-state="ngata"] {
-  transform: translateX(-50%) scale(1.08);
+.root[data-floating-arc="true"][data-state="ngata"],
+.root[data-floating-arc="true"][data-variant="opponent"][data-state="active"],
+.root[data-floating-arc="true"][data-variant="opponent"][data-state="ngata"] {
+  transform: translateX(-50%) scale(1.06);
   opacity: 1;
 }
 

@@ -335,8 +335,16 @@ describe("contrat TableLayout", () => {
           if (variant !== "classic") {
             expect(g.alwaysVisibleOppHands).toBe(true);
             expect(g.showOpponentEdgeArcs).toBe(true);
+            expect(g.sabotMode).toBe(true);
             expect(g.oppRestDy).toBe(0);
             expect(g.socialLeftOffsetPx).toBeGreaterThan(0);
+            // En portrait 4 joueurs, les 3 adversaires passent en horizon courbe haut (flancs 100 % dégagés)
+            if (vp.portrait && playerCount === 4) {
+              expect(g.fanAnchor("left", 1).left).toBe("17%");
+              expect(g.fanAnchor("top", 2).left).toBe("50%");
+              expect(g.fanAnchor("right", 3).left).toBe("83%");
+              expect(g.oppArcWidth).toBeLessThanOrEqual(Math.round(vp.w * 0.26));
+            }
             // Chaque adversaire dispose d'une arche ancrée à sa main (position + angle exacts)
             for (let seat = 1; seat < playerCount; seat += 1) {
               const anchor = g.arcAnchor(g.seatEdge(seat), seat);
@@ -346,6 +354,7 @@ describe("contrat TableLayout", () => {
             }
           } else {
             expect(g.alwaysVisibleOppHands).toBe(false);
+            expect(g.sabotMode).toBe(false);
             expect(g.showOpponentEdgeArcs).toBe(true);
             expect(g.arcAnchor("top", 1)).toBeUndefined();
           }

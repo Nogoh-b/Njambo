@@ -257,7 +257,8 @@ export const DepositZone = memo(forwardRef<HTMLDivElement, DepositZoneProps>(fun
 
       {deposit.map((c, i) => {
         const top = i === deposit.length - 1;
-        const buried = !selection && i < deposit.length - 2;
+        // Hors sélection de pouvoir, toutes les cartes des plis passés se tassent discrètement sous la carte du pli en cours.
+        const buried = !selection && !top;
         if (buried) {
           const toss = tossOf(c);
           return (
@@ -271,8 +272,8 @@ export const DepositZone = memo(forwardRef<HTMLDivElement, DepositZoneProps>(fun
                 width: w,
                 height: h,
                 borderRadius: cardRadius,
-                transform: `translate3d(${toss.dx}px, ${toss.dy}px, 0) rotate(${toss.dropRot}deg)`,
-                opacity: hiddenIds.has(c.id) ? 0 : 1,
+                transform: `translate3d(${Math.round(toss.dx * 0.16)}px, ${Math.round(toss.dy * 0.16)}px, 0) rotate(${Math.round(toss.dropRot * 0.35)}deg) scale(0.94)`,
+                opacity: hiddenIds.has(c.id) ? 0 : 0.44,
               }}
             />
           );
