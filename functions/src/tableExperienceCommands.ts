@@ -24,6 +24,8 @@ export async function saveTableExperienceConfigHandler(request: CallableRequest<
       action: "saveTableExperienceConfig",
       masterEnabled: config.masterEnabled,
       activePresetId: config.activePresetId,
+      layoutVariant: config.layout.variant,
+      opponentHandScalePct: config.layout.opponentHandScalePct,
       createdAt: now,
     });
     return { config };

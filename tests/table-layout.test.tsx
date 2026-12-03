@@ -36,6 +36,10 @@ import {
   TableSurface,
   TableTurnStatus,
 } from "../components/ui/TableLayout";
+import { computeTableLayoutGeometry } from "../components/scenes/table/useTableLayout";
+import { TABLE_LAYOUT_VARIANTS } from "../domain/tableExperience";
+import { DEFAULT_GAMEPLAY_CONFIG } from "../domain/gameplayConfig";
+import type { GameConfig } from "../types/game";
 
 describe("contrat TableLayout", () => {
   it("expose une table sémantique et ses zones prioritaires", () => {
@@ -272,5 +276,121 @@ describe("contrat TableLayout", () => {
     );
     expect(zoomMarkup).toContain('data-ngata-zoom="true"');
     expect(zoomMarkup).toContain('data-fast-gpu="true"');
+  });
+
+  it("expose les 6 variantes temps réel dans TableLayout/TableSurface et calcule une géométrie sans rognage adverse", () => {
+    const mockCfg = {
+      ...DEFAULT_GAMEPLAY_CONFIG,
+      ranks: { min: 3, max: 10 },
+      suits: [],
+      cardsPerPlayer: 5,
+      turnSeconds: 15,
+      startingBalance: 5000,
+      stakes: [100],
+      instantWin: { enabled: true, sumBelow: 21, sumExactDoubles: 21, flushWins: true, flushDoubles: false },
+      lastCardThreeDoubles: true,
+      winnerPlaysLastNextRound: true,
+      firstLeaderIndex: 0,
+      anim: {
+        navigation: 220,
+        roundIntro: 750,
+        dealShuffle: 0,
+        dealShufflePackets: 0,
+        dealRotate: 0,
+        dealPerCard: 80,
+        dealFlight: 400,
+        dropFlight: 300,
+        powerFlight: 700,
+        trickPause: 780,
+        moment: 950,
+        powerMax: 2200,
+        landSettle: 60,
+        powerBeat: 420,
+        replayBotThinkMin: 560,
+        replayBotThinkMax: 920,
+        botAfterPlay: 280,
+      },
+      economy: { dailyBonus: 500, bonusCooldownH: 24, brokeFloor: 200 },
+    } as GameConfig;
+
+    for (const variant of TABLE_LAYOUT_VARIANTS) {
+      const markup = renderToStaticMarkup(
+        <TableLayout motionMode="full" layoutVariant={variant}>
+          <TableSurface inset="10%" layoutVariant={variant} />
+        </TableLayout>,
+      );
+      expect(markup).toContain(`data-layout-variant="${variant}"`);
+
+      for (const vp of [
+        { w: 390, h: 844, portrait: true },
+        { w: 844, h: 390, portrait: false },
+        { w: 1280, h: 720, portrait: false },
+      ]) {
+        for (const playerCount of [2, 3, 4]) {
+          const g = computeTableLayoutGeometry(vp, mockCfg, playerCount, { variant, opponentHandScalePct: 75 });
+          expect(g.variant).toBe(variant);
+          expect(g.avatarStylesBySeat).toHaveLength(playerCount);
+          expect(g.youW).toBeGreaterThanOrEqual(44);
+          expect(g.botW).toBeGreaterThanOrEqual(24);
+          if (variant !== "classic") {
+            expect(g.alwaysVisibleOppHands).toBe(true);
+            expect(g.showOpponentEdgeArcs).toBe(true);
+            expect(g.oppRestDy).toBe(0);
+            expect(g.socialLeftOffsetPx).toBeGreaterThan(0);
+            // Chaque adversaire dispose d'une arche ancrée à sa main (position + angle exacts)
+            for (let seat = 1; seat < playerCount; seat += 1) {
+              const anchor = g.arcAnchor(g.seatEdge(seat), seat);
+              expect(anchor).toBeDefined();
+              expect(anchor?.left).toBe(g.fanAnchor(g.seatEdge(seat), seat).left);
+              expect(anchor?.angle).toBe(g.fanAnchor(g.seatEdge(seat), seat).angle);
+            }
+          } else {
+            expect(g.alwaysVisibleOppHands).toBe(false);
+            expect(g.showOpponentEdgeArcs).toBe(true);
+            expect(g.arcAnchor("top", 1)).toBeUndefined();
+          }
+        }
+      }
+    }
+
+    // PlayerHandArc supporte l'ancrage multi-angle libre sans jupe flottante
+    const floatingArcMarkup = renderToStaticMarkup(
+      <PlayerHandArc
+        edge="left"
+        customAnchor={{ left: "22%", top: "120px", angle: 162, baseOffsetPx: 24 }}
+        width={120}
+        height={44}
+        active
+      />,
+    );
+    expect(floatingArcMarkup).toContain('data-custom-anchor="true"');
+    expect(floatingArcMarkup).toContain('data-floating-arc="true"');
+    expect(floatingArcMarkup).toContain("rotate(162deg)");
+    expect(floatingArcMarkup).not.toContain("safeSkirt");
+
+    // Le curseur `opponentHandScalePct` réduit ou agrandit bien les mains adverses sur les nouvelles dispositions
+    const small = computeTableLayoutGeometry({ w: 390, h: 844, portrait: true }, mockCfg, 4, {
+      variant: "perspective_25d",
+      opponentHandScalePct: 55,
+    });
+    const large = computeTableLayoutGeometry({ w: 390, h: 844, portrait: true }, mockCfg, 4, {
+      variant: "perspective_25d",
+      opponentHandScalePct: 100,
+    });
+    expect(large.botW).toBeGreaterThan(small.botW);
+    expect(small.builtIn25D).toBe(true);
+
+    // `octo_pro` active son rail tactique droit sur grand écran et le coupe en portrait
+    const octoDesk = computeTableLayoutGeometry({ w: 1280, h: 720, portrait: false }, mockCfg, 4, {
+      variant: "octo_pro",
+      opponentHandScalePct: 75,
+    });
+    const octoMob = computeTableLayoutGeometry({ w: 390, h: 844, portrait: true }, mockCfg, 4, {
+      variant: "octo_pro",
+      opponentHandScalePct: 75,
+    });
+    expect(octoDesk.showProSideRail).toBe(true);
+    expect(octoDesk.proRailWidthPx).toBeGreaterThan(200);
+    expect(octoMob.showProSideRail).toBe(false);
   });
 });

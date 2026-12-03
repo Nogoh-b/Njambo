@@ -15,7 +15,7 @@ import { Avatar, type OpponentPowerSlot } from "@/components/table/Avatar";
 import { DepositZone } from "@/components/table/DepositZone";
 import { Fan, type CardReleasePoint } from "@/components/table/Fan";
 import { FlyingCard } from "@/components/table/FlyingCard";
-import { PlayerHandArc } from "@/components/table/PlayerHandArc";
+import { PlayerHandArc, type PlayerHandArcAnchor } from "@/components/table/PlayerHandArc";
 import { TableFxCanvas, type TableFxCanvasHandle } from "@/components/table/fx/TableFxCanvas";
 import type { FxImpactEvent, FxTarget } from "@/components/table/fx/fxEngine";
 import {
@@ -80,6 +80,7 @@ interface TimerAvatarProps {
   style: CSSProperties;
   motionEnabled: boolean;
   compactHorizontal?: boolean;
+  showCardCount?: boolean;
   unlimitedTime?: boolean;
   opponentPowers?: OpponentPowerSlot[];
 }
@@ -97,6 +98,7 @@ export const TimerAvatar = memo(function TimerAvatar({
   style,
   motionEnabled,
   compactHorizontal = false,
+  showCardCount = false,
   unlimitedTime = false,
   opponentPowers,
 }: TimerAvatarProps) {
@@ -126,6 +128,7 @@ export const TimerAvatar = memo(function TimerAvatar({
         turnSeconds={turnSeconds}
         size={size}
         compactHorizontal={compactHorizontal}
+        showCardCount={showCardCount}
         unlimitedTime={unlimitedTime}
         opponentPowers={opponentPowers}
       />
@@ -139,6 +142,7 @@ export const SeatHandArcHost = memo(function SeatHandArcHost({
   seatIdx,
   isGameEnded,
   edge,
+  customAnchor,
   width,
   height,
   dealing,
@@ -153,6 +157,7 @@ export const SeatHandArcHost = memo(function SeatHandArcHost({
   seatIdx: number;
   isGameEnded: boolean;
   edge: TableSeatEdge;
+  customAnchor?: PlayerHandArcAnchor;
   width: number;
   height: number;
   dealing: boolean;
@@ -172,6 +177,7 @@ export const SeatHandArcHost = memo(function SeatHandArcHost({
   return (
     <PlayerHandArc
       edge={edge}
+      customAnchor={customAnchor}
       width={width}
       height={height}
       active={active}
@@ -216,6 +222,12 @@ export const SeatFanHost = memo(function SeatFanHost({
   getDeckRect,
   onDragActive,
   finalTrick,
+  alwaysVisibleOpp = false,
+  playerRestScale = 0.74,
+  oppRestScale = 0.72,
+  oppExpandedScale = 1.04,
+  oppRestDy,
+  oppExpandedDy,
 }: {
   spotlightStore: SpotlightStore;
   player: Player;
@@ -245,6 +257,12 @@ export const SeatFanHost = memo(function SeatFanHost({
   getDeckRect?: () => DOMRect | null;
   onDragActive?: (active: boolean) => void;
   finalTrick: boolean;
+  alwaysVisibleOpp?: boolean;
+  playerRestScale?: number;
+  oppRestScale?: number;
+  oppExpandedScale?: number;
+  oppRestDy?: number;
+  oppExpandedDy?: number;
 }) {
   const getSpotlight = useCallback(
     () => !isGameEnded && spotlightStore.isSeatActive(seatIdx),
@@ -260,14 +278,24 @@ export const SeatFanHost = memo(function SeatFanHost({
     ? isSeatExpanded
       ? 0
       : playerHandTuckY
-    : edge === "top"
+    : alwaysVisibleOpp
       ? isSeatExpanded
-        ? -Math.round(fanHb * 0.14)
-        : Math.round(fanHb * 0.52)
-      : isSeatExpanded
-        ? -Math.round(fanHb * 0.3)
-        : Math.round(fanHb * 0.24);
-  const seatScale = player.isYou ? (isSeatExpanded ? 1 : 0.74) : isSeatExpanded ? 1.04 : 0.72;
+        ? (oppExpandedDy ?? -Math.round(fanHb * 0.14))
+        : (oppRestDy ?? 0)
+      : edge === "top"
+        ? isSeatExpanded
+          ? -Math.round(fanHb * 0.14)
+          : Math.round(fanHb * 0.52)
+        : isSeatExpanded
+          ? -Math.round(fanHb * 0.3)
+          : Math.round(fanHb * 0.24);
+  const seatScale = player.isYou
+    ? isSeatExpanded
+      ? 1
+      : playerRestScale
+    : isSeatExpanded
+      ? oppExpandedScale
+      : oppRestScale;
   const handTransform = `translate(-50%,-50%) rotate(${anchor.angle}deg) translateY(${dy}px) scale(${seatScale})`;
   const handTransition = motionEnabled
     ? isSeatExpanded
@@ -662,6 +690,7 @@ export const TableSocialHost = memo(function TableSocialHost({
   allowParry,
   emoteCooldownMs,
   bottomOffset,
+  leftOffsetPx = 0,
   seatPosition,
   onSendChat,
   onLikeBubble,
@@ -689,6 +718,7 @@ export const TableSocialHost = memo(function TableSocialHost({
   allowParry: boolean;
   emoteCooldownMs: number;
   bottomOffset: number;
+  leftOffsetPx?: number;
   seatPosition: (uiIdx: number) => { left: string; top: string };
   onSendChat: (text: string, quick: boolean) => void;
   onLikeBubble: (key: string) => void;
@@ -716,7 +746,7 @@ export const TableSocialHost = memo(function TableSocialHost({
           showTicker={chatShowTicker}
           allowLikes={chatAllowLikes}
           bottomOffset={bottomOffset}
-          leftOffsetPx={showEmoteLauncher ? 46 : 0}
+          leftOffsetPx={leftOffsetPx + (showEmoteLauncher ? 46 : 0)}
           seatPosition={seatPosition}
           onSend={onSendChat}
           onLikeBubble={onLikeBubble}
@@ -735,6 +765,7 @@ export const TableSocialHost = memo(function TableSocialHost({
           parryPrompt={allowParry ? social.parryPrompt : null}
           cooldownMs={emoteCooldownMs}
           bottomOffset={bottomOffset}
+          leftOffsetPx={leftOffsetPx}
           onThrow={onThrowEmote}
           onSelfBubble={onSelfBubble}
           onRiposte={onRiposte}

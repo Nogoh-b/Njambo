@@ -47,6 +47,7 @@ interface EmoteLauncherProps {
   parryPrompt?: ParryPrompt | null;
   cooldownMs: number;
   bottomOffset?: number;
+  leftOffsetPx?: number;
   onThrow: (emoji: string, target: FxTarget, options?: EmoteThrowOptions) => void;
   onSelfBubble: (emoji: string) => void;
   onRiposte?: (prompt: RipostePrompt) => void;
@@ -68,6 +69,7 @@ export const EmoteLauncher = memo(function EmoteLauncher({
   parryPrompt = null,
   cooldownMs,
   bottomOffset,
+  leftOffsetPx = 0,
   onThrow,
   onSelfBubble,
   onRiposte,
@@ -229,7 +231,12 @@ export const EmoteLauncher = memo(function EmoteLauncher({
 
       <div
         className={styles.dock}
-        style={bottomOffset !== undefined ? ({ "--nj-emote-dock-bottom": `${bottomOffset}px` } as CSSProperties) : undefined}
+        style={
+          {
+            ...(bottomOffset !== undefined ? { "--nj-emote-dock-bottom": `${bottomOffset}px` } : {}),
+            ...(leftOffsetPx > 0 ? { "--nj-emote-dock-left-offset": `${leftOffsetPx}px` } : {}),
+          } as CSSProperties
+        }
         aria-label="Lancer d'émojis"
         data-emote-launcher="true"
       >

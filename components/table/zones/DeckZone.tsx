@@ -217,6 +217,10 @@ interface DeckZoneProps {
   launchEdge?: DeckEdge;
   /** Position verticale exacte du centre du plateau (ex. "47%" portrait, "48%" bureau). */
   centerTop?: string;
+  /** Mode sabot latéral (`diamond_sabot`) : range la pioche sur le flanc après la donne. */
+  sabotDocked?: boolean;
+  sabotLeft?: string;
+  sabotTop?: string;
   /** Paysage compact (hauteur ≤ 620 px) : place le médaillon Pot à droite sans décentrer la pioche. */
   compactHeight?: boolean;
   /** Store externe optionnel pour piloter la pioche pendant la donne sans re-rendre TableScreen. */
@@ -242,6 +246,9 @@ export const DeckZone = memo(function DeckZone({
   launchSeq: launchSeqProp = 0,
   launchEdge: launchEdgeProp = "front",
   centerTop,
+  sabotDocked = false,
+  sabotLeft,
+  sabotTop,
   compactHeight = false,
   motionStore,
   motionEnabled,
@@ -324,7 +331,8 @@ export const DeckZone = memo(function DeckZone({
 
   const turnDurMs = Math.max(80, aimTransitionMs || 320);
   const clusterStyle: CSSProperties = {
-    top: resolvedTop,
+    left: sabotDocked && sabotLeft ? sabotLeft : "50%",
+    top: sabotDocked && sabotTop ? sabotTop : resolvedTop,
     zIndex: isShuffling ? 26 : isDealing ? 12 : 5,
     ["--deck-w" as string]: `${visualDeckW}px`,
     ["--deck-h" as string]: `${visualDeckH}px`,
@@ -396,9 +404,9 @@ export const DeckZone = memo(function DeckZone({
 
   return (
     <div
-      className={`${styles.cluster} ${motionEnabled && !liteMotion && (isDealing || isShuffling) ? "nj-pot-cluster nj-pot-cluster-ready" : "nj-pot-cluster"}`}
+      className={`${styles.cluster}${sabotDocked ? ` ${styles.clusterSabot}` : ""} ${motionEnabled && !liteMotion && (isDealing || isShuffling) ? "nj-pot-cluster nj-pot-cluster-ready" : "nj-pot-cluster"}`}
       style={clusterStyle}
-      data-deck-zone="center"
+      data-deck-zone={sabotDocked ? "sabot" : "center"}
       data-deck-stage={stage}
       data-deck-aim={Math.round(((effectiveAngle % 360) + 360) % 360)}
       data-deck-turn-ms={aimTransitionMs}
@@ -446,7 +454,7 @@ export const DeckZone = memo(function DeckZone({
       {/* Médaillon Pot épuré posé sur le feutre (absolu : ne décale jamais la pioche du centre) */}
       <div
         ref={potRef}
-        className={`${styles.potAnchor} ${compactHeight ? styles.potRight : styles.potAbove}${isShuffling ? ` ${styles.potDimmed}` : ""}`}
+        className={`${styles.potAnchor} ${compactHeight || sabotDocked ? styles.potRight : styles.potAbove}${isShuffling ? ` ${styles.potDimmed}` : ""}`}
       >
         <div
           style={{

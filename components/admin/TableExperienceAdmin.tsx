@@ -9,6 +9,8 @@ import {
   TABLE_EXPERIENCE_PRESETS,
   TABLE_FEATURE_IDS,
   TABLE_FEATURE_META,
+  TABLE_LAYOUT_META,
+  TABLE_LAYOUT_VARIANTS,
   applyTableExperiencePreset,
   getTableExperienceValidationError,
   resolveTableFeatures,
@@ -19,6 +21,7 @@ import {
   type TableFeatureGroup,
   type TableFeatureId,
   type TableFeatureRule,
+  type TableLayoutVariant,
 } from "@/domain/tableExperience";
 import { BUILTIN_TABLE_SKINS, type BuiltinTableCosmeticAsset } from "@/config/tableCosmeticAssets";
 import { useAuth } from "@/contexts/AuthContext";
@@ -69,6 +72,112 @@ function parsePhrases(raw: string): string[] {
     .filter((line) => line.length > 0);
 }
 
+/** Mini schéma vectoriel lisible de chaque disposition de table pour le sélecteur admin. */
+function LayoutThumbnail({ variant, active }: { variant: TableLayoutVariant; active: boolean }) {
+  const accent = active ? "#ffe573" : "rgba(255, 214, 96, 0.58)";
+  const felt = active ? "#1a7a5c" : "#125842";
+  const card = "#fff7e2";
+  const opp = "#7c52a8";
+  return (
+    <svg
+      viewBox="0 0 160 96"
+      aria-hidden="true"
+      style={{
+        width: "100%",
+        aspectRatio: "16 / 10",
+        borderRadius: 6,
+        display: "block",
+        marginBottom: 6,
+        background: "radial-gradient(ellipse at 50% 45%, #12362b, #05120e)",
+        border: `1px solid ${active ? "#ffe573" : "rgba(255,214,96,0.24)"}`,
+      }}
+    >
+      {variant === "classic" && (
+        <>
+          <rect x="24" y="14" width="112" height="62" rx="31" fill={felt} stroke={accent} strokeWidth="2.2" />
+          <rect x="74" y="37" width="12" height="16" rx="2" fill={opp} stroke={accent} strokeWidth="0.9" />
+          <rect x="10" y="34" width="12" height="22" rx="2" fill={opp} opacity="0.8" />
+          <rect x="138" y="34" width="12" height="22" rx="2" fill={opp} opacity="0.8" />
+          <rect x="64" y="74" width="32" height="16" rx="3" fill={card} />
+        </>
+      )}
+      {variant === "squircle_rail" && (
+        <>
+          <rect x="12" y="12" width="136" height="58" rx="14" fill={felt} stroke={accent} strokeWidth="2.2" />
+          <rect x="24" y="17" width="24" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="112" y="17" width="24" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="74" y="33" width="12" height="15" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="12" y="75" width="32" height="12" rx="6" fill="#0d221c" stroke={accent} strokeWidth="1" />
+          <rect x="60" y="72" width="40" height="18" rx="3" fill={card} />
+          <rect x="116" y="75" width="32" height="12" rx="4" fill={opp} stroke={accent} strokeWidth="1" />
+        </>
+      )}
+      {variant === "diamond_sabot" && (
+        <>
+          <rect x="14" y="18" width="132" height="54" rx="20" fill={felt} stroke={accent} strokeWidth="2.2" />
+          <circle cx="80" cy="45" r="20" fill="none" stroke={accent} strokeDasharray="3 3" strokeWidth="1.2" />
+          <rect x="22" y="36" width="12" height="18" rx="2.5" fill="#4f2410" stroke={accent} strokeWidth="1" />
+          <rect x="68" y="38" width="10" height="13" rx="2" fill={card} />
+          <rect x="82" y="38" width="10" height="13" rx="2" fill={card} />
+          <rect x="28" y="8" width="24" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="68" y="8" width="24" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="108" y="8" width="24" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="60" y="74" width="40" height="16" rx="3" fill={card} />
+        </>
+      )}
+      {variant === "thumb_console" && (
+        <>
+          <rect x="20" y="6" width="28" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="66" y="6" width="28" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="112" y="6" width="28" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="12" y="21" width="136" height="43" rx="12" fill={felt} stroke={accent} strokeWidth="2" />
+          <rect x="74" y="35" width="12" height="15" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <path d="M 6 68 Q 80 65 154 68 L 154 94 L 6 94 Z" fill="#2c1409" stroke={accent} strokeWidth="1.5" />
+          <rect x="58" y="71" width="44" height="19" rx="3" fill={card} />
+          <rect x="14" y="75" width="26" height="11" rx="5" fill="#0d221c" stroke={accent} strokeWidth="0.9" />
+          <rect x="120" y="75" width="26" height="11" rx="3" fill={opp} stroke={accent} strokeWidth="0.9" />
+        </>
+      )}
+      {variant === "octo_pro" && (
+        <>
+          <polygon
+            points="20,10 100,10 110,20 110,64 100,74 20,74 10,64 10,20"
+            fill={felt}
+            stroke={accent}
+            strokeWidth="2.2"
+          />
+          <rect x="20" y="15" width="20" height="10" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="80" y="15" width="20" height="10" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="54" y="35" width="11" height="14" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="42" y="74" width="36" height="16" rx="3" fill={card} />
+          <rect x="116" y="6" width="38" height="84" rx="6" fill="#0b1b16" stroke={accent} strokeWidth="1.3" />
+          <rect x="121" y="13" width="28" height="14" rx="3" fill="#18382e" />
+          <rect x="121" y="32" width="28" height="10" rx="2" fill={opp} />
+          <rect x="121" y="45" width="28" height="10" rx="2" fill="#144b3d" />
+          <rect x="121" y="64" width="28" height="18" rx="3" fill="#0f251e" />
+        </>
+      )}
+      {variant === "perspective_25d" && (
+        <>
+          <polygon
+            points="28,16 132,16 148,70 12,70"
+            fill={felt}
+            stroke={accent}
+            strokeWidth="2.2"
+          />
+          <rect x="36" y="10" width="22" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="102" y="10" width="22" height="11" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <rect x="74" y="34" width="12" height="15" rx="2" fill={opp} stroke={accent} strokeWidth="0.8" />
+          <path d="M 16 94 A 72 42 0 0 1 144 94" fill="none" stroke={accent} strokeWidth="2.4" />
+          <rect x="56" y="70" width="48" height="20" rx="3" fill={card} />
+          <rect x="14" y="76" width="24" height="11" rx="5" fill="#0d221c" stroke={accent} strokeWidth="0.9" />
+          <rect x="122" y="74" width="24" height="13" rx="3" fill={opp} stroke={accent} strokeWidth="0.9" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function TableExperienceAdmin() {
   const { user } = useAuth();
   const { config, loading, error } = useTableExperience();
@@ -79,6 +188,7 @@ export function TableExperienceAdmin() {
   const [groupFilter, setGroupFilter] = useState<TableFeatureGroup | "all">("all");
   const [busy, setBusy] = useState(false);
   const [skinBusy, setSkinBusy] = useState(false);
+  const [layoutBusy, setLayoutBusy] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
   // Simulateur en direct pour vérifier ce qu'un joueur précis verra
@@ -204,6 +314,33 @@ export function TableExperienceAdmin() {
       setNotice({ kind: "error", text: adminErrorText(cause) });
     } finally {
       setSkinBusy(false);
+    }
+  };
+
+  /** Change la disposition (ou la taille des mains adverses) et diffuse en temps réel à toutes les tables. */
+  const applyLayoutRealtime = async (patch: Partial<TableExperienceConfig["layout"]>) => {
+    const nextLayout = { ...value.layout, ...patch };
+    const nextToSave: TableExperienceConfig = { ...config, layout: nextLayout };
+    setLayoutBusy(true);
+    setNotice(null);
+    try {
+      const call = backendCallable<
+        { idempotencyKey: string; config: TableExperienceConfig },
+        { config?: TableExperienceConfig }
+      >("saveTableExperienceConfig");
+      const res = await call({ idempotencyKey: `table_layout_${generateSecureId(24)}`, config: nextToSave });
+      const saved = res?.data?.config ?? nextToSave;
+      applyTableExperienceSnapshot(saved);
+      setDraft((prev) => (prev ? { ...prev, layout: saved.layout } : null));
+      const meta = TABLE_LAYOUT_META[saved.layout.variant];
+      setNotice({
+        kind: "ok",
+        text: `Disposition « ${meta.name} » appliquée en temps réel (mains adverses : ${saved.layout.opponentHandScalePct} %).`,
+      });
+    } catch (cause) {
+      setNotice({ kind: "error", text: adminErrorText(cause) });
+    } finally {
+      setLayoutBusy(false);
     }
   };
 
@@ -353,7 +490,116 @@ export function TableExperienceAdmin() {
             )}
           </AdminPanel>
 
-          {/* ── 1 bis. Plateau de table par défaut (accès rapide) ── */}
+          {/* ── 1 bis. Disposition de la table en temps réel (Actuelle + 5 itérations) ── */}
+          <AdminPanel
+            title="Disposition de la table (Temps réel)"
+            subtitle="Change l’agencement des joueurs, du tapis et des commandes sans redéploiement — actif immédiatement même si les 10 briques FX ci-dessous sont éteintes."
+            actions={
+              <span className={`${styles.status} ${value.layout.variant === "classic" ? styles.status_draft : styles.status_live}`}>
+                {TABLE_LAYOUT_META[value.layout.variant].tag} · {TABLE_LAYOUT_META[value.layout.variant].surfaceHint}
+              </span>
+            }
+          >
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))", gap: 10 }}>
+              {TABLE_LAYOUT_VARIANTS.map((variant) => {
+                const meta = TABLE_LAYOUT_META[variant];
+                const isActive = value.layout.variant === variant;
+                return (
+                  <button
+                    key={variant}
+                    type="button"
+                    disabled={layoutBusy}
+                    aria-pressed={isActive}
+                    data-testid={`table-layout-${variant}`}
+                    onClick={() => void applyLayoutRealtime({ variant })}
+                    className={styles.stageCard}
+                    style={{
+                      marginTop: 0,
+                      padding: 10,
+                      textAlign: "left",
+                      cursor: layoutBusy ? "wait" : "pointer",
+                      borderColor: isActive ? "var(--gold)" : undefined,
+                      background: isActive ? "#f2bb4518" : undefined,
+                    }}
+                  >
+                    <LayoutThumbnail variant={variant} active={isActive} />
+                    <div className={styles.row} style={{ justifyContent: "space-between", gap: 6, marginBottom: 4 }}>
+                      <strong style={{ fontSize: 12, color: isActive ? "var(--gold)" : "var(--ink)" }}>
+                        {meta.iteration === 0 ? meta.name : `${meta.iteration}. ${meta.name}`}
+                      </strong>
+                    </div>
+                    <p className={styles.hint} style={{ margin: "0 0 6px", color: "var(--muted)", fontSize: 11.5, lineHeight: 1.35 }}>
+                      {meta.summary}
+                    </p>
+                    <small className={styles.hint} style={{ color: isActive ? "var(--gold)" : undefined }}>
+                      {isActive ? "Actif en direct maintenant" : `Cliquer pour basculer (${meta.surfaceHint})`}
+                    </small>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className={styles.row}
+              style={{
+                marginTop: 12,
+                padding: "10px 12px",
+                borderRadius: 10,
+                border: "1px solid rgba(255, 214, 96, 0.24)",
+                background: "rgba(255, 255, 255, 0.03)",
+                justifyContent: "space-between",
+                gap: 12,
+                flexWrap: "wrap",
+              }}
+            >
+              <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 12.5 }}>
+                <span>
+                  <strong>Taille des mains adverses</strong>{" "}
+                  <small className={styles.hint}>(toujours visibles sur les 5 nouvelles dispositions)</small>
+                </span>
+                <input
+                  type="range"
+                  aria-label="Taille des mains adverses (%)"
+                  min={TABLE_EXPERIENCE_LIMITS.opponentHandScalePct.min}
+                  max={TABLE_EXPERIENCE_LIMITS.opponentHandScalePct.max}
+                  step={5}
+                  value={value.layout.opponentHandScalePct}
+                  onChange={(e) => {
+                    const pct = Number(e.target.value);
+                    updateConfig({ ...value, layout: { ...value.layout, opponentHandScalePct: pct } });
+                  }}
+                />
+                <strong style={{ minWidth: 42, fontVariantNumeric: "tabular-nums", color: "var(--gold)" }}>
+                  {value.layout.opponentHandScalePct} %
+                </strong>
+              </label>
+
+              <div className={styles.row} style={{ gap: 6 }}>
+                {[65, 75, 85, 100].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    disabled={layoutBusy}
+                    className={styles.chip}
+                    aria-pressed={value.layout.opponentHandScalePct === pct}
+                    onClick={() => void applyLayoutRealtime({ opponentHandScalePct: pct })}
+                  >
+                    {pct} %
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={layoutBusy || value.layout.opponentHandScalePct === config.layout.opponentHandScalePct}
+                  className={`${styles.btn} ${styles.small} ${styles.primary}`}
+                  onClick={() => void applyLayoutRealtime({ opponentHandScalePct: value.layout.opponentHandScalePct })}
+                >
+                  {layoutBusy ? "Envoi…" : "Appliquer en direct"}
+                </button>
+              </div>
+            </div>
+          </AdminPanel>
+
+          {/* ── 1 ter. Plateau de table par défaut (accès rapide) ── */}
           <AdminPanel
             title="Plateau de table par défaut"
             subtitle="Appliqué immédiatement à la table dès que « Plateaux texturés » est activé (modifie le même réglage que Cosmétiques)."

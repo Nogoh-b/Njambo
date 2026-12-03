@@ -47,7 +47,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useCosmeticIdentityConfig } from "@/hooks/useCosmeticIdentityConfig";
 import { useDefaultCosmetics } from "@/hooks/useDefaultCosmetics";
 import { useMyCosmetics } from "@/hooks/useMyCosmetics";
-import { useResolvedTableFeatures } from "@/hooks/useTableExperience";
+import { useResolvedTableFeatures, useTableExperience } from "@/hooks/useTableExperience";
 import { useViewport } from "@/hooks/useViewport";
 import { coachDirector, type CoachTitle, type PowerStage } from "@/lib/academy/coachDirector";
 import { coachPrefs } from "@/lib/academy/coachPrefs";
@@ -117,7 +117,7 @@ import {
   TransientAnimationLayer,
   TurnSpotlightHost,
 } from "./table/TableOverlayHosts";
-import { TablePowerDeck, TableTopHud, TableTurnPill } from "./table/TableHud";
+import { TablePowerDeck, TableProSideRail, TableTopHud, TableTurnPill } from "./table/TableHud";
 import { PowerPreviewModal, QuickHelpModal, QuitConfirmModal, TestPowerDrawer } from "./table/TableModals";
 import { SEAT_ANGLE, seatPanFor, useTableLayout } from "./table/useTableLayout";
 import { useDealChoreography } from "./table/useDealChoreography";
@@ -283,9 +283,10 @@ export function TableScreen({
   const { players, phase, trickNo, trickPlays, leaderIdx, turnIdx, pot, dominantIdx } = gameState;
   const n = players.length;
 
-  /* ----- Géométrie responsive ----- */
+  /* ----- Géométrie responsive (pilotée en temps réel par l'admin via runtime_config/table_experience) ----- */
   const vp = useViewport();
-  const layout = useTableLayout(vp, cfg, n);
+  const { config: liveTableExpConfig } = useTableExperience();
+  const layout = useTableLayout(vp, cfg, n, liveTableExpConfig.layout);
   const {
     portrait,
     shortLandscape,
@@ -293,7 +294,6 @@ export function TableScreen({
     botW,
     depW,
     deckW,
-    fanHy,
     fanHb,
     cockpitBottom,
     tableInset,
@@ -2126,9 +2126,10 @@ export function TableScreen({
 
   // Parallaxe 2.5D GPU ciblée : écrit --nj-px / --nj-py uniquement sur TableSurface et
   // .parallaxLight (évite le recalcul de style de toute l'arborescence à chaque pointermove).
+  const parallaxActive = tableExp.parallax25D || layout.builtIn25D;
   useEffect(() => {
     const root = tableRootRef.current;
-    if (!root || !tableExp.parallax25D || liteMotion || waitForReveal || paused) return;
+    if (!root || !parallaxActive || liteMotion || waitForReveal || paused) return;
     let rect = root.getBoundingClientRect();
     let pendingX = 0;
     let pendingY = 0;
@@ -2170,7 +2171,7 @@ export function TableScreen({
       lastLight?.style.removeProperty("--nj-px");
       lastLight?.style.removeProperty("--nj-py");
     };
-  }, [tableExp.parallax25D, liteMotion, waitForReveal, paused]);
+  }, [parallaxActive, liteMotion, waitForReveal, paused]);
 
   /* ═══════════════ RENDU TABLE — SALON ROYAL ÉPURÉ ═══════════════ */
   const isFinalTrick = trickNo >= cfg.cardsPerPlayer;
@@ -2184,9 +2185,9 @@ export function TableScreen({
   const hasPowersOnTable = equippedPowers.length > 0 && players.length > 0 && !roundIntro;
   const isTestPowerMode = equippedPowers.length > 3;
   const playerHandArcUrl = myCosmetics.handArc?.imageUrl ?? you?.cosmetics?.handArc?.imageUrl ?? defaultHandArcUrl;
-  const turnStatusBottom = portrait
-    ? cockpitBottom + (hasPowersOnTable && !isTestPowerMode ? 64 : 54)
-    : Math.round(fanHy * (vp.h <= 520 ? 1.24 : 1.44));
+  const turnStatusBottom = layout.turnStatusBottomOffset(hasPowersOnTable, isTestPowerMode);
+  const effectiveParallax25D = (tableExp.parallax25D || layout.builtIn25D) && !liteMotion;
+  const sabotDocked = layout.sabotMode && phase !== "dealing" && phase !== "idle";
 
   const filteredTestPowers = useMemo(() => {
     if (testCategoryFilter === "all") return equippedPowers;
@@ -2250,13 +2251,19 @@ export function TableScreen({
         finalTrick={isFinalTrick}
         fastGpu={tableExp.skinTextures}
         ngataZoom={tableExp.ngataZoom}
+        layoutVariant={layout.variant}
+        proRailWidthPx={layout.showProSideRail ? layout.proRailWidthPx : 0}
       >
         {/* Plateau dédié aux secousses d'impact : HUD, modales et calques fixed restent hors transform */}
-        <div ref={tableStageRef} className={styles.tableStage}>
+        <div
+          ref={tableStageRef}
+          className={styles.tableStage}
+          style={layout.showProSideRail ? { right: layout.proRailWidthPx } : undefined}
+        >
           {/* Projecteur de tour piloté par SpotlightStore (0 re-rendu TableLayout sur tours bots) */}
           <TurnSpotlightHost spotlightStore={spotlightStore} playerCount={n} isGameEnded={isGameEnded} />
 
-          {/* Table Ovale 3D sculptée en acajou, laiton & feutre émeraude (ou plateau WebP) */}
+          {/* Table Ovale 3D sculptée en acajou, laiton & feutre émeraude (ou variante temps réel / WebP) */}
           <TableSurface
             ref={tableSurfaceRef}
             inset={tableInset}
@@ -2265,7 +2272,8 @@ export function TableScreen({
             textured={tableExp.skinTextures || hasPersonalTableSkin}
             portrait={portrait}
             skinImageUrl={myCosmetics.tableSkin?.imageUrl ?? defaultTableSkinUrl}
-            parallax25D={tableExp.parallax25D && !liteMotion}
+            parallax25D={effectiveParallax25D}
+            layoutVariant={layout.variant}
           >
             {tableExp.focusMode && ledSuit && (
               <span
@@ -2278,7 +2286,16 @@ export function TableScreen({
             <TableGoldFlashHost overlayStore={overlayStore} enabled={motionEnabled && !liteMotion} />
           </TableSurface>
 
-          {/* Pioche 3D centrée + médaillon Pot */}
+          {/* Pupitre acajou ergonomique (`thumb_console`) encadrant la main et les commandes bas */}
+          {layout.showThumbConsole && (
+            <div
+              className={styles.thumbConsoleBackdrop}
+              style={{ height: `calc(${layout.consoleHeightPx}px + env(safe-area-inset-bottom))` }}
+              aria-hidden="true"
+            />
+          )}
+
+          {/* Pioche 3D centrée (ou glissée en sabot latéral sur `diamond_sabot`) + médaillon Pot */}
           <DeckZone
             deckW={deckW}
             pot={displayedPot}
@@ -2288,6 +2305,9 @@ export function TableScreen({
             shuffleDurationMs={deal.dealShuffleMs}
             shufflePacketsMs={deal.dealShuffleSplit.packetsMs}
             centerTop={tableCenterTop}
+            sabotDocked={sabotDocked}
+            sabotLeft={layout.sabotPos.left}
+            sabotTop={layout.sabotPos.top}
             compactHeight={shortLandscape}
             motionEnabled={motionEnabled}
             premiumFxAllowed={premiumFxAllowed}
@@ -2312,12 +2332,12 @@ export function TableScreen({
                 active={active}
                 isDominant={isLeaderDeposit}
                 effects={motionEnabled}
-                pos={depositPos(edge)}
+                pos={depositPos(edge, i)}
               />
             );
           })}
 
-          {/* Arches circulaires cosmétiques (chacune abonnée à SpotlightStore pour SON siège) */}
+          {/* Arches circulaires cosmétiques présentes sur TOUS les joueurs et TOUTES les dispositions */}
           {players.length > 0 ? (
             players.map((p, i) => {
               const edge = seatEdge(i);
@@ -2330,6 +2350,7 @@ export function TableScreen({
                   seatIdx={i}
                   isGameEnded={isGameEnded}
                   edge={edge}
+                  customAnchor={layout.arcAnchor(edge, i)}
                   width={isSelf ? handArcWidth : oppArcWidth}
                   height={isSelf ? handArcHeight : oppArcHeight}
                   dealing={phase === "dealing"}
@@ -2345,6 +2366,7 @@ export function TableScreen({
           ) : (
             <PlayerHandArc
               edge="bottom"
+              customAnchor={layout.arcAnchor("bottom", 0)}
               width={handArcWidth}
               height={handArcHeight}
               active={false}
@@ -2371,7 +2393,7 @@ export function TableScreen({
                 player={p}
                 seatIdx={i}
                 edge={edge}
-                anchor={fanAnchor(edge)}
+                anchor={fanAnchor(edge, i)}
                 isGameEnded={isGameEnded}
                 phase={phase}
                 roundIntro={roundIntro}
@@ -2395,6 +2417,12 @@ export function TableScreen({
                 getDeckRect={getDeckRect}
                 onDragActive={p.isYou ? dragStore.set : undefined}
                 finalTrick={isFinalTrick}
+                alwaysVisibleOpp={layout.alwaysVisibleOppHands}
+                playerRestScale={layout.playerRestScale}
+                oppRestScale={layout.oppRestScale}
+                oppExpandedScale={layout.oppExpandedScale}
+                oppRestDy={layout.oppRestDy}
+                oppExpandedDy={layout.oppExpandedDy}
               />
             );
           })}
@@ -2411,8 +2439,9 @@ export function TableScreen({
               roundIntro={roundIntro}
               liteMotion={liteMotion}
               turnSeconds={turnSeconds}
-              size={p.isYou ? 44 : portrait ? 44 : 50}
-              compactHorizontal={p.isYou}
+              size={p.isYou ? 44 : layout.compactOpponentAvatar ? (portrait ? 34 : 38) : portrait ? 44 : 50}
+              compactHorizontal={p.isYou || layout.compactOpponentAvatar}
+              showCardCount={!p.isYou && layout.alwaysVisibleOppHands}
               unlimitedTime={(isLocalSync && DEV.unlimitedTime) || gameState.unlimitedTurns === true}
               opponentPowers={opponentPowersBySeat[i]}
               style={avatarStylesBySeat[i]!}
@@ -2421,22 +2450,57 @@ export function TableScreen({
           ))}
         </div>
 
-        {/* Top HUD épuré */}
-        <TableTopHud
-          trickNo={trickNo}
-          cardsPerPlayer={cfg.cardsPerPlayer}
-          isFinalTrick={isFinalTrick}
-          displayedPot={displayedPot}
-          ledSuit={ledSuit}
-          suitIsRed={suitIsRed}
-          portrait={portrait}
-          motionEnabled={motionEnabled}
-          hasSeenQuickHelp={hasSeenQuickHelp}
-          gameMode={gameMode}
-          connectionStatus={connectionStatus}
-          onOpenQuickHelp={openQuickHelp}
-          onMenuTap={handleMenuTap}
-        />
+        {/* Top HUD épuré (remplacé par le Rail Pro sur `octo_pro` bureau/paysage large) */}
+        {!layout.showProSideRail && (
+          <TableTopHud
+            trickNo={trickNo}
+            cardsPerPlayer={cfg.cardsPerPlayer}
+            isFinalTrick={isFinalTrick}
+            displayedPot={displayedPot}
+            ledSuit={ledSuit}
+            suitIsRed={suitIsRed}
+            portrait={portrait}
+            motionEnabled={motionEnabled}
+            hasSeenQuickHelp={hasSeenQuickHelp}
+            gameMode={gameMode}
+            connectionStatus={connectionStatus}
+            onOpenQuickHelp={openQuickHelp}
+            onMenuTap={handleMenuTap}
+          />
+        )}
+
+        {/* Rail tactique droit permanent (`octo_pro` bureau / paysage large) */}
+        {layout.showProSideRail && (
+          <TableProSideRail
+            widthPx={layout.proRailWidthPx}
+            trickNo={trickNo}
+            cardsPerPlayer={cfg.cardsPerPlayer}
+            isFinalTrick={isFinalTrick}
+            displayedPot={displayedPot}
+            ledSuit={ledSuit}
+            suitIsRed={suitIsRed}
+            motionEnabled={motionEnabled}
+            hasSeenQuickHelp={hasSeenQuickHelp}
+            focusButtonVisible={!isGameEnded && tableExp.focusMode}
+            focusMuted={focusMuted}
+            isTestPowerMode={isTestPowerMode}
+            testDrawerOpen={testDrawerOpen}
+            equippedPowers={equippedPowers}
+            temporaryPowerCount={temporaryPowers?.length ?? 0}
+            usedPowers={usedPowers}
+            targetingCard={targetingCard}
+            previewPowerCard={previewPowerCard}
+            isYourTurnReady={isYourTurnReady}
+            blockedReasonOf={powerBlockedReason}
+            onOpenQuickHelp={openQuickHelp}
+            onToggleFocus={() => setFocusMuted((v) => !v)}
+            onMenuTap={handleMenuTap}
+            onToggleTestDrawer={handleToggleTestDrawer}
+            onPreviewPower={setPreviewPowerCard}
+            onQuickActivatePower={handlePowerTap}
+            onCancelTargeting={handleCancelTargeting}
+          />
+        )}
 
         <TableLiveRegionHost overlayStore={overlayStore} />
 
@@ -2539,12 +2603,12 @@ export function TableScreen({
             showHype={tableExp.hypeMeter}
             overdriveAt={tableExpConfig.hype.overdriveAt}
             canRafale={tableExp.emoteThrow && social.emoteTargets.length > 0}
-            rafaleBottom={portrait ? cockpitBottom + 96 : 74}
+            rafaleBottom={layout.rafaleBottomOffset}
             onRafale={social.handleRafale}
           />
         )}
 
-        {!isGameEnded && tableExp.focusMode && (
+        {!isGameEnded && tableExp.focusMode && !layout.showProSideRail && (
           <button
             data-nj-skin="none"
             type="button"
@@ -2578,7 +2642,8 @@ export function TableScreen({
             allowRiposte={tableExp.riposte}
             allowParry={tableExp.parry}
             emoteCooldownMs={tableExpConfig.emotes.cooldownMs}
-            bottomOffset={portrait ? cockpitBottom + 44 : 18}
+            bottomOffset={layout.socialBottomOffset}
+            leftOffsetPx={layout.socialLeftOffsetPx}
             seatPosition={seatDepositPos}
             onSendChat={social.handleSendTableChat}
             onLikeBubble={social.handleLikeBubble}
@@ -2623,10 +2688,12 @@ export function TableScreen({
           </div>
         )}
 
-        {hasPowersOnTable && (
+        {hasPowersOnTable && !layout.showProSideRail && (
           <TablePowerDeck
             portrait={portrait}
             cockpitBottom={cockpitBottom}
+            bottomOffsetOverride={layout.powerTrayBottom}
+            curved={layout.powerTrayCurved}
             isTestPowerMode={isTestPowerMode}
             testDrawerOpen={testDrawerOpen}
             equippedPowers={equippedPowers}

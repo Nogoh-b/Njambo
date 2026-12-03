@@ -3,8 +3,11 @@ import { normalizeStoredSettings } from "../lib/settingsStorage";
 import { authorizeTarget, parentCheckFor } from "../server/src/realtime/authz";
 import {
   DEFAULT_TABLE_EXPERIENCE_CONFIG,
+  DEFAULT_TABLE_LAYOUT_CONFIG,
   TABLE_EXPERIENCE_PRESETS,
   TABLE_FEATURE_IDS,
+  TABLE_LAYOUT_META,
+  TABLE_LAYOUT_VARIANTS,
   applyTableExperiencePreset,
   getEmotesForPack,
   getTableExperienceValidationError,
@@ -198,5 +201,47 @@ describe("expérience de table (config modulaire)", () => {
     expect(check?.path).toBe("rooms/room_42");
     expect(check?.predicate({ playerUids: ["u1", "u2"] })).toBe(true);
     expect(check?.predicate({ playerUids: ["u2"] })).toBe(false);
+  });
+
+  it("gère les 6 dispositions temps réel de la table (actuelle + 5 itérations) et la taille des mains adverses", () => {
+    expect(TABLE_LAYOUT_VARIANTS).toHaveLength(6);
+    expect(DEFAULT_TABLE_EXPERIENCE_CONFIG.layout).toEqual(DEFAULT_TABLE_LAYOUT_CONFIG);
+    expect(DEFAULT_TABLE_LAYOUT_CONFIG).toEqual({ variant: "classic", opponentHandScalePct: 75 });
+
+    for (const variant of TABLE_LAYOUT_VARIANTS) {
+      expect(TABLE_LAYOUT_META[variant].id).toBe(variant);
+      const next = {
+        ...DEFAULT_TABLE_EXPERIENCE_CONFIG,
+        layout: { variant, opponentHandScalePct: 80 },
+      };
+      expect(validateTableExperienceConfig(next)).toBe(true);
+      expect(normalizeTableExperienceConfig(next).layout).toEqual({ variant, opponentHandScalePct: 80 });
+    }
+
+    // Rétrocompatibilité : un document ancien sans champ `layout` reste valide et normalisé en `classic`
+    const legacy = { ...DEFAULT_TABLE_EXPERIENCE_CONFIG } as Record<string, unknown>;
+    delete legacy.layout;
+    expect(validateTableExperienceConfig(legacy)).toBe(true);
+    expect(normalizeTableExperienceConfig(legacy).layout).toEqual(DEFAULT_TABLE_LAYOUT_CONFIG);
+
+    // Validation stricte des valeurs invalides
+    expect(
+      validateTableExperienceConfig({
+        ...DEFAULT_TABLE_EXPERIENCE_CONFIG,
+        layout: { variant: "inconnue", opponentHandScalePct: 75 },
+      }),
+    ).toBe(false);
+    expect(
+      validateTableExperienceConfig({
+        ...DEFAULT_TABLE_EXPERIENCE_CONFIG,
+        layout: { variant: "perspective_25d", opponentHandScalePct: 30 },
+      }),
+    ).toBe(false);
+    expect(
+      getTableExperienceValidationError({
+        ...DEFAULT_TABLE_EXPERIENCE_CONFIG,
+        layout: { variant: "perspective_25d", opponentHandScalePct: 120 },
+      }),
+    ).toContain("Taille des mains adverses");
   });
 });

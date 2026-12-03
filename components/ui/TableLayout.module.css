@@ -284,6 +284,74 @@
   transform: perspective(1050px) rotateX(8deg) rotateY(calc(var(--nj-px, 0) * 4deg)) scale(1.032);
 }
 
+/* ═══ VARIANTES GÉOMÉTRIQUES TEMPS RÉEL (1..5 — `classic` reste 100 % intacte) ═══ */
+.surface[data-layout-variant="squircle_rail"],
+.surfaceTextured[data-layout-variant="squircle_rail"] {
+  border-radius: clamp(34px, 5.2vmin, 54px);
+}
+
+.surface[data-layout-variant="diamond_sabot"],
+.surfaceTextured[data-layout-variant="diamond_sabot"] {
+  border-radius: clamp(42px, 6.2vmin, 66px);
+}
+
+.arenaCenterRing {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(74%, 340px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1.5px dashed rgba(255, 224, 130, 0.34);
+  background: radial-gradient(circle, rgba(255, 207, 64, 0.08) 0%, transparent 72%);
+  pointer-events: none;
+}
+
+.surface[data-layout-variant="thumb_console"],
+.surfaceTextured[data-layout-variant="thumb_console"] {
+  border-radius: clamp(26px, 4.2vmin, 40px);
+}
+
+.surface[data-layout-variant="octo_pro"],
+.surfaceTextured[data-layout-variant="octo_pro"] {
+  border-radius: 18px;
+  clip-path: polygon(
+    28px 0%,
+    calc(100% - 28px) 0%,
+    100% 28px,
+    100% calc(100% - 28px),
+    calc(100% - 28px) 100%,
+    28px 100%,
+    0% calc(100% - 28px),
+    0% 28px
+  );
+}
+
+.surface[data-layout-variant="perspective_25d"],
+.surfaceTextured[data-layout-variant="perspective_25d"] {
+  border-radius: 44px 44px 70px 70px;
+  transform-origin: 50% 74%;
+  transform: perspective(760px) rotateX(8.5deg) rotateY(calc(var(--nj-px, 0) * 3.5deg));
+}
+
+@media (min-width: 740px) {
+  .surface[data-layout-variant="perspective_25d"],
+  .surfaceTextured[data-layout-variant="perspective_25d"] {
+    border-radius: 62px 62px 92px 92px;
+  }
+}
+
+.ngataZoomActive .surface[data-layout-variant="perspective_25d"],
+.ngataZoomActive .surfaceTextured[data-layout-variant="perspective_25d"] {
+  transform: perspective(760px) rotateX(8.5deg) rotateY(calc(var(--nj-px, 0) * 3.5deg)) scale(1.032);
+}
+
+.powerTrayCurved {
+  transform: rotate(-4deg);
+  transform-origin: right bottom;
+}
+
 /* ═══ TOP HUD ULTRA-ÉPURÉ (BOUTON ? · CAPSULE CENTRALE · BOUTON MENU) ═══ */
 .statusBar {
   position: absolute;
@@ -349,11 +417,11 @@
 /* ═══ LIGNE TACTIQUE FINE (1 LIGNE PROPRE AU-DESSUS DU COCKPIT BAS) ═══ */
 .turnStatus {
   position: absolute;
-  left: 50%;
+  left: calc(50% - var(--nj-pro-rail-half, 0px));
   bottom: calc(var(--nj-table-turn-offset, 146px) + env(safe-area-inset-bottom));
   z-index: 48;
   width: max-content;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - 24px - var(--nj-pro-rail-w, 0px));
   transform: translateX(-50%);
   text-align: center;
   pointer-events: none;

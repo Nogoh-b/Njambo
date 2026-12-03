@@ -2,7 +2,7 @@
 
 .dock {
   position: absolute;
-  left: max(10px, env(safe-area-inset-left));
+  left: calc(max(10px, env(safe-area-inset-left)) + var(--nj-emote-dock-left-offset, 0px));
   bottom: calc(var(--nj-emote-dock-bottom, 128px) + env(safe-area-inset-bottom));
   z-index: 54;
   display: flex;

@@ -44,6 +44,15 @@
   transform: rotate(-90deg);
 }
 
+/* Ancrages libres multi-angles (épousent chaque main sur les 5 nouvelles dispositions) */
+.customAnchorOpp {
+  z-index: 13;
+}
+
+.customAnchorSelf {
+  z-index: 22;
+}
+
 .root {
   position: absolute;
   left: 0;
@@ -59,6 +68,18 @@
   transition:
     transform 400ms cubic-bezier(0.25, 0.9, 0.35, 1),
     opacity 300ms ease;
+}
+
+.root[data-floating-arc="true"] {
+  bottom: calc(-1 * var(--nj-arc-base-offset, 0px));
+  transform: translateX(-50%) scale(0.92);
+  opacity: 0.84;
+}
+
+.root[data-floating-arc="true"][data-state="active"],
+.root[data-floating-arc="true"][data-state="ngata"] {
+  transform: translateX(-50%) scale(1.08);
+  opacity: 1;
 }
 
 .root[data-state="dealing"],

@@ -287,6 +287,89 @@ export interface TableHypeConfig {
   decayPerSec: number;
 }
 
+export const TABLE_LAYOUT_VARIANTS = [
+  "classic",
+  "squircle_rail",
+  "diamond_sabot",
+  "thumb_console",
+  "octo_pro",
+  "perspective_25d",
+] as const;
+
+export type TableLayoutVariant = typeof TABLE_LAYOUT_VARIANTS[number];
+
+export interface TableLayoutMeta {
+  id: TableLayoutVariant;
+  iteration: number;
+  name: string;
+  tag: string;
+  summary: string;
+  surfaceHint: string;
+}
+
+export const TABLE_LAYOUT_META: Record<TableLayoutVariant, TableLayoutMeta> = {
+  classic: {
+    id: "classic",
+    iteration: 0,
+    name: "Actuelle (Salon Royal ovale)",
+    tag: "Référence",
+    summary: "Disposition d’origine conservée à l’identique : table ovale 999 px et ancrages historiques.",
+    surfaceHint: "Référence",
+  },
+  squircle_rail: {
+    id: "squircle_rail",
+    iteration: 1,
+    name: "Plateau Squircle & Rail Bas Unifié",
+    tag: "Itération 1",
+    summary: "Table plein-cadre à coins doux (+24 % feutre), diagonales 10h/2h à 3J, mains adverses entières et cockpit bas sur 1 ligne.",
+    surfaceHint: "84 % utile",
+  },
+  diamond_sabot: {
+    id: "diamond_sabot",
+    iteration: 2,
+    name: "Arène Losange & Sabot Déporté",
+    tag: "Itération 2",
+    summary: "La pioche glisse en sabot latéral après la donne pour agrandir les 4 dépôts au centre ; mains adverses posées sur le rebord.",
+    surfaceHint: "89 % utile",
+  },
+  thumb_console: {
+    id: "thumb_console",
+    iteration: 3,
+    name: "Pupitre Pouce-Bas & 3 Zones",
+    tag: "Itération 3",
+    summary: "Architecture 3 bandes sans superposition : tribune adverse avec éventails visibles, tapis pur, pupitre acajou ergonomique.",
+    surfaceHint: "91 % utile",
+  },
+  octo_pro: {
+    id: "octo_pro",
+    iteration: 4,
+    name: "Octogone & Rail Pro Adaptatif",
+    tag: "Itération 4",
+    summary: "Plateau octogonal à pans coupés en portrait et split 74/26 sur grand écran avec panneau tactile Pouvoirs & Chat direct.",
+    surfaceHint: "94 % utile",
+  },
+  perspective_25d: {
+    id: "perspective_25d",
+    iteration: 5,
+    name: "Perspective 2.5D & Orbite Arche",
+    tag: "Itération 5 · 2.5D",
+    summary: "Table 2.5D fuyante, capsules adverses avec mains réduites toujours visibles et contrôles en orbite sur l’Arche Soleil.",
+    surfaceHint: "92 % utile",
+  },
+};
+
+export interface TableLayoutConfig {
+  /** Disposition active de la table (changée en temps réel depuis l'admin). */
+  variant: TableLayoutVariant;
+  /** Taille des mains adverses (55 à 100 %) sur les 5 nouvelles dispositions. */
+  opponentHandScalePct: number;
+}
+
+export const DEFAULT_TABLE_LAYOUT_CONFIG: TableLayoutConfig = {
+  variant: "classic",
+  opponentHandScalePct: 75,
+};
+
 export const TABLE_EXPERIENCE_PRESET_IDS = [
   "iter_1",
   "iter_2",
@@ -308,6 +391,8 @@ export interface TableExperienceConfig {
   masterEnabled: boolean;
   /** Préréglage actif (indicatif pour l’admin). */
   activePresetId: TableExperienceSelection;
+  /** Disposition géométrique temps réel de la table (indépendante des 10 briques FX). */
+  layout: TableLayoutConfig;
   /** Liste d’UIDs testeurs qui voient les fonctions cochées même à rolloutPct = 0 %. */
   testerUids: string[];
   features: Record<TableFeatureId, TableFeatureRule>;
@@ -328,6 +413,7 @@ export interface TableExperiencePreset {
 export const TABLE_EXPERIENCE_LIMITS = {
   maxTesterUids: 40,
   uidMaxLen: 128,
+  opponentHandScalePct: { min: 55, max: 100 },
   chatMaxLength: { min: 20, max: 120 },
   chatCooldownMs: { min: 500, max: 10_000 },
   quickPhrasesMax: 12,
@@ -395,6 +481,7 @@ function buildDefaultFeatureRules(): Record<TableFeatureId, TableFeatureRule> {
 export const DEFAULT_TABLE_EXPERIENCE_CONFIG: TableExperienceConfig = {
   masterEnabled: false,
   activePresetId: "none",
+  layout: { ...DEFAULT_TABLE_LAYOUT_CONFIG },
   testerUids: [],
   features: buildDefaultFeatureRules(),
   chat: {
@@ -551,6 +638,9 @@ const isMotion = (value: unknown): value is TableExperienceMotion =>
 const isSelection = (value: unknown): value is TableExperienceSelection =>
   value === "none" || value === "custom" || (typeof value === "string" && (TABLE_EXPERIENCE_PRESET_IDS as readonly string[]).includes(value));
 
+const isLayoutVariant = (value: unknown): value is TableLayoutVariant =>
+  typeof value === "string" && (TABLE_LAYOUT_VARIANTS as readonly string[]).includes(value);
+
 function dedupeModes(raw: unknown, fallback: readonly TableExperienceMode[]): TableExperienceMode[] {
   if (!Array.isArray(raw)) return [...fallback];
   const seen = new Set<TableExperienceMode>();
@@ -604,6 +694,7 @@ export function normalizeTableExperienceConfig(raw: unknown): TableExperienceCon
     };
   }
 
+  const rawLayout = asRecord(source.layout);
   const rawChat = asRecord(source.chat);
   const rawEmotes = asRecord(source.emotes);
   const rawHype = asRecord(source.hype);
@@ -615,6 +706,16 @@ export function normalizeTableExperienceConfig(raw: unknown): TableExperienceCon
   return {
     masterEnabled: source.masterEnabled === true,
     activePresetId: isSelection(source.activePresetId) ? source.activePresetId : "none",
+    layout: {
+      variant: isLayoutVariant(rawLayout.variant) ? rawLayout.variant : DEFAULT_TABLE_LAYOUT_CONFIG.variant,
+      opponentHandScalePct: isIntIn(
+        rawLayout.opponentHandScalePct,
+        TABLE_EXPERIENCE_LIMITS.opponentHandScalePct.min,
+        TABLE_EXPERIENCE_LIMITS.opponentHandScalePct.max,
+      )
+        ? rawLayout.opponentHandScalePct
+        : DEFAULT_TABLE_LAYOUT_CONFIG.opponentHandScalePct,
+    },
     testerUids: normalizeTesterUids(source.testerUids),
     features,
     chat: {
@@ -653,6 +754,26 @@ export function getTableExperienceValidationError(raw: unknown): string | null {
   const source = raw as Record<string, unknown>;
   if (typeof source.masterEnabled !== "boolean") return "L’interrupteur général doit être vrai ou faux.";
   if (source.activePresetId !== undefined && !isSelection(source.activePresetId)) return "Préréglage inconnu.";
+
+  if (source.layout !== undefined) {
+    if (!source.layout || typeof source.layout !== "object" || Array.isArray(source.layout)) {
+      return "Section disposition de table invalide.";
+    }
+    const layout = source.layout as Record<string, unknown>;
+    if (!isLayoutVariant(layout.variant)) {
+      return "Variante de disposition de table inconnue.";
+    }
+    if (
+      layout.opponentHandScalePct !== undefined &&
+      !isIntIn(
+        layout.opponentHandScalePct,
+        TABLE_EXPERIENCE_LIMITS.opponentHandScalePct.min,
+        TABLE_EXPERIENCE_LIMITS.opponentHandScalePct.max,
+      )
+    ) {
+      return `Taille des mains adverses : entier entre ${TABLE_EXPERIENCE_LIMITS.opponentHandScalePct.min} et ${TABLE_EXPERIENCE_LIMITS.opponentHandScalePct.max} %.`;
+    }
+  }
 
   if (source.testerUids !== undefined) {
     if (!Array.isArray(source.testerUids) || source.testerUids.length > TABLE_EXPERIENCE_LIMITS.maxTesterUids) {

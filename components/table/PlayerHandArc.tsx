@@ -16,9 +16,19 @@ export const PLAYER_HAND_ARC_ASPECT = 520 / 190;
 export type PlayerHandArcEdge = "bottom" | "top" | "left" | "right";
 export type PlayerHandArcState = "idle" | "dealing" | "active" | "ngata";
 
+export interface PlayerHandArcAnchor {
+  left: string;
+  top: string;
+  angle: number;
+  /** Décalage (px) vers l'arrière de la main dans le repère pivoté pour épouser le dos de l'éventail. */
+  baseOffsetPx?: number;
+}
+
 interface PlayerHandArcProps {
   /** Bord de la table sur lequel l'arche s'appuie (défaut : bottom). */
   edge?: PlayerHandArcEdge;
+  /** Ancrage libre (position + angle exacts de la main) pour les dispositions multi-angles. */
+  customAnchor?: PlayerHandArcAnchor;
   /** Largeur de base (px), verrouillée au ratio circulaire parfait. */
   width: number;
   /** Hauteur de base (px) depuis le bord de l'écran. */
@@ -45,6 +55,7 @@ const PERFECT_CIRCLE_ARC_PATH = "M 21.1 190 A 256 256 0 0 1 498.9 190";
 
 export const PlayerHandArc = memo(function PlayerHandArc({
   edge = "bottom",
+  customAnchor,
   width,
   height,
   active,
@@ -81,8 +92,10 @@ export const PlayerHandArc = memo(function PlayerHandArc({
   const rimColor = isNgata ? "#ff688c" : "#ffe573";
   const sweepColor = isNgata ? "#ffd4df" : "#fffbe0";
 
-  const edgePad =
-    edge === "bottom"
+  const isFloating = Boolean(customAnchor);
+  const edgePad = isFloating
+    ? "0px"
+    : edge === "bottom"
       ? "env(safe-area-inset-bottom, 0px)"
       : edge === "top"
         ? `calc(${Math.round(topPadPx)}px + env(safe-area-inset-top, 0px))`
@@ -91,19 +104,35 @@ export const PlayerHandArc = memo(function PlayerHandArc({
           : "env(safe-area-inset-right, 0px)";
 
   const anchorStyle = (
-    edge === "left" || edge === "right" ? { "--nj-side-y": sideTop } : undefined
+    customAnchor
+      ? {
+          left: customAnchor.left,
+          top: customAnchor.top,
+          transform: `rotate(${customAnchor.angle}deg)`,
+        }
+      : edge === "left" || edge === "right"
+        ? { "--nj-side-y": sideTop }
+        : undefined
   ) as CSSProperties | undefined;
 
   const rootStyle = {
     "--nj-arc-w": `${Math.round(width)}px`,
     "--nj-arc-h": `${Math.round(height)}px`,
     "--nj-edge-pad": edgePad,
+    ...(customAnchor?.baseOffsetPx !== undefined
+      ? { "--nj-arc-base-offset": `${Math.round(customAnchor.baseOffsetPx)}px` }
+      : {}),
   } as CSSProperties;
+
+  const anchorClass = customAnchor
+    ? `${styles.anchor} ${isOpponent ? styles.customAnchorOpp : styles.customAnchorSelf}`
+    : `${styles.anchor} ${styles[`edge_${edge}`]}`;
 
   return (
     <div
-      className={`${styles.anchor} ${styles[`edge_${edge}`]}`}
+      className={anchorClass}
       style={anchorStyle}
+      data-custom-anchor={isFloating ? "true" : undefined}
       aria-hidden="true"
     >
       <div
@@ -112,6 +141,7 @@ export const PlayerHandArc = memo(function PlayerHandArc({
         data-player-hand-arc="perfect-circle"
         data-arc-edge={edge}
         data-variant={isOpponent ? "opponent" : "self"}
+        data-floating-arc={isFloating ? "true" : undefined}
         data-asset-url={src}
         data-state={state}
         data-animated={animateLive ? "true" : "false"}
@@ -208,7 +238,7 @@ export const PlayerHandArc = memo(function PlayerHandArc({
           </svg>
         </div>
 
-        <span className={styles.safeSkirt} />
+        {!isFloating && <span className={styles.safeSkirt} />}
       </div>
     </div>
   );

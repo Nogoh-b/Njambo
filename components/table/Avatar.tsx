@@ -24,8 +24,10 @@ interface AvatarProps {
   size?: number;
   /** Siège (pour l'enregistrement du handle timer). */
   seatIdx?: number;
-  /** Capsule horizontale compacte (idéale pour ton propre siège en portrait). */
+  /** Capsule horizontale compacte (idéale pour ton propre siège en portrait ou les dispositions compactes). */
   compactHorizontal?: boolean;
+  /** Affiche une pastille discrète du nombre de cartes restantes sur l'avatar adverse. */
+  showCardCount?: boolean;
   /** Mode dev temps illimité (affiche ∞ sur le badge timer). */
   unlimitedTime?: boolean;
   /** Mini-cartes pouvoir discrètes des adversaires (dos Ndop ou révélée si jouée). */
@@ -49,10 +51,11 @@ export const Avatar = memo(function Avatar({
   size = 54,
   seatIdx,
   compactHorizontal = false,
+  showCardCount = false,
   unlimitedTime = false,
   opponentPowers,
 }: AvatarProps) {
-  const S = compactHorizontal ? 44 : size;
+  const S = compactHorizontal ? Math.min(size, 44) : size;
   const R = S / 2 - 4;
   const C = 2 * Math.PI * R;
   const frac = active
@@ -197,6 +200,32 @@ export const Avatar = memo(function Avatar({
         </span>
       )}
 
+      {showCardCount && !p.isYou && p.hand.length > 0 && (
+        <span
+          aria-label={`${p.hand.length} carte(s) en main`}
+          style={{
+            position: "absolute",
+            right: -3,
+            bottom: -3,
+            minWidth: 16,
+            height: 16,
+            padding: "0 3px",
+            borderRadius: 999,
+            background: "#081c17",
+            border: "1px solid #1de4be",
+            color: "#78ffdf",
+            fontSize: 9,
+            fontWeight: 950,
+            display: "grid",
+            placeItems: "center",
+            boxShadow: "0 2px 6px rgba(0, 0, 0, 0.55)",
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {p.hand.length}
+        </span>
+      )}
+
       {active && !compactHorizontal && (
         <div
           title={unlimitedTime ? "Temps illimité" : `Temps restant : ${seconds}s`}
@@ -279,21 +308,53 @@ export const Avatar = memo(function Avatar({
               </span>
             )}
           </div>
-          <div
-            style={{
-              fontSize: 10,
-              color: "#ffe27a",
-              fontWeight: 850,
-              fontVariantNumeric: "tabular-nums",
-              animation:
-                flash === "gain"
-                  ? "balanceFlashGain 0.6s ease both"
-                  : flash === "loss"
-                    ? "balanceFlashLoss 0.6s ease both"
-                    : "none",
-            }}
-          >
-            {NKAP(p.balance)}
+          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <div
+              style={{
+                fontSize: 10,
+                color: "#ffe27a",
+                fontWeight: 850,
+                fontVariantNumeric: "tabular-nums",
+                animation:
+                  flash === "gain"
+                    ? "balanceFlashGain 0.6s ease both"
+                    : flash === "loss"
+                      ? "balanceFlashLoss 0.6s ease both"
+                      : "none",
+              }}
+            >
+              {NKAP(p.balance)}
+            </div>
+            {opponentPowers && opponentPowers.length > 0 && (
+              <span
+                aria-label={`${p.name} : ${opponentPowers.filter((s) => !s.used).length} pouvoir(s) en réserve`}
+                style={{ display: "inline-flex", alignItems: "center" }}
+              >
+                {opponentPowers.map((slot, idx) => (
+                  <span
+                    key={idx}
+                    style={{
+                      width: 10,
+                      height: 14,
+                      marginLeft: idx === 0 ? 0 : -2,
+                      borderRadius: 2.5,
+                      border: "1px solid rgba(255, 214, 96, 0.58)",
+                      background: slot.used
+                        ? "rgba(18, 71, 60, 0.72)"
+                        : "linear-gradient(165deg, #2b1a42, #100918)",
+                      opacity: slot.used ? 0.55 : 0.96,
+                      display: "grid",
+                      placeItems: "center",
+                      fontSize: 7,
+                      color: "#78ffdf",
+                      fontWeight: 950,
+                    }}
+                  >
+                    {slot.used ? "✓" : ""}
+                  </span>
+                ))}
+              </span>
+            )}
           </div>
           {floatDiff != null && floatDiff !== 0 && (
             <div

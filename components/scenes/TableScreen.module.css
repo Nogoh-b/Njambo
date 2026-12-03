@@ -631,3 +631,223 @@
   pointer-events: none;
 }
 .seriesScore span { display: block; margin-top: 3px; }
+
+/* ═══ PUPITRE ACAJOU POUCE-BAS (Itération 3 : `thumb_console`) ═══ */
+.thumbConsoleBackdrop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 19;
+  pointer-events: none;
+  border-top: 2px solid rgba(255, 214, 96, 0.58);
+  border-radius: 22px 22px 0 0;
+  background:
+    radial-gradient(ellipse 72% 40% at 50% 0%, rgba(255, 207, 64, 0.14), transparent 64%),
+    linear-gradient(180deg, rgba(46, 21, 10, 0.94) 0%, rgba(18, 10, 7, 0.96) 44%, rgba(6, 15, 12, 0.98) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 206, 0.28),
+    0 -12px 30px rgba(0, 0, 0, 0.56);
+}
+
+/* ═══ RAIL PRO DROIT PERMANENT (Itération 4 : `octo_pro` bureau / paysage large) ═══ */
+.proSideRail {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 56;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) 12px;
+  border-left: 1.5px solid rgba(255, 214, 96, 0.42);
+  background:
+    radial-gradient(ellipse 90% 24% at 50% 0%, rgba(255, 207, 64, 0.12), transparent 68%),
+    linear-gradient(180deg, rgba(13, 30, 24, 0.98) 0%, rgba(6, 15, 12, 0.99) 100%);
+  box-shadow: -12px 0 34px rgba(0, 0, 0, 0.54);
+  overflow-y: auto;
+}
+
+.proRailTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.proRailPhase {
+  font-family: var(--font-display), sans-serif;
+  font-size: 11px;
+  font-weight: 950;
+  letter-spacing: 0.05em;
+  color: #78ffdf;
+}
+
+.proRailPhaseNgata {
+  color: #ffe573;
+  text-shadow: 0 0 10px rgba(255, 207, 64, 0.55);
+}
+
+.proRailActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.proRailIconBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 214, 96, 0.38);
+  background: rgba(10, 22, 18, 0.88);
+  color: #fff6dc;
+  font-size: 13px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 110ms ease, border-color 140ms ease;
+}
+
+.proRailIconBtn:hover {
+  border-color: #ffe573;
+}
+
+.proRailStatusCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 214, 96, 0.34);
+  background: rgba(255, 214, 96, 0.07);
+}
+
+.proRailPotCol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.proRailLabel {
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #b8d3c9;
+}
+
+.proRailPotVal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-display), sans-serif;
+  font-size: 16px;
+  font-weight: 950;
+  color: #ffe88a;
+  font-variant-numeric: tabular-nums;
+}
+
+.proRailSuitBox {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 240, 190, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fffaf0;
+  font-size: 22px;
+  font-weight: 950;
+  display: grid;
+  place-items: center;
+}
+
+.proRailPowersSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proRailEmpty {
+  margin: 0;
+  font-size: 11.5px;
+  color: rgba(255, 248, 234, 0.56);
+}
+
+.proRailPowerList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.proRailPowerRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 214, 96, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff8ea;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.proRailPowerRow:hover,
+.proRailPowerRowActive {
+  border-color: #ffe573;
+  background: rgba(255, 207, 64, 0.14);
+  transform: translateY(-1px);
+}
+
+.proRailPowerThumb {
+  flex: 0 0 auto;
+  --nj-power-card-compact-w: 32px;
+  --nj-power-card-compact-font: 6px;
+}
+
+.proRailPowerInfo {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+}
+
+.proRailPowerInfo strong {
+  font-size: 12px;
+  font-weight: 900;
+  color: #fff5cc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proRailPowerInfo small {
+  font-size: 10px;
+  color: #b8d3c9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proRailPowerBadge {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 900;
+  background: rgba(255, 255, 255, 0.1);
+  color: #d6e9e1;
+}
+
+.proRailPowerReady {
+  background: rgba(29, 228, 190, 0.2);
+  color: #78ffdf;
+  border: 1px solid rgba(29, 228, 190, 0.45);
+}

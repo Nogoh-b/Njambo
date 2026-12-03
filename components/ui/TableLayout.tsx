@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import type { MotionProfileMode } from "@/lib/motion";
+import type { TableLayoutVariant } from "@/domain/tableExperience";
 import styles from "./TableLayout.module.css";
 
 type TableScreenEffect = "win" | "lose" | null;
@@ -28,6 +29,10 @@ interface TableLayoutProps {
   fastGpu?: boolean;
   /** Micro-zoom caméra 1,032× au 5e pli Ngata (`ngataZoom`). */
   ngataZoom?: boolean;
+  /** Disposition géométrique temps réel pilotée depuis l'admin. */
+  layoutVariant?: TableLayoutVariant;
+  /** Largeur (px) du rail tactique droit actif (`octo_pro` desktop) pour recentrer la consigne de tour. */
+  proRailWidthPx?: number;
   className?: string;
 }
 
@@ -41,6 +46,8 @@ interface TableSurfaceProps extends HTMLAttributes<HTMLDivElement> {
   skinImageUrl?: string | null;
   /** Inclinaison 2.5D GPU douce (`parallax25D`). */
   parallax25D?: boolean;
+  /** Variante géométrique de la table (pilote la forme : ovale, squircle, octogone, 2.5D…). */
+  layoutVariant?: TableLayoutVariant;
 }
 
 interface TableStatusBarProps {
@@ -71,6 +78,7 @@ interface TablePowerTrayProps {
   children: ReactNode;
   ariaLabel?: string;
   bottomOffset?: number;
+  curved?: boolean;
 }
 
 function cx(...classes: Array<string | false | null | undefined>) {
@@ -93,13 +101,23 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
     finalTrick = false,
     fastGpu = false,
     ngataZoom = false,
+    layoutVariant = "classic",
+    proRailWidthPx = 0,
     className,
   },
   ref,
 ) {
+  const rootStyle =
+    proRailWidthPx > 0
+      ? ({
+          "--nj-pro-rail-w": `${proRailWidthPx}px`,
+          "--nj-pro-rail-half": `${Math.round(proRailWidthPx / 2)}px`,
+        } as CSSProperties)
+      : undefined;
   return (
     <main
       ref={ref}
+      style={rootStyle}
       className={cx(
         styles.root,
         activeFx && "nj-table-active-fx",
@@ -118,6 +136,7 @@ export const TableLayout = forwardRef<HTMLDivElement, TableLayoutProps>(function
       data-turn-edge={turnEdge ?? undefined}
       data-fast-gpu={fastGpu ? "true" : undefined}
       data-ngata-zoom={finalTrick && ngataZoom ? "true" : undefined}
+      data-layout-variant={layoutVariant}
     >
       {/* Filigrane discret des 4 enseignes dans les angles de la salle */}
       <div className={styles.roomWatermarks} aria-hidden="true">
@@ -166,6 +185,7 @@ export const TableSurface = memo(forwardRef<HTMLDivElement, TableSurfaceProps>(f
     portrait = false,
     skinImageUrl,
     parallax25D = false,
+    layoutVariant = "classic",
     className,
     style,
     children,
@@ -181,12 +201,13 @@ export const TableSurface = memo(forwardRef<HTMLDivElement, TableSurfaceProps>(f
         {...props}
         ref={ref}
         data-table-skin="textured"
-        data-parallax-25d={parallax25D ? "true" : undefined}
+        data-layout-variant={layoutVariant}
+        data-parallax-25d={parallax25D || layoutVariant === "perspective_25d" ? "true" : undefined}
         className={cx(
           styles.surfaceTextured,
           ceremony && "nj-table-image-ceremony",
           finalTrick && styles.surfaceTexturedFinal,
-          parallax25D && styles.surfaceParallax25D,
+          (parallax25D || layoutVariant === "perspective_25d") && styles.surfaceParallax25D,
           className,
         )}
         style={{ ...style, inset }}
@@ -195,6 +216,7 @@ export const TableSurface = memo(forwardRef<HTMLDivElement, TableSurfaceProps>(f
         {/* eslint-disable-next-line @next/next/no-img-element -- texture WebP sculptée pré-cuite 60 fps */}
         <img src={resolvedSrc} alt="" decoding="async" draggable={false} className={styles.surfaceTextureImg} />
         <span className={styles.surfaceTextureRim} />
+        {layoutVariant === "diamond_sabot" && <span className={styles.arenaCenterRing} />}
         {finalTrick && <span className={styles.surfaceTextureNgata} />}
         {children}
       </div>
@@ -205,12 +227,13 @@ export const TableSurface = memo(forwardRef<HTMLDivElement, TableSurfaceProps>(f
     <div
       {...props}
       ref={ref}
-      data-parallax-25d={parallax25D ? "true" : undefined}
+      data-layout-variant={layoutVariant}
+      data-parallax-25d={parallax25D || layoutVariant === "perspective_25d" ? "true" : undefined}
       className={cx(
         styles.surface,
         ceremony && "nj-table-image-ceremony",
         finalTrick && styles.surfaceFinal,
-        parallax25D && styles.surfaceParallax25D,
+        (parallax25D || layoutVariant === "perspective_25d") && styles.surfaceParallax25D,
         className,
       )}
       style={{ ...style, inset }}
@@ -226,6 +249,7 @@ export const TableSurface = memo(forwardRef<HTMLDivElement, TableSurfaceProps>(f
       {/* Feutre émeraude profond + couture or + reflet doux */}
       <div className={styles.feltBed}>
         <span className={styles.feltStitch} />
+        {layoutVariant === "diamond_sabot" && <span className={styles.arenaCenterRing} />}
         <span className={styles.feltSheen} />
         {children}
       </div>
@@ -295,10 +319,11 @@ export const TablePowerTray = memo(function TablePowerTray({
   children,
   ariaLabel = "Cartes pouvoir",
   bottomOffset,
+  curved = false,
 }: TablePowerTrayProps) {
   return (
     <div
-      className={styles.powerTray}
+      className={cx(styles.powerTray, curved && styles.powerTrayCurved)}
       role="group"
       aria-label={ariaLabel}
       style={
